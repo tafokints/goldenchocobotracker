@@ -1,6 +1,13 @@
 import { resolveCardLinks } from '@/lib/affiliate';
+import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
 import { GOLDEN_CHOCOBO_ICONIC_NUMBERS, getIconicLabel } from '@/lib/iconic-numbers';
-import { PULL_CHANNEL_LABELS, type ResolvedCard } from '@/lib/types';
+import { dedupeCardPriceHistory } from '@/lib/stats';
+import {
+  DISCOVERY_KIND_LABELS,
+  PULL_CHANNEL_LABELS,
+  VERIFICATION_TIER_LABELS,
+  type ResolvedCard,
+} from '@/lib/types';
 
 /**
  * Escapes a CSV cell per RFC 4180 and neutralizes Excel/Sheets formula injection
@@ -43,10 +50,15 @@ export function cardsToCsv(
     'cert_number',
     'date_graded',
     'pull_source_url',
+    'marketplace_url',
+    'verification_tier',
+    'discovery_kind',
+    'subgrades',
+    'notes',
   ];
 
   const rows = cards.map((card) => {
-    const { pullSourceUrl } = resolveCardLinks(card);
+    const { pullSourceUrl, marketplaceUrl } = resolveCardLinks(card);
     return [
       card.id,
       card.name,
@@ -65,10 +77,112 @@ export function cardsToCsv(
       card.grading?.certNumber || '',
       card.grading?.dateGraded || '',
       pullSourceUrl || '',
+      marketplaceUrl || '',
+      card.verificationTier ? VERIFICATION_TIER_LABELS[card.verificationTier] : '',
+      card.discoveryKind ? DISCOVERY_KIND_LABELS[card.discoveryKind] : '',
+      formatSubgradesCompact(card.grading?.subgrades) || '',
+      card.notes || '',
     ]
       .map(escapeCsvCell)
       .join(',');
   });
+
+  return [headers.join(','), ...rows].join('\r\n');
+}
+
+export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): string {
+  const effectivePadWidth = padWidth ?? Math.max(2, (cards.length || 77).toString().length);
+  const headers = [
+    'serial',
+    'date',
+    'price_usd',
+    'grade_at_sale',
+    'platform',
+    'source_url',
+    'sold_by',
+    'sold_to',
+  ];
+
+  interface EventRow {
+    serialNum: number;
+    serialLabel: string;
+    date: string;
+    timestamp: number;
+    priceUsd: number;
+    gradeAtSale: string;
+    platform: string;
+    sourceUrl: string;
+    soldBy: string;
+    soldTo: string;
+  }
+
+  const events: EventRow[] = [];
+
+  for (const card of cards) {
+    if (!card.found) continue;
+    const serialLabel = `#${card.id.toString().padStart(effectivePadWidth, '0')}`;
+    const deduped = dedupeCardPriceHistory(card.priceHistory);
+    const seenKeys = new Set<string>();
+
+    for (const entry of deduped) {
+      const dateStr = entry.date.trim();
+      seenKeys.add(`${Math.round(entry.price * 100)}|${dateStr}`);
+      const effectiveGrade =
+        entry.gradeAtSale !== undefined ? entry.gradeAtSale : (card.grading ?? null);
+      const ts = new Date(dateStr).getTime();
+
+      events.push({
+        serialNum: card.id,
+        serialLabel,
+        date: dateStr,
+        timestamp: Number.isNaN(ts) ? 0 : ts,
+        priceUsd: entry.price,
+        gradeAtSale: effectiveGrade ? formatGradingDisplay(effectiveGrade) : 'Raw',
+        platform: entry.platform || '',
+        sourceUrl: entry.sourceUrl || '',
+        soldBy: entry.soldBy || '',
+        soldTo: entry.soldTo || '',
+      });
+    }
+
+    if (typeof card.price === 'number' && card.priceDate) {
+      const dateStr = card.priceDate.trim();
+      const key = `${Math.round(card.price * 100)}|${dateStr}`;
+      if (!seenKeys.has(key)) {
+        const ts = new Date(dateStr).getTime();
+        const { marketplaceUrl } = resolveCardLinks(card);
+        events.push({
+          serialNum: card.id,
+          serialLabel,
+          date: dateStr,
+          timestamp: Number.isNaN(ts) ? 0 : ts,
+          priceUsd: card.price,
+          gradeAtSale: card.grading ? formatGradingDisplay(card.grading) : 'Raw',
+          platform: card.marketplaceLabel || '',
+          sourceUrl: marketplaceUrl || '',
+          soldBy: '',
+          soldTo: '',
+        });
+      }
+    }
+  }
+
+  events.sort((a, b) => a.timestamp - b.timestamp || a.serialNum - b.serialNum);
+
+  const rows = events.map((ev) =>
+    [
+      ev.serialLabel,
+      ev.date,
+      ev.priceUsd,
+      ev.gradeAtSale,
+      ev.platform,
+      ev.sourceUrl,
+      ev.soldBy,
+      ev.soldTo,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
 
   return [headers.join(','), ...rows].join('\r\n');
 }

@@ -56,10 +56,8 @@ export default async function DynamicTrackerSubmitPage({
       ? parsedCard
       : undefined;
 
-  const initialType =
-    query.type && VALID_TYPES.has(query.type as SubmissionType)
-      ? (query.type as SubmissionType)
-      : 'new_find';
+  const hasExplicitType = Boolean(query.type && VALID_TYPES.has(query.type as SubmissionType));
+  const initialType = hasExplicitType ? (query.type as SubmissionType) : 'new_find';
 
   return (
     <main className="flex flex-1 flex-col items-center px-4 sm:px-6 pt-5 pb-10">
@@ -77,7 +75,8 @@ export default async function DynamicTrackerSubmitPage({
           Submit Update &mdash; {tracker.name}
         </h1>
         <p className="text-xs sm:text-sm text-chocobo-muted">
-          All community submissions are reviewed before publishing.
+          No account needed &middot; EXIF &amp; GPS automatically stripped from uploads &middot;
+          Reviewed before publishing.
         </p>
       </div>
 
@@ -107,6 +106,8 @@ export default async function DynamicTrackerSubmitPage({
         seriesName={activeSeries.name}
         initialSerial={initialSerial}
         initialType={initialType}
+        hasExplicitType={hasExplicitType}
+        cardHrefPrefix={`/t/${tracker.slug}/card`}
         turnstileSiteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || undefined}
         uploadsEnabled={hasDatabaseEnv() && hasR2Env()}
         submissionsReady={hasDatabaseEnv()}

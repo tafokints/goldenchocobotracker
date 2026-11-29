@@ -21,10 +21,50 @@ import {
   readCardsDirect as readRedisCardsDirect,
   writeCards as writeRedisCards,
 } from '@/lib/redis-cards';
-import type { ChocoboCard, PriceHistoryEntry, PullChannel, ResolvedCard } from '@/lib/types';
+import type {
+  ChocoboCard,
+  DiscoveryKind,
+  GradeSnapshot,
+  GradingSubgrades,
+  PriceHistoryEntry,
+  PullChannel,
+  ResolvedCard,
+  VerificationTier,
+} from '@/lib/types';
 
 export const DEFAULT_TRACKER_SLUG = 'golden-chocobo';
 export const DEFAULT_SERIES_SLUG = 'golden-chocobo';
+export const HUB_CACHE_TAG = 'trackers-hub';
+
+const RAW_GRADE_SENTINEL: GradeSnapshot = { service: 'RAW', grade: 0 };
+
+/**
+ * Serializes `gradeAtSale` for Postgres JSONB:
+ * - `undefined` -> SQL `NULL` (legacy/unspecified; falls back to card's current grading in stats)
+ * - `null` -> `{ service: 'RAW', grade: 0 }` sentinel (explicitly sold raw, protected against later slabbing)
+ * - `GradeSnapshot` -> stored verbatim
+ */
+export function serializeGradeAtSale(
+  gradeAtSale: GradeSnapshot | null | undefined
+): GradeSnapshot | null {
+  if (gradeAtSale === undefined) return null;
+  if (gradeAtSale === null) return RAW_GRADE_SENTINEL;
+  return gradeAtSale;
+}
+
+/**
+ * Hydrates Postgres `price_events.grade_at_sale` back into `PriceHistoryEntry['gradeAtSale']`:
+ * - SQL `NULL` -> `undefined`
+ * - `{ service: 'RAW', ... }` -> `null` (explicit raw comp)
+ * - `GradeSnapshot` -> preserved object
+ */
+export function hydrateGradeAtSale(
+  raw: GradeSnapshot | null | undefined
+): GradeSnapshot | null | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (raw.service?.trim().toUpperCase() === 'RAW') return null;
+  return raw;
+}
 
 export const DEFAULT_TRACKER_CONFIG = {
   slug: DEFAULT_TRACKER_SLUG,
@@ -58,6 +98,7 @@ export function trackerCacheTag(slug: string): string {
 export function revalidateTrackerCache(slug: string = DEFAULT_TRACKER_SLUG): void {
   try {
     revalidateTag(CARDS_CACHE_TAG);
+    revalidateTag(HUB_CACHE_TAG);
     revalidateTag(trackerCacheTag(slug));
   } catch {
     // Safe no-op outside Next.js request lifecycle
@@ -126,7 +167,13 @@ export async function readSeriesCardsFromPostgres(
       const dedupeKey = `${price}|${normalizedDate}`;
       const existingEntry = seenForItem.get(dedupeKey);
 
+      const hydratedGradeAtSale = hydrateGradeAtSale(ev.gradeAtSale);
+
       if (existingEntry) {
+        if (!existingEntry.platform && ev.platform) existingEntry.platform = ev.platform;
+        if (existingEntry.gradeAtSale === undefined && hydratedGradeAtSale !== undefined) {
+          existingEntry.gradeAtSale = hydratedGradeAtSale;
+        }
         if (!existingEntry.soldBy && ev.soldBy) existingEntry.soldBy = ev.soldBy;
         if (!existingEntry.soldTo && ev.soldTo) existingEntry.soldTo = ev.soldTo;
         if (!existingEntry.sourceUrl && ev.sourceUrl) existingEntry.sourceUrl = ev.sourceUrl;
@@ -136,6 +183,8 @@ export async function readSeriesCardsFromPostgres(
       const entry: PriceHistoryEntry = {
         price,
         date: normalizedDate,
+        platform: ev.platform ?? undefined,
+        gradeAtSale: hydratedGradeAtSale,
         soldBy: ev.soldBy ?? undefined,
         soldTo: ev.soldTo ?? undefined,
         sourceUrl: ev.sourceUrl ?? undefined,
@@ -166,6 +215,7 @@ export async function readSeriesCardsFromPostgres(
         name: `${seriesRow.name} #${padded}`,
         found: false,
         priceHistory: [],
+        seriesSlug: seriesRow.slug,
       });
       continue;
     }
@@ -193,8 +243,13 @@ export async function readSeriesCardsFromPostgres(
               gradeLabel: row.gradeLabel ?? undefined,
               certNumber: row.certNumber ?? undefined,
               dateGraded: row.dateGraded ?? undefined,
+              subgrades: row.subgrades ?? undefined,
             }
           : undefined,
+      verificationTier: row.verificationTier ?? undefined,
+      discoveryKind: row.discoveryKind ?? undefined,
+      notes: row.notes ?? undefined,
+      seriesSlug: seriesRow.slug,
     });
   }
 
@@ -226,7 +281,7 @@ async function readDefaultTrackerCardsUncached(): Promise<ResolvedCard[]> {
 
 const getCachedDefaultTrackerCards = unstable_cache(
   async (): Promise<ResolvedCard[]> => readDefaultTrackerCardsUncached(),
-  ['tracker-cards-default-v1'],
+  ['tracker-cards-default-v2'],
   {
     revalidate: 300,
     tags: [CARDS_CACHE_TAG, trackerCacheTag(DEFAULT_TRACKER_SLUG)],
@@ -274,10 +329,13 @@ export interface UpsertSerialPatch {
   grading?: {
     service: string;
     grade: number;
-    gradeLabel?: string;
-    certNumber?: string;
-    dateGraded?: string;
+    gradeLabel?: string | null;
+    certNumber?: string | null;
+    dateGraded?: string | null;
+    subgrades?: GradingSubgrades | null;
   };
+  verificationTier?: VerificationTier | null;
+  discoveryKind?: DiscoveryKind | null;
   notes?: string;
 }
 
@@ -312,12 +370,32 @@ export async function applyCardPatch(
         )
         .limit(1);
 
+      const hasSaleEvidence =
+        patch.price !== undefined || Boolean(patch.addPriceHistoryEntry);
+      const hasEvidencePromotion =
+        hasSaleEvidence || Boolean(patch.grading) || Boolean(patch.imageUrl);
+
       const nextStatus: 'unfound' | 'verified' =
         patch.found === true
           ? 'verified'
           : patch.found === false
             ? 'unfound'
-            : existing?.status ?? 'unfound';
+            : existing?.status === 'verified'
+              ? 'verified'
+              : hasEvidencePromotion
+                ? 'verified'
+                : 'unfound';
+
+      const wasUnfound = existing?.status !== 'verified';
+      const inferredDiscoveryKind: DiscoveryKind | null =
+        patch.discoveryKind !== undefined
+          ? patch.discoveryKind
+          : (existing?.discoveryKind ??
+            (wasUnfound && nextStatus === 'verified' && patch.found !== true
+              ? hasSaleEvidence
+                ? 'completed_sale'
+                : 'first_sighting'
+              : null));
 
       const newPriceCents =
         patch.price !== undefined
@@ -342,12 +420,23 @@ export async function applyCardPatch(
         shouldUpdateLatestPrice = false;
       }
 
+      const nextDateFound =
+        patch.dateFound !== undefined
+          ? patch.dateFound
+          : (existing?.dateFound ??
+            (wasUnfound && nextStatus === 'verified'
+              ? (patch.addPriceHistoryEntry?.date ??
+                patch.priceDate ??
+                patch.grading?.dateGraded ??
+                null)
+              : null));
+
       const nextValues = {
         seriesId: targetSeries.id,
         serialNumber,
         status: nextStatus,
         foundBy: patch.foundBy !== undefined ? patch.foundBy : (existing?.foundBy ?? null),
-        dateFound: patch.dateFound !== undefined ? patch.dateFound : (existing?.dateFound ?? null),
+        dateFound: nextDateFound,
         pullChannel:
           patch.pullChannel !== undefined ? patch.pullChannel : (existing?.pullChannel ?? null),
         region: patch.region !== undefined ? patch.region : (existing?.region ?? null),
@@ -372,14 +461,30 @@ export async function applyCardPatch(
           : (existing?.gradingService ?? null),
         grade: patch.grading ? patch.grading.grade : (existing?.grade ?? null),
         gradeLabel: patch.grading
-          ? (patch.grading.gradeLabel ?? null)
+          ? patch.grading.gradeLabel !== undefined
+            ? patch.grading.gradeLabel
+            : (existing?.gradeLabel ?? null)
           : (existing?.gradeLabel ?? null),
         certNumber: patch.grading
-          ? (patch.grading.certNumber ?? null)
+          ? patch.grading.certNumber !== undefined
+            ? patch.grading.certNumber
+            : (existing?.certNumber ?? null)
           : (existing?.certNumber ?? null),
         dateGraded: patch.grading
-          ? (patch.grading.dateGraded ?? null)
+          ? patch.grading.dateGraded !== undefined
+            ? patch.grading.dateGraded
+            : (existing?.dateGraded ?? null)
           : (existing?.dateGraded ?? null),
+        subgrades: patch.grading
+          ? patch.grading.subgrades !== undefined
+            ? patch.grading.subgrades
+            : (existing?.subgrades ?? null)
+          : (existing?.subgrades ?? null),
+        verificationTier:
+          patch.verificationTier !== undefined
+            ? patch.verificationTier
+            : (existing?.verificationTier ?? null),
+        discoveryKind: inferredDiscoveryKind,
         notes: patch.notes !== undefined ? patch.notes : (existing?.notes ?? null),
         updatedAt: new Date(),
       };
@@ -423,6 +528,8 @@ export async function applyCardPatch(
             currency: 'USD',
             eventType: 'sale',
             eventDate,
+            platform: priceEventToInsert.platform ?? null,
+            gradeAtSale: serializeGradeAtSale(priceEventToInsert.gradeAtSale),
             sourceUrl: priceEventToInsert.sourceUrl ?? null,
             soldBy: priceEventToInsert.soldBy ?? null,
             soldTo: priceEventToInsert.soldTo ?? null,
@@ -487,9 +594,39 @@ export async function applyCardPatch(
 
   const latestFromHistory = updatedHistory[0];
 
+  const hasRedisSaleEvidence =
+    patch.price !== undefined || Boolean(patch.addPriceHistoryEntry);
+  const hasRedisEvidencePromotion =
+    hasRedisSaleEvidence || Boolean(patch.grading) || Boolean(patch.imageUrl);
+  const nextRedisFound =
+    patch.found !== undefined ? patch.found : current.found || hasRedisEvidencePromotion;
+
+  const mergedRedisGrading = patch.grading
+    ? {
+        service: patch.grading.service,
+        grade: patch.grading.grade,
+        gradeLabel:
+          patch.grading.gradeLabel !== undefined
+            ? (patch.grading.gradeLabel ?? undefined)
+            : current.grading?.gradeLabel,
+        certNumber:
+          patch.grading.certNumber !== undefined
+            ? (patch.grading.certNumber ?? undefined)
+            : current.grading?.certNumber,
+        dateGraded:
+          patch.grading.dateGraded !== undefined
+            ? (patch.grading.dateGraded ?? undefined)
+            : current.grading?.dateGraded,
+        subgrades:
+          patch.grading.subgrades !== undefined
+            ? (patch.grading.subgrades ?? undefined)
+            : current.grading?.subgrades,
+      }
+    : current.grading;
+
   cards[cardIndex] = {
     ...current,
-    found: patch.found !== undefined ? patch.found : current.found,
+    found: nextRedisFound,
     foundBy: patch.foundBy !== undefined ? patch.foundBy : current.foundBy,
     dateFound: patch.dateFound !== undefined ? patch.dateFound : current.dateFound,
     pullChannel: patch.pullChannel !== undefined ? patch.pullChannel : current.pullChannel,
@@ -513,7 +650,16 @@ export async function applyCardPatch(
           ? latestFromHistory.date
           : current.priceDate,
     priceHistory: updatedHistory,
-    grading: patch.grading !== undefined ? patch.grading : current.grading,
+    grading: mergedRedisGrading,
+    verificationTier:
+      patch.verificationTier !== undefined
+        ? (patch.verificationTier ?? undefined)
+        : current.verificationTier,
+    discoveryKind:
+      patch.discoveryKind !== undefined
+        ? (patch.discoveryKind ?? undefined)
+        : current.discoveryKind,
+    notes: patch.notes !== undefined ? patch.notes : current.notes,
   };
 
   await writeRedisCards(cards);

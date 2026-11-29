@@ -80,8 +80,9 @@ export default function FilterControls({
         <input
           ref={searchInputRef}
           type="text"
-          placeholder="Search #, finder, region, grail..."
-          aria-label="Search by card number, finder, region, or grail"
+          enterKeyHint="search"
+          placeholder="Search #, cert, grade, finder, region..."
+          aria-label="Search by serial number, cert number, grade, finder, region, or grail"
           aria-keyshortcuts="/"
           value={searchQuery}
           onChange={(e) => {

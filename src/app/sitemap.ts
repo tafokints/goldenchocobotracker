@@ -1,8 +1,10 @@
 import type { MetadataRoute } from 'next';
-import { listPublishedTrackers } from '@/lib/multi-tracker';
+import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 import { TOTAL_CHOCOBO_CARDS } from '@/lib/validation';
+
+const MAX_SERIES_SITEMAP_CARDS = 500;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteUrl();
@@ -37,6 +39,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           priority: 0.75,
         }
       );
+
+      try {
+        const hydrated = await getHydratedTracker(tracker.slug);
+        if (hydrated && hydrated.isPublished) {
+          const isMultiSeries = hydrated.series.length > 1;
+          for (const s of hydrated.series) {
+            const count = s.serialMax - s.serialMin + 1;
+            if (count <= 0 || count > MAX_SERIES_SITEMAP_CARDS) continue;
+            const padWidth = Math.max(2, s.serialMax.toString().length);
+            const seriesQuery = isMultiSeries ? `?series=${encodeURIComponent(s.slug)}` : '';
+            for (let serial = s.serialMin; serial <= s.serialMax; serial++) {
+              const padded = serial.toString().padStart(padWidth, '0');
+              extraTrackerPages.push({
+                url: `${baseUrl}/t/${tracker.slug}/card/${padded}${seriesQuery}`,
+                lastModified,
+                changeFrequency: 'weekly',
+                priority: 0.65,
+              });
+            }
+          }
+        }
+      } catch {
+        // Skip individual tracker card enumeration if DB/cache is temporarily unavailable
+      }
     }
   } catch {
     // Graceful fallback during static build without DB access

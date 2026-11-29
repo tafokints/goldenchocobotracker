@@ -5,13 +5,13 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
-import { formatGradingDisplay } from '@/lib/grading';
+import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
 import {
   GOLDEN_CHOCOBO_ICONIC_NUMBERS,
   getIconicLabel,
   isIconicNumber,
 } from '@/lib/iconic-numbers';
-import type { ResolvedCard } from '@/lib/types';
+import { PULL_CHANNEL_LABELS, type ResolvedCard } from '@/lib/types';
 import CardPhoto from './CardPhoto';
 import CompactMatrixView from './CompactMatrixView';
 import FilterControls from './FilterControls';
@@ -39,6 +39,65 @@ const VALID_QUICK_FILTERS = new Set<QuickFilter>([
   'unpulled-iconic',
 ]);
 const VALID_VIEW_MODES = new Set<ViewMode>(['grid', 'matrix']);
+
+function parseDateTimestamp(dateStr?: string): number | null {
+  if (!dateStr) return null;
+  const ts = new Date(dateStr).getTime();
+  return Number.isNaN(ts) ? null : ts;
+}
+
+function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
+  if (!rawQuery) return true;
+
+  const normalizedSerialQuery = rawQuery
+    .replace(/^#+/, '')
+    .replace(/\/\d+$/, '')
+    .trim();
+  const numericSerial = /^\d+$/.test(normalizedSerialQuery)
+    ? Number.parseInt(normalizedSerialQuery, 10)
+    : null;
+
+  const paddedId = card.id.toString().padStart(2, '0');
+  if (
+    normalizedSerialQuery.length > 0 &&
+    (paddedId.includes(normalizedSerialQuery) ||
+      card.id.toString().includes(normalizedSerialQuery) ||
+      (numericSerial !== null && card.id === numericSerial))
+  ) {
+    return true;
+  }
+
+  const iconicLabel = getIconicLabel(card.id, GOLDEN_CHOCOBO_ICONIC_NUMBERS)?.toLowerCase();
+  if (iconicLabel?.includes(rawQuery)) return true;
+  if (card.foundBy?.toLowerCase().includes(rawQuery)) return true;
+  if (card.region?.toLowerCase().includes(rawQuery)) return true;
+  if (card.notes?.toLowerCase().includes(rawQuery)) return true;
+
+  if (card.pullChannel) {
+    if (
+      card.pullChannel.toLowerCase().includes(rawQuery) ||
+      PULL_CHANNEL_LABELS[card.pullChannel].toLowerCase().includes(rawQuery)
+    ) {
+      return true;
+    }
+  }
+
+  if (card.grading) {
+    const cert = card.grading.certNumber?.toLowerCase();
+    if (
+      cert &&
+      (cert.includes(rawQuery) ||
+        (normalizedSerialQuery.length > 0 && cert.includes(normalizedSerialQuery)))
+    ) {
+      return true;
+    }
+    if (card.grading.service.toLowerCase().includes(rawQuery)) return true;
+    if (card.grading.gradeLabel?.toLowerCase().includes(rawQuery)) return true;
+    if (formatGradingDisplay(card.grading).toLowerCase().includes(rawQuery)) return true;
+  }
+
+  return false;
+}
 
 interface TrackerGridProps {
   initialCards: ResolvedCard[];
@@ -161,6 +220,9 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
     sortOrder !== 'id-asc' ||
     quickFilter !== 'all';
 
+  const hasNarrowingFilters =
+    searchQuery.trim().length > 0 || statusFilter !== 'all' || quickFilter !== 'all';
+
   const resetFilters = useCallback(() => {
     setSearchQuery('');
     setStatusFilter('all');
@@ -169,19 +231,11 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
   }, []);
 
   const filteredAndSortedCards = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const rawQuery = searchQuery.trim().toLowerCase();
 
     return [...initialCards]
       .filter((card) => {
-        const paddedId = card.id.toString().padStart(2, '0');
-        const iconicLabel = getIconicLabel(card.id, GOLDEN_CHOCOBO_ICONIC_NUMBERS)?.toLowerCase();
-        const matchesSearch =
-          !query ||
-          paddedId.includes(query) ||
-          card.id.toString().includes(query) ||
-          (card.foundBy?.toLowerCase().includes(query) ?? false) ||
-          (card.region?.toLowerCase().includes(query) ?? false) ||
-          (iconicLabel?.includes(query) ?? false);
+        const matchesSearch = matchesChocoboSearch(card, rawQuery);
 
         const matchesStatus =
           statusFilter === 'all' ||
@@ -201,14 +255,26 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
         switch (sortOrder) {
           case 'id-desc':
             return b.id - a.id;
-          case 'price-asc':
-            return (a.price ?? Infinity) - (b.price ?? Infinity);
-          case 'price-desc':
-            return (b.price ?? -1) - (a.price ?? -1);
-          case 'date-asc':
-            return new Date(a.dateFound ?? 0).getTime() - new Date(b.dateFound ?? 0).getTime();
-          case 'date-desc':
-            return new Date(b.dateFound ?? 0).getTime() - new Date(a.dateFound ?? 0).getTime();
+          case 'price-asc': {
+            const pa = a.price ?? Infinity;
+            const pb = b.price ?? Infinity;
+            return pa !== pb ? pa - pb : a.id - b.id;
+          }
+          case 'price-desc': {
+            const pa = a.price ?? -Infinity;
+            const pb = b.price ?? -Infinity;
+            return pa !== pb ? pb - pa : a.id - b.id;
+          }
+          case 'date-asc': {
+            const ta = parseDateTimestamp(a.dateFound) ?? Infinity;
+            const tb = parseDateTimestamp(b.dateFound) ?? Infinity;
+            return ta !== tb ? ta - tb : a.id - b.id;
+          }
+          case 'date-desc': {
+            const ta = parseDateTimestamp(a.dateFound) ?? -Infinity;
+            const tb = parseDateTimestamp(b.dateFound) ?? -Infinity;
+            return ta !== tb ? tb - ta : a.id - b.id;
+          }
           case 'id-asc':
           default:
             return a.id - b.id;
@@ -216,39 +282,59 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
       });
   }, [initialCards, searchQuery, statusFilter, sortOrder, quickFilter]);
 
+  const matchedIds = useMemo(
+    () => new Set(filteredAndSortedCards.map((card) => card.id)),
+    [filteredAndSortedCards]
+  );
+
+  const stepperCards = useMemo(() => {
+    if (!selectedCardForDetails) return filteredAndSortedCards;
+    if (filteredAndSortedCards.some((card) => card.id === selectedCardForDetails.id)) {
+      return filteredAndSortedCards;
+    }
+    return initialCards;
+  }, [filteredAndSortedCards, initialCards, selectedCardForDetails]);
+
   const selectedCardIndex = useMemo(() => {
     if (!selectedCardForDetails) return -1;
-    return filteredAndSortedCards.findIndex((card) => card.id === selectedCardForDetails.id);
-  }, [filteredAndSortedCards, selectedCardForDetails]);
+    return stepperCards.findIndex((card) => card.id === selectedCardForDetails.id);
+  }, [stepperCards, selectedCardForDetails]);
 
   const handlePrevCard = useCallback(() => {
     if (selectedCardIndex > 0) {
-      setSelectedCardForDetails(filteredAndSortedCards[selectedCardIndex - 1]);
+      setSelectedCardForDetails(stepperCards[selectedCardIndex - 1]);
     }
-  }, [filteredAndSortedCards, selectedCardIndex]);
+  }, [stepperCards, selectedCardIndex]);
 
   const handleNextCard = useCallback(() => {
-    if (selectedCardIndex >= 0 && selectedCardIndex < filteredAndSortedCards.length - 1) {
-      setSelectedCardForDetails(filteredAndSortedCards[selectedCardIndex + 1]);
+    if (selectedCardIndex >= 0 && selectedCardIndex < stepperCards.length - 1) {
+      setSelectedCardForDetails(stepperCards[selectedCardIndex + 1]);
     }
-  }, [filteredAndSortedCards, selectedCardIndex]);
+  }, [stepperCards, selectedCardIndex]);
 
   const { lightboxSlides, cardIdToSlideIndex } = useMemo(() => {
     const slides: Array<{ src: string; alt: string }> = [];
     const indexMap = new Map<number, number>();
 
-    for (const card of filteredAndSortedCards) {
-      if (card.resolvedImage) {
+    const appendCard = (card: ResolvedCard) => {
+      if (card.resolvedImage && !indexMap.has(card.id)) {
         indexMap.set(card.id, slides.length);
         slides.push({
           src: card.resolvedImage,
           alt: `Golden Chocobo Card #${card.id.toString().padStart(2, '0')}`,
         });
       }
+    };
+
+    for (const card of filteredAndSortedCards) {
+      appendCard(card);
+    }
+    for (const card of initialCards) {
+      appendCard(card);
     }
 
     return { lightboxSlides: slides, cardIdToSlideIndex: indexMap };
-  }, [filteredAndSortedCards]);
+  }, [filteredAndSortedCards, initialCards]);
 
   const imagePriorityRank = useMemo(() => {
     const rankMap = new Map<number, number>();
@@ -260,6 +346,10 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
     }
     return rankMap;
   }, [filteredAndSortedCards]);
+
+  const selectedSlideIndex = selectedCardForDetails
+    ? cardIdToSlideIndex.get(selectedCardForDetails.id)
+    : undefined;
 
   return (
     <>
@@ -296,9 +386,14 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setQuickFilter(key)}
+                  onClick={() => {
+                    setQuickFilter(key);
+                    if (key === 'unpulled-iconic' && statusFilter === 'found') {
+                      setStatusFilter('all');
+                    }
+                  }}
                   aria-pressed={isSelected}
-                  className={`shrink-0 whitespace-nowrap min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
+                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
                     isSelected
                       ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold font-semibold'
                       : 'bg-chocobo-recessed/70 text-chocobo-muted border-chocobo-gold/20 hover:border-chocobo-gold/50 hover:text-chocobo-light'
@@ -320,7 +415,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="shrink-0 whitespace-nowrap min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold border border-chocobo-gold/35 bg-chocobo-recessed/70 hover:bg-chocobo-gold/15 hover:border-chocobo-gold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+                className="shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold border border-chocobo-gold/35 bg-chocobo-recessed/70 hover:bg-chocobo-gold/15 hover:border-chocobo-gold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
               >
                 Reset filters
               </button>
@@ -346,7 +441,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                 type="button"
                 onClick={() => setViewMode('grid')}
                 aria-pressed={viewMode === 'grid'}
-                className={`min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:py-1 transition-colors ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:py-1 transition-colors ${
                   viewMode === 'grid'
                     ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
                     : 'text-chocobo-muted hover:text-chocobo-light'
@@ -358,7 +453,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                 type="button"
                 onClick={() => setViewMode('matrix')}
                 aria-pressed={viewMode === 'matrix'}
-                className={`min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:py-1 transition-colors ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:py-1 transition-colors ${
                   viewMode === 'matrix'
                     ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
                     : 'text-chocobo-muted hover:text-chocobo-light'
@@ -380,7 +475,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center px-3 py-1.5 rounded-md text-xs font-semibold border border-chocobo-gold/60 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+                className="inline-flex items-center min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-md text-xs font-semibold border border-chocobo-gold/60 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
               >
                 Reset filters
               </button>
@@ -389,6 +484,8 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
         ) : viewMode === 'matrix' ? (
           <CompactMatrixView
             cards={filteredAndSortedCards}
+            allCards={initialCards}
+            matchedIds={hasNarrowingFilters ? matchedIds : undefined}
             onSelectCard={setSelectedCardForDetails}
           />
         ) : (
@@ -400,6 +497,9 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
               const iconicLabel = getIconicLabel(card.id);
               const { pullSourceUrl, marketplaceUrl, marketplaceLabel, isMarketplaceAffiliate } =
                 resolveCardLinks(card);
+              const subgradesCompact = card.grading?.subgrades
+                ? formatSubgradesCompact(card.grading.subgrades)
+                : null;
 
               return (
                 <article
@@ -449,14 +549,27 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                       <span className="text-[10px] sm:text-[11px] uppercase tracking-widest text-chocobo-muted/60 mt-1 sm:mt-1.5">
                         {card.found ? 'Photo Pending' : 'Unpulled'}
                       </span>
-                      <span className="text-[10px] sm:text-[11px] text-chocobo-muted/40 mt-0.5">of 77</span>
+                      <span className="text-[10px] sm:text-[11px] text-chocobo-muted/40 mt-0.5">
+                        of 77
+                      </span>
                     </div>
                   )}
 
                   {/* Card Header Row */}
                   <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-                    <h3 className="font-display text-base sm:text-lg font-bold text-chocobo-gold tabular-nums">
-                      <Link href={`/card/${paddedId}`} className="hover:text-chocobo-gold-bright transition-colors">
+                    <h3
+                      className={`font-display text-base sm:text-lg font-bold tabular-nums ${
+                        card.found ? 'text-chocobo-gold' : 'text-chocobo-muted'
+                      }`}
+                    >
+                      <Link
+                        href={`/card/${paddedId}`}
+                        className={
+                          card.found
+                            ? 'hover:text-chocobo-gold-bright transition-colors'
+                            : 'text-chocobo-muted hover:text-chocobo-gold transition-colors'
+                        }
+                      >
                         #{paddedId}
                       </Link>
                     </h3>
@@ -472,7 +585,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                   </div>
 
                   {iconicLabel && (
-                    <span className="inline-block self-start mt-1 sm:mt-1.5 rounded px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-medium bg-amber-950/70 border border-chocobo-gold/40 text-amber-200 max-w-full truncate">
+                    <span className="inline-block self-start mt-1 sm:mt-1.5 rounded px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-medium bg-chocobo-gold/15 border border-chocobo-gold/45 text-chocobo-gold-bright max-w-full truncate">
                       ★ {iconicLabel}
                     </span>
                   )}
@@ -492,14 +605,21 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                       )}
 
                       {card.grading && (
-                        <p className="text-sky-300 font-medium leading-snug">
-                          {formatGradingDisplay(card.grading)}
-                          {card.grading.dateGraded && (
-                            <span className="hidden sm:inline text-chocobo-muted font-normal ml-1.5 tabular-nums">
-                              &middot; {card.grading.dateGraded}
-                            </span>
+                        <div className="space-y-0.5">
+                          <p className="text-sky-300 font-medium leading-snug">
+                            {formatGradingDisplay(card.grading)}
+                            {card.grading.dateGraded && (
+                              <span className="hidden sm:inline text-chocobo-muted font-normal ml-1.5 tabular-nums">
+                                &middot; {card.grading.dateGraded}
+                              </span>
+                            )}
+                          </p>
+                          {subgradesCompact && (
+                            <p className="text-[10px] sm:text-[11px] text-sky-200/80 tabular-nums leading-tight">
+                              Subs: {subgradesCompact}
+                            </p>
                           )}
-                        </p>
+                        </div>
                       )}
 
                       {card.found && (
@@ -553,13 +673,17 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
                       <button
                         type="button"
                         onClick={() => setSelectedCardForDetails(card)}
-                        className="text-[11px] sm:text-xs font-semibold text-chocobo-gold hover:text-chocobo-gold-bright transition-colors py-1.5 sm:py-0.5 -my-1 sm:my-0"
+                        className={`inline-flex items-center min-h-[36px] sm:min-h-0 text-[11px] sm:text-xs font-semibold transition-colors py-1 sm:py-0.5 -my-1 sm:my-0 ${
+                          card.found
+                            ? 'text-chocobo-gold hover:text-chocobo-gold-bright'
+                            : 'text-chocobo-muted hover:text-chocobo-gold'
+                        }`}
                       >
                         Quick View
                       </button>
                       <Link
                         href={`/card/${paddedId}`}
-                        className="text-[11px] sm:text-xs text-chocobo-muted hover:text-chocobo-light transition-colors py-1.5 sm:py-0.5 -my-1 sm:my-0"
+                        className="inline-flex items-center min-h-[36px] sm:min-h-0 text-[11px] sm:text-xs text-chocobo-muted hover:text-chocobo-light transition-colors py-1 sm:py-0.5 -my-1 sm:my-0"
                         aria-label={`Open full page for Golden Chocobo #${paddedId}`}
                       >
                         Details &rarr;
@@ -589,13 +713,21 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
           onClose={() => setSelectedCardForDetails(null)}
           onPrev={selectedCardIndex > 0 ? handlePrevCard : undefined}
           onNext={
-            selectedCardIndex >= 0 && selectedCardIndex < filteredAndSortedCards.length - 1
+            selectedCardIndex >= 0 && selectedCardIndex < stepperCards.length - 1
               ? handleNextCard
               : undefined
           }
           positionLabel={
             selectedCardIndex >= 0
-              ? `${selectedCardIndex + 1} of ${filteredAndSortedCards.length}`
+              ? `${selectedCardIndex + 1} of ${stepperCards.length}`
+              : undefined
+          }
+          onOpenLightbox={
+            selectedSlideIndex !== undefined
+              ? () => {
+                  setLightboxIndex(selectedSlideIndex);
+                  setLightboxOpen(true);
+                }
               : undefined
           }
         />

@@ -6,7 +6,11 @@ export interface SiteFooterProps {
   trackerHref?: string;
   statsHref?: string;
   submitHref?: string;
+  showStatsLink?: boolean;
+  showSubmitLink?: boolean;
   showExportLinks?: boolean;
+  exportHref?: string;
+  rssHref?: string;
   ipNotice?: string;
 }
 
@@ -16,7 +20,11 @@ export default function SiteFooter({
   trackerHref = '/',
   statsHref = '/stats',
   submitHref = '/submit',
+  showStatsLink = true,
+  showSubmitLink = true,
   showExportLinks = true,
+  exportHref = '/api/export?format=csv',
+  rssHref = '/feed.xml',
   ipNotice = 'Unofficial community fan ledger — not affiliated with, endorsed, or sponsored by Wizards of the Coast or Square Enix. Magic: The Gathering and Final Fantasy are trademarks of their respective owners.',
 }: SiteFooterProps = {}) {
   return (
@@ -34,31 +42,56 @@ export default function SiteFooter({
             aria-label="Footer navigation"
             className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-5 gap-y-1.5 sm:gap-y-2"
           >
-            <Link href={trackerHref} className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
+            <Link
+              href={trackerHref}
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
               Tracker
             </Link>
-            <Link href={statsHref} className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
-              Stats
-            </Link>
-            <Link href="/hub" className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
+            {showStatsLink && (
+              <Link
+                href={statsHref}
+                className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+              >
+                Stats
+              </Link>
+            )}
+            <Link
+              href="/hub"
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
               All Trackers
             </Link>
-            <Link href={submitHref} className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
-              Submit Update
-            </Link>
-            <Link href="/methodology" className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
+            {showSubmitLink && (
+              <Link
+                href={submitHref}
+                className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+              >
+                Submit Update
+              </Link>
+            )}
+            <Link
+              href="/methodology"
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
               Methodology
             </Link>
-            <Link href="/privacy" className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
+            <Link
+              href="/privacy"
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
               Privacy
             </Link>
             {showExportLinks && (
               <>
-                <a href="/feed.xml" className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors">
+                <a
+                  href={rssHref}
+                  className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+                >
                   RSS Feed
                 </a>
                 <a
-                  href="/api/export?format=csv"
+                  href={exportHref}
                   className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
                 >
                   CSV Export

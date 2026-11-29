@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Verification & Data Methodology',
   description:
-    'How Golden Chocobo Tracker verifies serialized pulls, deduplicates reported sales, computes market medians, and tracks PSA/BGS/CGC/TAG population tiers.',
+    'How our serialized card tracker platform verifies pulls across Golden Chocobo (/77), The One Ring Poster (/100), and future sets using tiered provenance, grade-at-sale comps, and official registry pop-gap audits.',
   alternates: {
     canonical: '/methodology',
   },
@@ -16,54 +16,107 @@ export default function MethodologyPage() {
       <article className="max-w-3xl mx-auto bg-chocobo-surface border border-chocobo-gold/25 rounded-lg p-5 sm:p-8 space-y-6">
         <header className="border-b border-chocobo-gold/20 pb-4 space-y-1.5">
           <p className="text-xs uppercase tracking-widest font-semibold text-chocobo-gold">
-            Data Standards
+            Platform Data Standards
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-chocobo-gold">
             Verification &amp; Grading Methodology
           </h1>
           <p className="text-xs sm:text-sm text-chocobo-muted">
-            How every serialized pull, reported sale, and slab certification enters the public
-            ledger.
+            How every serialized pull, realized sale, and slab certification enters our public
+            ledgers across{' '}
+            <Link href="/" className="text-chocobo-gold hover:underline">
+              Golden Chocobo (/77)
+            </Link>
+            ,{' '}
+            <Link href="/t/the-one-ring-poster" className="text-chocobo-gold hover:underline">
+              The One Ring Poster (/100)
+            </Link>
+            , and all future serialized sets in the{' '}
+            <Link href="/hub" className="text-chocobo-gold hover:underline">
+              Trackers Hub
+            </Link>
+            .
           </p>
         </header>
 
-        <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
+        <section className="space-y-3 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            1. Pull Verification
+            1. Pull Verification &amp; Verification Tiers
           </h2>
           <p>
-            A serialized copy (<span className="tabular-nums">#01/77</span> through{' '}
-            <span className="tabular-nums">#77/77</span>) is marked{' '}
-            <strong className="text-emerald-300">Found</strong> only after human review of
-            verifiable evidence—such as a clear serial photo, public pull post (Reddit, X, Discord,
-            Instagram, YouTube), store break clip, auction house lot, or grading cert record.
-            Unconfirmed rumors remain <strong className="text-chocobo-light">Unpulled</strong> until
-            evidence is supplied.
+            A serialized copy in any published ledger is marked{' '}
+            <strong className="text-emerald-300">Found</strong> only after human moderation of
+            primary-source evidence. Unconfirmed rumors and cropped second-hand screenshots remain{' '}
+            <strong className="text-chocobo-light">Unpulled</strong> until verifiable proof is
+            reviewed. Every verified entry carries an explicit provenance tier:
+          </p>
+          <ul className="space-y-2.5 pl-1">
+            <li className="bg-chocobo-recessed border border-chocobo-gold/20 rounded-md p-3">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/35 text-emerald-300 mb-1">
+                Photo Stamp Verified
+              </span>
+              <p className="text-xs sm:text-sm text-chocobo-light/90">
+                Primary-source photograph clearly showing the unobstructed foil serial stamp (for
+                example, <span className="tabular-nums">001/100</span> or{' '}
+                <span className="tabular-nums">#07/77</span>) from a pull thread, break video, LGS
+                post, or completed auction lot.
+              </p>
+            </li>
+            <li className="bg-chocobo-recessed border border-sky-400/25 rounded-md p-3">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-950/80 border border-sky-400/35 text-sky-300 mb-1">
+                Slab Cert Verified
+              </span>
+              <p className="text-xs sm:text-sm text-chocobo-light/90">
+                Encapsulated slab photographed with a visible serial stamp and matching grading
+                certification number verified against PSA, BGS, CGC, TAG, or SGC lookup registries
+                (including structured subgrades where issued).
+              </p>
+            </li>
+            <li className="bg-chocobo-recessed border border-chocobo-gold/25 rounded-md p-3">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-chocobo-gold/15 border border-chocobo-gold/45 text-chocobo-gold-bright mb-1">
+                Masked Photo · OP Confirmed
+              </span>
+              <p className="text-xs sm:text-sm text-chocobo-light/90">
+                Original puller shared an authentic pull photo with the serial digits covered to
+                deter counterfeit listings, then explicitly confirmed the exact serial number in the
+                linked primary thread (such as a direct Reddit comment).
+              </p>
+            </li>
+          </ul>
+          <p className="text-xs sm:text-sm text-chocobo-muted">
+            We also separate <strong className="text-chocobo-light">Original Pulls</strong> from{' '}
+            <strong className="text-chocobo-light">First Sightings</strong> (such as an active
+            marketplace slab surfaced years after release) and{' '}
+            <strong className="text-chocobo-light">Completed Sales</strong> so late sightings never
+            distort historical pull-pace metrics.
           </p>
         </section>
 
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            2. Reported Sales, Median vs. Average &amp; Deduplication
+            2. Realized Sales, Grade-at-Sale Protection &amp; Comp Freshness
           </h2>
           <ul className="list-disc pl-5 space-y-1.5">
             <li>
-              <strong className="text-chocobo-light">Verified Realized Prices:</strong> We log
-              completed public auction results (including buyer&rsquo;s premium where standard, e.g.
-              Goldin/Heritage/eBay sold listings) and credible documented private transactions.
-              Unsold asking prices are excluded from realized sale statistics.
+              <strong className="text-chocobo-light">Completed Realized Prices Only:</strong> We log
+              verified public auction results (including buyer&rsquo;s premium where standard, such
+              as Goldin, Heritage, and eBay completed sales) and credible documented private
+              transactions. Unsold asking prices and active listings are strictly excluded from
+              realized market comps.
             </li>
             <li>
-              <strong className="text-chocobo-light">Outlier Resistance:</strong> Because
-              seven-figure trophy sales (such as PSA 10 MBA Gold Diamond copies) skew arithmetic
-              averages heavily upward,{' '}
-              <Link href="/stats" className="text-chocobo-gold hover:underline">
-                Market Statistics
-              </Link>{' '}
-              prominently reports <strong className="text-chocobo-light">Median Sale Price</strong>{' '}
-              alongside Average and provides a{' '}
-              <strong className="text-chocobo-light">Logarithmic scale</strong> toggle on the
-              Reported Sale Price Trend chart.
+              <strong className="text-chocobo-light">Grade-at-Sale Separation:</strong> Each sale
+              event records whether the card sold raw or graded at the time of transaction. Raw
+              sales and graded slab sales are plotted on separate time-scaled trend lines and never
+              retroactively mixed if a raw copy is graded later.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Outlier Resistance &amp; Freshness:</strong>{' '}
+              Because trophy sales skew arithmetic averages upward, every tracker&rsquo;s statistics
+              page highlights <strong className="text-chocobo-light">Median Sale Price</strong>,
+              provides a <strong className="text-chocobo-light">Logarithmic scale</strong> toggle,
+              flags low sample sizes (<span className="tabular-nums">n &lt; 5</span>), and displays
+              a stale-comp notice whenever the latest verified sale is more than 180 days old.
             </li>
             <li>
               <strong className="text-chocobo-light">Duplicate Guardrails:</strong> Identical{' '}
@@ -76,40 +129,77 @@ export default function MethodologyPage() {
 
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            3. Grading Tiers &amp; Cert Verification
+            3. Official Registry Pop-Gap Census &amp; Excluded Lookalikes
           </h2>
           <p>
             Graded slabs from <strong className="text-chocobo-light">PSA</strong>,{' '}
             <strong className="text-chocobo-light">BGS</strong>,{' '}
-            <strong className="text-chocobo-light">CGC</strong>, and{' '}
-            <strong className="text-chocobo-light">TAG</strong> record both numeric grade and
-            optional prestige tier designations (for example,{' '}
-            <span className="text-sky-300 font-medium">PSA 10 &middot; MBA Gold Diamond</span>,{' '}
-            <span className="text-sky-300 font-medium">CGC Pristine 10</span>, or{' '}
-            <span className="text-sky-300 font-medium">BGS Black Label 10</span>). Whenever a
-            certification number is verified, card pages link directly to the grading company&rsquo;s
-            official cert lookup portal.
+            <strong className="text-chocobo-light">CGC</strong>,{' '}
+            <strong className="text-chocobo-light">TAG</strong>, and{' '}
+            <strong className="text-chocobo-light">SGC</strong> record numeric grade, prestige
+            designations (such as{' '}
+            <span className="text-sky-300 font-medium">BGS Black Label 10</span>,{' '}
+            <span className="text-sky-300 font-medium">BGS Pristine 10</span>,{' '}
+            <span className="text-sky-300 font-medium">CGC Pristine 10</span>,{' '}
+            <span className="text-sky-300 font-medium">BGS Gem Mint 9.5</span>, or{' '}
+            <span className="text-sky-300 font-medium">PSA 10 &middot; MBA Gold Diamond</span>), and
+            official certification lookup links.
           </p>
+          <ul className="list-disc pl-5 space-y-1.5">
+            <li>
+              <strong className="text-chocobo-light">Registry Pop-Gap Bounty Auditing:</strong>{' '}
+              Where PSA or CGC publishes a dedicated serialized population report (for example, The
+              One Ring Poster <span className="tabular-nums">/100</span>), we compare official
+              registry pop counts against our serial-attributed ledger to surface how many real
+              slabs remain unattributed (&ldquo;open bounties&rdquo;) so owners can submit their
+              cert and serial number.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Excluded Lookalikes:</strong> Automated price
+              aggregators frequently misfile non-serialized reprints, foil promos, or different art
+              treatments under serialized listings. We manually inspect card stamps and slab labels
+              and explicitly exclude non-serialized lookalikes and unsold asking listings, noting
+              excluded classes on the census audit table.
+            </li>
+          </ul>
         </section>
 
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            4. Open Data &amp; Corrections
+            4. Open Data, Per-Tracker Exports &amp; Corrections
           </h2>
           <p>
-            Spot a new pull, auction result, re-grade, or typo? Submit proof through our{' '}
+            Spot a new pull, auction result, re-grade, unattributed slab cert, or typo? Submit proof
+            through any tracker&rsquo;s Community Submission Form (available from the{' '}
+            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium">
+              Trackers Hub
+            </Link>{' '}
+            or directly on{' '}
             <Link href="/submit" className="text-chocobo-gold hover:underline font-medium">
-              Community Submission Form
+              Golden Chocobo
+            </Link>{' '}
+            and{' '}
+            <Link
+              href="/t/the-one-ring-poster/submit"
+              className="text-chocobo-gold hover:underline font-medium"
+            >
+              The One Ring Poster
             </Link>
-            . Researchers and content creators can also download the live dataset in{' '}
+            ). Researchers and collectors can export any published tracker&rsquo;s live dataset in
+            formula-safe{' '}
             <a href="/api/export?format=csv" className="text-chocobo-gold hover:underline">
               CSV
-            </a>{' '}
-            or{' '}
+            </a>
+            ,{' '}
+            <a href="/api/export?format=events-csv" className="text-chocobo-gold hover:underline">
+              Sales Events CSV
+            </a>
+            , or{' '}
             <a href="/api/export?format=json" className="text-chocobo-gold hover:underline">
               JSON
             </a>{' '}
-            format, or subscribe to real-time updates via{' '}
+            format (append <code className="text-chocobo-gold text-xs">&amp;tracker=&lt;slug&gt;</code>{' '}
+            for any tracker), or subscribe via{' '}
             <a href="/feed.xml" className="text-chocobo-gold hover:underline">
               RSS 2.0
             </a>
@@ -118,9 +208,20 @@ export default function MethodologyPage() {
         </section>
 
         <footer className="pt-4 border-t border-chocobo-gold/15 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <Link href="/stats" className="text-chocobo-gold hover:underline font-medium py-1">
-            &larr; View Live Statistics &amp; Pop Report
-          </Link>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium py-1">
+              &larr; All Trackers Hub
+            </Link>
+            <Link href="/stats" className="text-chocobo-muted hover:text-chocobo-gold py-1">
+              Golden Chocobo Stats
+            </Link>
+            <Link
+              href="/t/the-one-ring-poster/stats"
+              className="text-chocobo-muted hover:text-chocobo-gold py-1"
+            >
+              One Ring /100 Stats
+            </Link>
+          </div>
           <Link href="/privacy" className="text-chocobo-light hover:text-chocobo-gold py-1">
             Privacy &amp; Disclosures &rarr;
           </Link>

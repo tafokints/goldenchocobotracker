@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { Redis } from '@upstash/redis';
 import { revalidateTag, unstable_cache } from 'next/cache';
 import {
@@ -7,6 +7,7 @@ import {
   serialItems,
   series,
   trackers,
+  type RegistryCensusSnapshot,
   type TrackerSeoConfig,
   type TrackerThemeConfig,
 } from '@/db';
@@ -16,6 +17,7 @@ import {
   DEFAULT_SERIES_SLUG,
   DEFAULT_TRACKER_CONFIG,
   DEFAULT_TRACKER_SLUG,
+  HUB_CACHE_TAG,
   getCards,
   getTrackerContextBySlug,
   readSeriesCardsFromPostgres,
@@ -23,7 +25,7 @@ import {
 } from '@/lib/tracker-store';
 import type { ResolvedCard } from '@/lib/types';
 
-export const HUB_CACHE_TAG = 'trackers-hub';
+export { HUB_CACHE_TAG };
 export const DOMAIN_REDIS_PREFIX = 'tracker:domain:';
 
 export interface TrackerSummary {
@@ -53,6 +55,7 @@ export interface SeriesWithCards {
   serialMax: number;
   totalCount: number;
   foundCount: number;
+  registryCensus?: RegistryCensusSnapshot | null;
   cards: ResolvedCard[];
 }
 
@@ -119,28 +122,48 @@ async function fetchPublishedTrackersUncached(): Promise<TrackerSummary[]> {
         .orderBy(asc(trackers.createdAt));
 
       if (trackerRows.length > 0) {
-        const summaries: TrackerSummary[] = [];
+        const trackerIds = trackerRows.map((t) => t.id);
+        const allSeriesRows = await db
+          .select()
+          .from(series)
+          .where(inArray(series.trackerId, trackerIds))
+          .orderBy(asc(series.sortOrder));
 
-        for (const t of trackerRows) {
-          const seriesRows = await db
-            .select()
-            .from(series)
-            .where(eq(series.trackerId, t.id))
-            .orderBy(asc(series.sortOrder));
+        const foundBySeriesId = new Map<string, number>();
+        if (allSeriesRows.length > 0) {
+          const seriesIds = allSeriesRows.map((s) => s.id);
+          const verifiedCounts = await db
+            .select({
+              seriesId: serialItems.seriesId,
+              foundCount: sql<number>`count(*)::int`,
+            })
+            .from(serialItems)
+            .where(and(inArray(serialItems.seriesId, seriesIds), eq(serialItems.status, 'verified')))
+            .groupBy(serialItems.seriesId);
 
+          for (const row of verifiedCounts) {
+            foundBySeriesId.set(row.seriesId, Number(row.foundCount) || 0);
+          }
+        }
+
+        const seriesByTrackerId = new Map<string, typeof allSeriesRows>();
+        for (const s of allSeriesRows) {
+          const list = seriesByTrackerId.get(s.trackerId) || [];
+          list.push(s);
+          seriesByTrackerId.set(s.trackerId, list);
+        }
+
+        return trackerRows.map((t) => {
+          const seriesRows = seriesByTrackerId.get(t.id) || [];
           let totalSerials = 0;
           let foundCount = 0;
 
           for (const s of seriesRows) {
             totalSerials += s.serialMax - s.serialMin + 1;
-            const items = await db
-              .select({ status: serialItems.status })
-              .from(serialItems)
-              .where(eq(serialItems.seriesId, s.id));
-            foundCount += items.filter((item) => item.status === 'verified').length;
+            foundCount += foundBySeriesId.get(s.id) ?? 0;
           }
 
-          summaries.push({
+          return {
             id: t.id,
             slug: t.slug,
             customDomain: t.customDomain,
@@ -157,10 +180,8 @@ async function fetchPublishedTrackersUncached(): Promise<TrackerSummary[]> {
             foundCount,
             affiliateLinksEnabled: t.affiliateLinksEnabled,
             isPublished: t.isPublished,
-          });
-        }
-
-        return summaries;
+          };
+        });
       }
     } catch (error) {
       console.warn('Postgres hub query not ready yet, falling back to default tracker:', error);
@@ -192,7 +213,7 @@ async function fetchPublishedTrackersUncached(): Promise<TrackerSummary[]> {
 
 const getCachedPublishedTrackers = unstable_cache(
   async () => fetchPublishedTrackersUncached(),
-  ['published-trackers-hub-v2'],
+  ['published-trackers-hub-v3'],
   { revalidate: 300, tags: [HUB_CACHE_TAG] }
 );
 
@@ -216,6 +237,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
             serialMax: s.serialMax,
             totalCount: cards.length,
             foundCount: cards.filter((c) => c.found).length,
+            registryCensus: s.registryCensus ?? null,
             cards,
           });
         }
@@ -273,6 +295,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
           serialMax: cards.length || 77,
           totalCount: cards.length || 77,
           foundCount: cards.filter((c) => c.found).length,
+          registryCensus: null,
           cards,
         },
       ],
@@ -285,7 +308,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
 export async function getHydratedTracker(slug: string): Promise<HydratedTracker | null> {
   const cached = unstable_cache(
     async () => hydrateTrackerUncached(slug),
-    [`hydrated-tracker-${slug}-v2`],
+    [`hydrated-tracker-${slug}-v3`],
     {
       revalidate: 300,
       tags: [HUB_CACHE_TAG, trackerCacheTag(slug)],

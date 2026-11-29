@@ -1,5 +1,7 @@
 import type { SubmissionPayload, SubmissionType } from '@/db/schema';
+import { formatGradingDisplay, formatSubgrades } from '@/lib/grading';
 import { getSiteUrl } from '@/lib/site-config';
+import { DISCOVERY_KIND_LABELS, PULL_CHANNEL_LABELS } from '@/lib/types';
 
 const TYPE_LABELS: Record<SubmissionType, string> = {
   new_find: 'New Pull / Discovery',
@@ -45,33 +47,74 @@ export async function notifyDiscordNewSubmission(
     { name: 'Type', value: TYPE_LABELS[info.submissionType], inline: true },
   ];
 
+  if (info.payload.discoveryKind) {
+    fields.push({
+      name: 'Discovery Kind',
+      value: DISCOVERY_KIND_LABELS[info.payload.discoveryKind] || info.payload.discoveryKind,
+      inline: true,
+    });
+  }
   if (info.payload.foundBy) {
     fields.push({ name: 'Found By', value: info.payload.foundBy, inline: true });
   }
   if (info.payload.dateFound) {
     fields.push({ name: 'Date Found', value: info.payload.dateFound, inline: true });
   }
+  if (info.payload.pullChannel) {
+    fields.push({
+      name: 'Pull Channel',
+      value: PULL_CHANNEL_LABELS[info.payload.pullChannel] || info.payload.pullChannel,
+      inline: true,
+    });
+  }
+  if (info.payload.region) {
+    fields.push({ name: 'Region', value: info.payload.region, inline: true });
+  }
   if (info.payload.price !== undefined) {
     fields.push({
       name: 'Reported Sale',
-      value: `$${info.payload.price.toLocaleString()}${info.payload.saleDate ? ` (${info.payload.saleDate})` : ''}`,
+      value: `$${info.payload.price.toLocaleString()}${
+        info.payload.saleDate ? ` (${info.payload.saleDate})` : ''
+      }${info.payload.platform ? ` · ${info.payload.platform}` : ''}`,
       inline: true,
     });
   }
   if (info.payload.gradingService && info.payload.grade !== undefined) {
+    const gradingText = formatGradingDisplay({
+      service: info.payload.gradingService,
+      grade: info.payload.grade,
+      gradeLabel: info.payload.gradeLabel,
+    });
     fields.push({
       name: 'Grading',
-      value: `${info.payload.gradingService} ${info.payload.grade}${
-        info.payload.certNumber ? ` · Cert #${info.payload.certNumber}` : ''
-      }`,
+      value: `${gradingText}${info.payload.certNumber ? ` · Cert #${info.payload.certNumber}` : ''}`,
       inline: true,
     });
+  } else if (info.payload.gradingService && info.payload.certNumber) {
+    fields.push({
+      name: 'Grading Cert',
+      value: `${info.payload.gradingService}${
+        info.payload.gradeLabel ? ` ${info.payload.gradeLabel}` : ''
+      } · Cert #${info.payload.certNumber}`,
+      inline: true,
+    });
+  }
+  const formattedSubgrades = formatSubgrades(info.payload.subgrades);
+  if (formattedSubgrades) {
+    fields.push({ name: 'Subgrades', value: formattedSubgrades, inline: true });
   }
   if (info.payload.notes) {
     fields.push({ name: 'Notes', value: info.payload.notes.slice(0, 500), inline: false });
   }
   if (info.proofUrl) {
     fields.push({ name: 'Proof Link', value: info.proofUrl.slice(0, 500), inline: false });
+  }
+  if (info.payload.marketplaceUrl && info.payload.marketplaceUrl !== info.proofUrl) {
+    fields.push({
+      name: info.payload.marketplaceLabel ? `Marketplace (${info.payload.marketplaceLabel})` : 'Marketplace Link',
+      value: info.payload.marketplaceUrl.slice(0, 500),
+      inline: false,
+    });
   }
   if (info.hasPhotoUpload) {
     fields.push({
@@ -124,11 +167,16 @@ export interface PublicMilestoneNotification {
   trackerSlug: string;
   trackerName: string;
   serialNumber: number;
-  totalCards: number;
+  serialMax?: number;
+  totalCards?: number;
+  padWidth?: number;
   foundCount: number;
   submissionType: SubmissionType;
+  cardUrl?: string;
   foundBy?: string;
   price?: number;
+  gradeLabel?: string;
+  /** @deprecated Prefer `gradeLabel`; kept for backward compatibility */
   gradingLabel?: string;
 }
 
@@ -144,20 +192,25 @@ export async function notifyDiscordPublicMilestone(
     return false;
   }
 
-  const padWidth = Math.max(2, info.totalCards.toString().length);
+  const serialMax = info.serialMax ?? info.totalCards ?? 77;
+  const totalCards = info.totalCards ?? info.serialMax ?? 77;
+  const padWidth = info.padWidth ?? Math.max(2, serialMax.toString().length);
   const padded = info.serialNumber.toString().padStart(padWidth, '0');
   const siteUrl = getSiteUrl();
   const cardUrl =
-    info.trackerSlug === 'golden-chocobo'
+    info.cardUrl ||
+    (info.trackerSlug === 'golden-chocobo'
       ? `${siteUrl}/card/${padded}`
-      : `${siteUrl}/t/${info.trackerSlug}/card/${padded}`;
+      : `${siteUrl}/t/${info.trackerSlug}/card/${padded}`);
+
+  const resolvedGradeLabel = info.gradeLabel || info.gradingLabel;
 
   const details: string[] = [];
   if (info.foundBy) details.push(`Found by **${info.foundBy}**`);
   if (typeof info.price === 'number') {
     details.push(`Reported sale: **$${info.price.toLocaleString()}**`);
   }
-  if (info.gradingLabel) details.push(`Graded: **${info.gradingLabel}**`);
+  if (resolvedGradeLabel) details.push(`Graded: **${resolvedGradeLabel}**`);
 
   try {
     const res = await fetch(webhookUrl, {
@@ -167,12 +220,12 @@ export async function notifyDiscordPublicMilestone(
         username: info.trackerName,
         embeds: [
           {
-            title: `${TYPE_LABELS[info.submissionType]}: #${padded}/${info.totalCards}`,
+            title: `${info.trackerName} · ${TYPE_LABELS[info.submissionType]}: #${padded}/${serialMax}`,
             url: cardUrl,
             description: details.join(' · ') || `Verified update published for #${padded}.`,
             color: 0xd6a73d,
             footer: {
-              text: `${info.foundCount}/${info.totalCards} Found (${((info.foundCount / Math.max(1, info.totalCards)) * 100).toFixed(1)}%)`,
+              text: `${info.trackerName} · ${info.foundCount}/${totalCards} Found (${((info.foundCount / Math.max(1, totalCards)) * 100).toFixed(1)}%)`,
             },
             timestamp: new Date().toISOString(),
           },

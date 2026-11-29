@@ -2,14 +2,30 @@ import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, hasDatabaseEnv, submissions, type SubmissionPayload } from '@/db';
+import { isMarketplaceUrl } from '@/lib/affiliate';
 import { notifyDiscordNewSubmission } from '@/lib/discord';
 import { hasR2Env, MAX_UPLOAD_BYTES, uploadQuarantinedImage } from '@/lib/r2';
 import { checkSubmissionRateLimit, extractClientIp, hashClientIp } from '@/lib/rate-limit';
-import { isBotSubmission, publicSubmissionSchema } from '@/lib/submission-validation';
+import {
+  isBotSubmission,
+  MAX_SUBMISSION_UPLOAD_BYTES,
+  publicSubmissionSchema,
+} from '@/lib/submission-validation';
 import { DEFAULT_TRACKER_SLUG, getTrackerContextBySlug } from '@/lib/tracker-store';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 
 export const dynamic = 'force-dynamic';
+
+const SERVER_UPLOAD_LIMIT = Math.min(MAX_UPLOAD_BYTES, MAX_SUBMISSION_UPLOAD_BYTES);
+
+function deriveMarketplaceLabel(url: string, fallbackPlatform?: string): string {
+  const lower = url.toLowerCase();
+  if (lower.includes('ebay.com') || lower.includes('ebay.us')) return 'eBay';
+  if (lower.includes('tcgplayer.com')) return 'TCGplayer';
+  if (lower.includes('amazon.') || lower.includes('amzn.to')) return 'Amazon';
+  if (fallbackPlatform?.trim()) return fallbackPlatform.trim();
+  return 'Marketplace';
+}
 
 async function parseIncomingRequest(request: NextRequest): Promise<{
   fields: Record<string, unknown>;
@@ -30,6 +46,18 @@ async function parseIncomingRequest(request: NextRequest): Promise<{
       }
     }
 
+    // Support flat FormData subgrade inputs alongside JSON-encoded `subgrades`
+    if (fields.subgrades === undefined) {
+      const subgrades: Record<string, unknown> = {};
+      if (fields.subgradeCentering) subgrades.centering = fields.subgradeCentering;
+      if (fields.subgradeCorners) subgrades.corners = fields.subgradeCorners;
+      if (fields.subgradeEdges) subgrades.edges = fields.subgradeEdges;
+      if (fields.subgradeSurface) subgrades.surface = fields.subgradeSurface;
+      if (Object.keys(subgrades).length > 0) {
+        fields.subgrades = subgrades;
+      }
+    }
+
     fields.hasPhotoUpload = Boolean(photoFile);
     return { fields, photoFile };
   }
@@ -46,21 +74,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const clientIp = extractClientIp(request.headers);
-  const ipHash = hashClientIp(clientIp);
-
-  const rateLimit = await checkSubmissionRateLimit(ipHash);
-  if (!rateLimit.allowed) {
-    const retryAfterSec = Math.max(1, Math.ceil((rateLimit.resetAt - Date.now()) / 1000));
-    return NextResponse.json(
-      { error: rateLimit.reason || 'Too many submissions. Please try again later.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(retryAfterSec) },
-      }
-    );
-  }
-
   let parsedBody: { fields: Record<string, unknown>; photoFile: File | null };
   try {
     parsedBody = await parseIncomingRequest(request);
@@ -70,6 +83,7 @@ export async function POST(request: NextRequest) {
 
   const { fields, photoFile } = parsedBody;
 
+  // 1. Lightweight anti-bot checks BEFORE touching rate-limit quota
   const botCheck = isBotSubmission({
     honeypot: typeof fields.honeypot === 'string' ? fields.honeypot : undefined,
     formStartedAt:
@@ -85,18 +99,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const turnstileResult = await verifyTurnstileToken(
-    typeof fields.turnstileToken === 'string' ? fields.turnstileToken : undefined,
-    clientIp
-  );
-
-  if (!turnstileResult.ok) {
+  // 2. Enforce strict < 4.2 MB photo ceiling BEFORE rate limiting
+  if (photoFile && photoFile.size > SERVER_UPLOAD_LIMIT) {
     return NextResponse.json(
-      { error: turnstileResult.error || 'Bot verification failed.' },
-      { status: 400 }
+      {
+        error:
+          'Photo exceeds maximum allowed size of 4.2 MB. Please compress or resize the image and try again.',
+      },
+      { status: 413 }
     );
   }
 
+  // 3. Validate full payload schema BEFORE burning a collector's hourly rate-limit quota
   const validated = publicSubmissionSchema.safeParse(fields);
   if (!validated.success) {
     return NextResponse.json(
@@ -135,7 +149,7 @@ export async function POST(request: NextRequest) {
 
   const db = getDb();
 
-  // Deduplicate pending submissions for the same card & submission type
+  // 4. Deduplicate pending submissions BEFORE rate limiting so 409 checks don't waste quota
   const [duplicate] = await db
     .select({ id: submissions.id })
     .from(submissions)
@@ -159,27 +173,48 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (photoFile && !hasR2Env()) {
+    return NextResponse.json(
+      {
+        error:
+          'Photo uploads are not enabled yet on this server. Please submit a proof link instead.',
+      },
+      { status: 503 }
+    );
+  }
+
+  // 5. Turnstile verification & rate limiting strictly gate R2 upload and DB insert
+  const clientIp = extractClientIp(request.headers);
+  const ipHash = hashClientIp(clientIp);
+
+  const turnstileResult = await verifyTurnstileToken(
+    typeof fields.turnstileToken === 'string' ? fields.turnstileToken : undefined,
+    clientIp
+  );
+
+  if (!turnstileResult.ok) {
+    return NextResponse.json(
+      { error: turnstileResult.error || 'Bot verification failed.' },
+      { status: 400 }
+    );
+  }
+
+  const rateLimit = await checkSubmissionRateLimit(ipHash);
+  if (!rateLimit.allowed) {
+    const retryAfterSec = Math.max(1, Math.ceil((rateLimit.resetAt - Date.now()) / 1000));
+    return NextResponse.json(
+      { error: rateLimit.reason || 'Too many submissions. Please try again later.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(retryAfterSec) },
+      }
+    );
+  }
+
   const submissionId = crypto.randomUUID();
   let proofImageKey: string | null = null;
 
   if (photoFile) {
-    if (photoFile.size > MAX_UPLOAD_BYTES) {
-      return NextResponse.json(
-        { error: 'Photo exceeds maximum allowed size of 5 MB.' },
-        { status: 400 }
-      );
-    }
-
-    if (!hasR2Env()) {
-      return NextResponse.json(
-        {
-          error:
-            'Photo uploads are not enabled yet on this server. Please submit a proof link instead.',
-        },
-        { status: 503 }
-      );
-    }
-
     try {
       const arrayBuf = await photoFile.arrayBuffer();
       proofImageKey = await uploadQuarantinedImage(Buffer.from(arrayBuf), submissionId);
@@ -189,24 +224,66 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // 6. Smart URL Classification: route marketplace URLs into `marketplaceUrl` + `marketplaceLabel`
+  let resolvedSourceUrl = data.sourceUrl;
+  let resolvedMarketplaceUrl = data.marketplaceUrl;
+  let resolvedMarketplaceLabel = data.marketplaceLabel;
+
+  if (resolvedSourceUrl && isMarketplaceUrl(resolvedSourceUrl)) {
+    if (!resolvedMarketplaceUrl) {
+      resolvedMarketplaceUrl = resolvedSourceUrl;
+    }
+    resolvedSourceUrl = undefined;
+  }
+
+  if (data.proofUrl) {
+    if (isMarketplaceUrl(data.proofUrl)) {
+      if (!resolvedMarketplaceUrl) {
+        resolvedMarketplaceUrl = data.proofUrl;
+      }
+    } else if (
+      !resolvedSourceUrl &&
+      (data.submissionType === 'new_find' || data.submissionType === 'correction')
+    ) {
+      resolvedSourceUrl = data.proofUrl;
+    }
+  }
+
+  if (resolvedMarketplaceUrl && !resolvedMarketplaceLabel) {
+    resolvedMarketplaceLabel = deriveMarketplaceLabel(resolvedMarketplaceUrl, data.platform);
+  }
+
+  const resolvedPlatform =
+    data.platform ??
+    (data.price !== undefined &&
+    resolvedMarketplaceLabel &&
+    resolvedMarketplaceLabel !== 'Marketplace'
+      ? resolvedMarketplaceLabel
+      : undefined);
+
+  const storedProofUrl = data.proofUrl ?? data.sourceUrl ?? data.marketplaceUrl ?? null;
+
   const payloadJson: SubmissionPayload = {
     foundBy: data.foundBy,
     dateFound: data.dateFound,
+    discoveryKind: data.discoveryKind,
     pullChannel: data.pullChannel,
     region: data.region,
-    sourceUrl: data.sourceUrl || (data.submissionType === 'new_find' ? data.proofUrl : undefined),
-    marketplaceUrl: data.marketplaceUrl,
-    marketplaceLabel: data.marketplaceLabel,
+    sourceUrl: resolvedSourceUrl,
+    marketplaceUrl: resolvedMarketplaceUrl,
+    marketplaceLabel: resolvedMarketplaceLabel,
     price: data.price,
     saleDate: data.saleDate,
-    platform: data.platform,
+    platform: resolvedPlatform,
     soldBy: data.soldBy,
     soldTo: data.soldTo,
+    gradeAtSale: data.gradeAtSale,
     gradingService: data.gradingService,
     grade: data.grade,
     gradeLabel: data.gradeLabel,
     certNumber: data.certNumber,
     dateGraded: data.dateGraded,
+    subgrades: data.subgrades,
     notes: data.notes,
   };
 
@@ -217,7 +294,7 @@ export async function POST(request: NextRequest) {
     serialNumber: data.serialNumber,
     submissionType: data.submissionType,
     payloadJson,
-    proofUrl: data.proofUrl ?? data.sourceUrl ?? null,
+    proofUrl: storedProofUrl,
     proofImageKey,
     submitterHandle: data.submitterHandle ?? null,
     submitterIpHash: ipHash,
@@ -232,7 +309,7 @@ export async function POST(request: NextRequest) {
     serialMax: targetSeries.serialMax,
     submissionType: data.submissionType,
     payload: payloadJson,
-    proofUrl: data.proofUrl ?? data.sourceUrl ?? null,
+    proofUrl: storedProofUrl,
     hasPhotoUpload: Boolean(proofImageKey),
     submitterHandle: data.submitterHandle ?? null,
   });

@@ -5,7 +5,7 @@ import { AFFILIATE_DISCLOSURE_BANNER } from '@/lib/affiliate';
 export const metadata: Metadata = {
   title: 'Privacy, Cookies & Affiliate Disclosures',
   description:
-    'How Golden Chocobo Tracker handles analytics, community submissions, EXIF stripping, affiliate disclosures, and intellectual property notices.',
+    'How our serialized card tracker platform handles analytics, community submissions, EXIF stripping, per-tracker affiliate disclosures, and intellectual property notices.',
   alternates: {
     canonical: '/privacy',
   },
@@ -23,24 +23,44 @@ export default function PrivacyPage() {
             Privacy, Cookies &amp; Disclosures
           </h1>
           <p className="text-xs sm:text-sm text-chocobo-muted">
-            Plain-English summary of how this community ledger operates and protects contributor
-            privacy.
+            Plain-English summary of how our serialized card ledgers operate across all published
+            trackers in the{' '}
+            <Link href="/hub" className="text-chocobo-gold hover:underline">
+              Trackers Hub
+            </Link>{' '}
+            and protect contributor privacy.
           </p>
         </header>
 
-        <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
+        <section className="space-y-2.5 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            1. Affiliate Program Disclosures
+            1. Affiliate Program Disclosures &amp; Non-Affiliate Trackers
           </h2>
-          <div className="bg-[#2A2013] border border-chocobo-gold/35 rounded-md p-3.5 text-xs sm:text-sm text-chocobo-light">
+          <div className="bg-chocobo-recessed border border-chocobo-gold/35 rounded-md p-3.5 text-xs sm:text-sm text-chocobo-light">
             <strong className="text-chocobo-gold">Disclosure:</strong> {AFFILIATE_DISCLOSURE_BANNER}
           </div>
           <p>
-            Commercial shopping links (such as Amazon, TCGplayer, and eBay Partner Network links)
-            are explicitly labeled <strong className="text-chocobo-light">(Paid Link)</strong> and
-            use <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>.
-            Non-affiliate community tools (such as the Deck Builder under Community Resources) are
-            kept clearly separated and earn no referral fee.
+            Affiliate monetization is <strong className="text-chocobo-light">enabled per tracker</strong>.
+            On trackers where affiliate links are active (such as Golden Chocobo{' '}
+            <span className="tabular-nums">/77</span>), genuine commercial partner links (eBay
+            Partner Network <code className="text-chocobo-gold text-xs">ebay.us</code>, Amazon
+            Associates <code className="text-chocobo-gold text-xs">amzn.to</code>, and tracked
+            TCGplayer partner URLs) are explicitly labeled{' '}
+            <strong className="text-chocobo-light">(Paid Link)</strong> and use{' '}
+            <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>.
+          </p>
+          <p>
+            Trackers without affiliate activation (such as{' '}
+            <Link href="/t/the-one-ring-poster" className="text-chocobo-gold hover:underline">
+              The One Ring Poster (/100)
+            </Link>
+            ) hide commercial affiliate disclosure banners entirely. Across{' '}
+            <strong className="text-chocobo-light">all</strong> trackers, plain primary-source proof
+            URLs—including standard <code className="text-chocobo-gold text-xs">ebay.com/itm/...</code>{' '}
+            completed auction archives, Reddit pull threads, Scryfall references, and grading
+            company population reports—are <strong className="text-chocobo-light">never</strong>{' '}
+            tagged as <strong className="text-chocobo-light">(Paid Link)</strong> and earn no
+            referral fee.
           </p>
         </section>
 
@@ -62,11 +82,9 @@ export default function PrivacyPage() {
           </h2>
           <ul className="list-disc pl-5 space-y-1.5 text-chocobo-light/90">
             <li>
-              <strong className="text-chocobo-light">Bot Protection:</strong> The{' '}
-              <Link href="/submit" className="text-chocobo-gold hover:underline">
-                Submit Update
-              </Link>{' '}
-              form uses Cloudflare Turnstile to block automated spam without intrusive puzzles.
+              <strong className="text-chocobo-light">Bot Protection:</strong> Community submission
+              forms across all trackers use Cloudflare Turnstile to block automated spam without
+              intrusive puzzles.
             </li>
             <li>
               <strong className="text-chocobo-light">Rate Limiting:</strong> To prevent abuse, the
@@ -100,21 +118,30 @@ export default function PrivacyPage() {
 
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            5. Unofficial Fan Project Notice
+            5. Unofficial Fan Project &amp; Intellectual Property Notices
           </h2>
           <p>
-            Golden Chocobo Tracker is an independent, community-maintained collector ledger. It is
-            not affiliated with, endorsed, sponsored, or specifically approved by{' '}
-            <strong className="text-chocobo-light">Wizards of the Coast LLC</strong> or{' '}
-            <strong className="text-chocobo-light">Square Enix Co., Ltd.</strong> Magic: The
-            Gathering, Final Fantasy, and Chocobo are trademarks of their respective owners.
+            Serialized Ledger—including Golden Chocobo Tracker, The One Ring Poster Tracker, and
+            all future community trackers hosted on this platform—is an independent,
+            community-maintained collector resource. It is not affiliated with, endorsed, sponsored,
+            or specifically approved by{' '}
+            <strong className="text-chocobo-light">Wizards of the Coast LLC</strong>,{' '}
+            <strong className="text-chocobo-light">Square Enix Co., Ltd.</strong>, or{' '}
+            <strong className="text-chocobo-light">Middle-earth Enterprises</strong>. Magic: The
+            Gathering, Final Fantasy, Chocobo, and The Lord of the Rings are trademarks of their
+            respective owners.
           </p>
         </section>
 
         <footer className="pt-4 border-t border-chocobo-gold/15 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <Link href="/" className="text-chocobo-gold hover:underline font-medium py-1">
-            &larr; Back to Golden Chocobo Tracker
-          </Link>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium py-1">
+              &larr; All Trackers Hub
+            </Link>
+            <Link href="/" className="text-chocobo-muted hover:text-chocobo-gold py-1">
+              Golden Chocobo
+            </Link>
+          </div>
           <Link href="/methodology" className="text-chocobo-light hover:text-chocobo-gold py-1">
             Read Verification Methodology &rarr;
           </Link>

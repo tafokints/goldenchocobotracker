@@ -1,12 +1,26 @@
 import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/auth';
-import { auditLogs, getDb, hasDatabaseEnv, submissions, trackers, type SubmissionPayload } from '@/db';
+import {
+  auditLogs,
+  getDb,
+  hasDatabaseEnv,
+  series,
+  submissions,
+  trackers,
+  type SubmissionPayload,
+} from '@/db';
 import { notifyDiscordPublicMilestone } from '@/lib/discord';
 import { formatGradingDisplay } from '@/lib/grading';
 import { deleteQuarantinedImage, promoteQuarantinedImage } from '@/lib/r2';
+import { getSiteUrl } from '@/lib/site-config';
 import { reviewSubmissionSchema } from '@/lib/submission-validation';
-import { applyCardPatch, getCardsFresh, type UpsertSerialPatch } from '@/lib/tracker-store';
+import {
+  applyCardPatch,
+  DEFAULT_TRACKER_SLUG,
+  readSeriesCardsFromPostgres,
+  type UpsertSerialPatch,
+} from '@/lib/tracker-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,9 +55,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       submission: submissions,
       trackerSlug: trackers.slug,
       trackerName: trackers.name,
+      seriesRow: series,
     })
     .from(submissions)
     .innerJoin(trackers, eq(submissions.trackerId, trackers.id))
+    .innerJoin(series, eq(submissions.seriesId, series.id))
     .where(eq(submissions.id, id))
     .limit(1);
 
@@ -90,18 +106,35 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ success: true, submission: updated });
   }
 
-  // Approve decision: merge submitted payload + any admin edits
-  const merged: SubmissionPayload = {
-    ...row.submission.payloadJson,
-    ...(parsed.data.overrides || {}),
-  };
+  // Approve decision: merge submitted payload + any admin edits, honoring explicit `null` clears
+  const overrides = parsed.data.overrides || {};
+  const explicitClears = new Set<string>();
+  const merged: SubmissionPayload = { ...row.submission.payloadJson };
+
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) continue;
+    if (value === null) {
+      explicitClears.add(key);
+      if (key === 'gradeAtSale') {
+        merged.gradeAtSale = null;
+      } else {
+        delete (merged as Record<string, unknown>)[key];
+      }
+    } else {
+      (merged as Record<string, unknown>)[key] = value;
+    }
+  }
+
+  const padWidth = Math.max(2, row.seriesRow.serialMax.toString().length);
 
   let promotedImageUrl: string | undefined;
   if (row.submission.proofImageKey) {
     promotedImageUrl = await promoteQuarantinedImage(
       row.submission.proofImageKey,
       row.trackerSlug,
-      row.submission.serialNumber
+      row.submission.serialNumber,
+      row.seriesRow.slug,
+      padWidth
     );
   }
 
@@ -109,23 +142,40 @@ export async function POST(request: NextRequest, context: RouteContext) {
     found: row.submission.submissionType === 'new_find' ? true : undefined,
     foundBy: merged.foundBy,
     dateFound: merged.dateFound,
+    discoveryKind: explicitClears.has('discoveryKind') ? null : merged.discoveryKind,
     pullChannel: merged.pullChannel,
     region: merged.region,
     sourceUrl: merged.sourceUrl,
     marketplaceUrl: merged.marketplaceUrl,
     marketplaceLabel: merged.marketplaceLabel,
     imageUrl: promotedImageUrl,
+    verificationTier: merged.verificationTier,
     notes: merged.notes,
   };
 
   if (merged.price !== undefined) {
-    const saleDate = merged.saleDate || new Date().toISOString().split('T')[0];
+    const saleDate =
+      merged.saleDate || merged.dateFound || new Date().toISOString().split('T')[0];
+
+    const resolvedGradeAtSale =
+      merged.gradeAtSale !== undefined
+        ? merged.gradeAtSale
+        : merged.gradingService && merged.grade !== undefined
+          ? {
+              service: merged.gradingService,
+              grade: merged.grade,
+              gradeLabel: merged.gradeLabel || undefined,
+            }
+          : undefined;
+
     patch.addPriceHistoryEntry = {
       price: merged.price,
       date: saleDate,
+      platform: merged.platform,
+      gradeAtSale: resolvedGradeAtSale,
       soldBy: merged.soldBy,
       soldTo: merged.soldTo,
-      sourceUrl: row.submission.proofUrl ?? undefined,
+      sourceUrl: merged.marketplaceUrl || row.submission.proofUrl || undefined,
     };
   }
 
@@ -133,9 +183,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     patch.grading = {
       service: merged.gradingService,
       grade: merged.grade,
-      gradeLabel: merged.gradeLabel,
-      certNumber: merged.certNumber,
-      dateGraded: merged.dateGraded,
+      gradeLabel: explicitClears.has('gradeLabel') ? null : merged.gradeLabel,
+      certNumber: explicitClears.has('certNumber') ? null : merged.certNumber,
+      dateGraded: explicitClears.has('dateGraded') ? null : merged.dateGraded,
+      subgrades: explicitClears.has('subgrades') ? null : merged.subgrades,
     };
   }
 
@@ -172,24 +223,40 @@ export async function POST(request: NextRequest, context: RouteContext) {
   });
 
   if (process.env.DISCORD_PUBLIC_ANNOUNCEMENTS_WEBHOOK_URL) {
-    const allCards = await getCardsFresh();
+    const seriesCards = await readSeriesCardsFromPostgres(row.seriesRow);
+    const serialMax = row.seriesRow.serialMax;
+    const totalCards =
+      seriesCards.length || Math.max(1, row.seriesRow.serialMax - row.seriesRow.serialMin + 1);
+    const foundCount = seriesCards.filter((c) => c.found).length;
+    const padded = row.submission.serialNumber.toString().padStart(padWidth, '0');
+    const siteUrl = getSiteUrl();
+    const cardUrl =
+      row.trackerSlug === DEFAULT_TRACKER_SLUG
+        ? `${siteUrl}/card/${padded}`
+        : `${siteUrl}/t/${row.trackerSlug}/card/${padded}`;
+
+    const formattedGrade =
+      merged.gradingService && merged.grade !== undefined
+        ? formatGradingDisplay({
+            service: merged.gradingService,
+            grade: merged.grade,
+            gradeLabel: merged.gradeLabel,
+          })
+        : undefined;
+
     await notifyDiscordPublicMilestone({
       trackerSlug: row.trackerSlug,
       trackerName: row.trackerName,
       serialNumber: row.submission.serialNumber,
-      totalCards: allCards.length || 77,
-      foundCount: allCards.filter((c) => c.found).length,
+      serialMax,
+      totalCards,
+      padWidth,
+      foundCount,
+      cardUrl,
       submissionType: row.submission.submissionType,
       foundBy: merged.foundBy,
       price: merged.price,
-      gradingLabel:
-        merged.gradingService && merged.grade !== undefined
-          ? formatGradingDisplay({
-              service: merged.gradingService,
-              grade: merged.grade,
-              gradeLabel: merged.gradeLabel,
-            })
-          : undefined,
+      gradeLabel: formattedGrade,
     });
   }
 

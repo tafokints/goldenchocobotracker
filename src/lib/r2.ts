@@ -8,7 +8,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp, { type Metadata } from 'sharp';
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_UPLOAD_BYTES = 4_200_000; // 4.2 MB (safely under Vercel's 4.5 MB serverless limit)
 const ALLOWED_IMAGE_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif']);
 
 let cachedR2Client: S3Client | null = null;
@@ -60,7 +60,7 @@ export interface SanitizedImageResult {
 }
 
 /**
- * Validates raw uploaded bytes using sharp (rejecting non-images, SVGs, HTML, and >5MB files),
+ * Validates raw uploaded bytes using sharp (rejecting non-images, SVGs, HTML, and >4.2MB files),
  * auto-orients, resizes to max 1400px, re-encodes as WebP, and strips ALL EXIF/GPS metadata.
  */
 export async function sanitizeUploadedImage(rawBuffer: Buffer): Promise<SanitizedImageResult> {
@@ -68,7 +68,7 @@ export async function sanitizeUploadedImage(rawBuffer: Buffer): Promise<Sanitize
     throw new Error('Image file is empty');
   }
   if (rawBuffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error('Image exceeds maximum allowed size of 5 MB');
+    throw new Error('Image exceeds maximum allowed size of 4.2 MB');
   }
 
   let metadata: Metadata;
@@ -144,11 +144,15 @@ export async function getQuarantinedImagePreviewUrl(
 
 /**
  * Promotes a quarantined photo into the public CDN prefix on approval and deletes the quarantine copy.
+ * Optionally namespaces by `seriesSlug` and uses `padWidth` (e.g., 3 for `/100` series) to prevent
+ * multi-series key collisions while remaining backward-compatible with legacy 3-argument callers.
  */
 export async function promoteQuarantinedImage(
   quarantineKey: string,
   trackerSlug: string,
-  serialNumber: number
+  serialNumber: number,
+  seriesSlug?: string,
+  padWidth = 2
 ): Promise<string> {
   if (!quarantineKey.startsWith('quarantine/')) {
     throw new Error('Invalid quarantine object key');
@@ -156,8 +160,13 @@ export async function promoteQuarantinedImage(
 
   const bucket = getBucketName();
   const client = getR2Client();
-  const padded = serialNumber.toString().padStart(2, '0');
-  const publicKey = `public/trackers/${trackerSlug}/serial-${padded}-${Date.now()}.webp`;
+  const width = Math.max(2, Number.isFinite(padWidth) ? Math.floor(padWidth) : 2);
+  const padded = serialNumber.toString().padStart(width, '0');
+  const cleanSeries = seriesSlug?.trim().replace(/^\/+|\/+$/g, '');
+  const prefix = cleanSeries
+    ? `public/trackers/${trackerSlug}/${cleanSeries}`
+    : `public/trackers/${trackerSlug}`;
+  const publicKey = `${prefix}/serial-${padded}-${Date.now()}.webp`;
 
   await client.send(
     new CopyObjectCommand({

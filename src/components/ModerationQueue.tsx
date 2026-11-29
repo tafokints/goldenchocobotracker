@@ -1,8 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import type { SubmissionPayload, SubmissionStatus, SubmissionType } from '@/db/schema';
-import { COMMON_GRADE_LABELS, formatGradingDisplay } from '@/lib/grading';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  DiscoveryKind,
+  GradingSubgrades,
+  SubmissionPayload,
+  SubmissionStatus,
+  SubmissionType,
+} from '@/db/schema';
+import { COMMON_GRADE_LABELS, formatGradingDisplay, formatSubgrades } from '@/lib/grading';
+import { getGradingCertUrl } from '@/lib/grading-certs';
+import {
+  buildModerationOverridesPayload,
+  createModerationDraftFromPayload,
+  type ModerationOverrideDraft,
+} from '@/lib/submission-validation';
+import { DISCOVERY_KIND_LABELS, PULL_CHANNEL_LABELS, type PullChannel } from '@/lib/types';
 
 const QUEUE_INPUT_CLASS =
   'w-full bg-chocobo-recessed text-chocobo-light placeholder:text-chocobo-muted/65 border border-chocobo-gold/30 focus:outline-none focus:border-chocobo-gold rounded px-2.5 py-1.5';
@@ -11,6 +24,9 @@ interface CurrentItemSnapshot {
   status: string;
   foundBy: string | null;
   dateFound: string | null;
+  discoveryKind?: DiscoveryKind | null;
+  pullChannel?: PullChannel | null;
+  region?: string | null;
   sourceUrl: string | null;
   marketplaceUrl: string | null;
   imageUrl: string | null;
@@ -21,6 +37,8 @@ interface CurrentItemSnapshot {
   gradeLabel: string | null;
   certNumber: string | null;
   dateGraded: string | null;
+  subgrades?: GradingSubgrades | null;
+  notes?: string | null;
 }
 
 interface EnrichedSubmission {
@@ -43,23 +61,7 @@ interface EnrichedSubmission {
   currentItem: CurrentItemSnapshot | null;
 }
 
-interface EditOverrideDraft {
-  foundBy: string;
-  dateFound: string;
-  sourceUrl: string;
-  marketplaceUrl: string;
-  marketplaceLabel: string;
-  price: string;
-  saleDate: string;
-  soldBy: string;
-  soldTo: string;
-  gradingService: string;
-  grade: string;
-  gradeLabel: string;
-  certNumber: string;
-  dateGraded: string;
-  notes: string;
-}
+export type EditOverrideDraft = ModerationOverrideDraft;
 
 const TYPE_BADGES: Record<SubmissionType, string> = {
   new_find: 'New Discovery',
@@ -69,49 +71,49 @@ const TYPE_BADGES: Record<SubmissionType, string> = {
   correction: 'Correction',
 };
 
-function createDraftFromSubmission(item: EnrichedSubmission): EditOverrideDraft {
-  const p = item.payloadJson;
-  return {
-    foundBy: p.foundBy || '',
-    dateFound: p.dateFound || '',
-    sourceUrl: p.sourceUrl || '',
-    marketplaceUrl: p.marketplaceUrl || '',
-    marketplaceLabel: p.marketplaceLabel || '',
-    price: p.price !== undefined ? String(p.price) : '',
-    saleDate: p.saleDate || '',
-    soldBy: p.soldBy || '',
-    soldTo: p.soldTo || '',
-    gradingService: p.gradingService || '',
-    grade: p.grade !== undefined ? String(p.grade) : '',
-    gradeLabel: p.gradeLabel || '',
-    certNumber: p.certNumber || '',
-    dateGraded: p.dateGraded || '',
-    notes: p.notes || '',
-  };
+function createDraftFromSubmission(item: Pick<EnrichedSubmission, 'payloadJson'>): EditOverrideDraft {
+  return createModerationDraftFromPayload(item.payloadJson);
 }
 
-function buildOverridesPayload(draft: EditOverrideDraft) {
-  return {
-    foundBy: draft.foundBy.trim() || undefined,
-    dateFound: draft.dateFound.trim() || undefined,
-    sourceUrl: draft.sourceUrl.trim() || undefined,
-    marketplaceUrl: draft.marketplaceUrl.trim() || undefined,
-    marketplaceLabel: draft.marketplaceLabel.trim() || undefined,
-    price: draft.price.trim() !== '' ? Number(draft.price) : undefined,
-    saleDate: draft.saleDate.trim() || undefined,
-    soldBy: draft.soldBy.trim() || undefined,
-    soldTo: draft.soldTo.trim() || undefined,
-    gradingService: draft.gradingService.trim() || undefined,
-    grade: draft.grade.trim() !== '' ? Number(draft.grade) : undefined,
-    gradeLabel: draft.gradeLabel.trim() || undefined,
-    certNumber: draft.certNumber.trim() || undefined,
-    dateGraded: draft.dateGraded.trim() || undefined,
-    notes: draft.notes.trim() || undefined,
-  };
+function buildOverridesPayload(
+  draft: EditOverrideDraft,
+  original: SubmissionPayload = {}
+): Record<string, unknown> {
+  return buildModerationOverridesPayload(draft, original);
+}
+
+function CertBadge({
+  service,
+  certNumber,
+}: {
+  service?: string | null;
+  certNumber?: string | null;
+}) {
+  if (!certNumber) return null;
+  const verifyUrl = getGradingCertUrl(service, certNumber);
+  if (!verifyUrl) {
+    return <span> &middot; Cert #{certNumber}</span>;
+  }
+  return (
+    <>
+      {' '}
+      &middot;{' '}
+      <a
+        href={verifyUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-chocobo-gold hover:text-chocobo-gold-bright underline font-medium"
+        title={`Verify ${service || ''} Cert #${certNumber} on official registry`}
+      >
+        Cert #{certNumber} &#8599;
+      </a>
+    </>
+  );
 }
 
 export default function ModerationQueue() {
   const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
+  const [trackerFilter, setTrackerFilter] = useState<string>('all');
   const [items, setItems] = useState<EnrichedSubmission[]>([]);
   const [dbConfigured, setDbConfigured] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -146,6 +148,34 @@ export default function ModerationQueue() {
     loadQueue(filter);
   }, [filter, loadQueue]);
 
+  const trackerOptions = useMemo(() => {
+    const map = new Map<string, { slug: string; name: string; count: number }>();
+    for (const item of items) {
+      const existing = map.get(item.trackerSlug);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(item.trackerSlug, { slug: item.trackerSlug, name: item.trackerName, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [items]);
+
+  // Reset tracker filter if the selected tracker has 0 items after refresh/tab switch
+  useEffect(() => {
+    if (trackerFilter !== 'all' && !trackerOptions.some((t) => t.slug === trackerFilter)) {
+      setTrackerFilter('all');
+    }
+  }, [trackerFilter, trackerOptions]);
+
+  const visibleItems = useMemo(
+    () =>
+      trackerFilter === 'all'
+        ? items
+        : items.filter((item) => item.trackerSlug === trackerFilter),
+    [items, trackerFilter]
+  );
+
   const toggleEdit = (item: EnrichedSubmission) => {
     if (editingId === item.id) {
       setEditingId(null);
@@ -169,7 +199,8 @@ export default function ModerationQueue() {
     });
   };
 
-  const handleDecision = async (id: string, decision: 'approve' | 'reject') => {
+  const handleDecision = async (item: EnrichedSubmission, decision: 'approve' | 'reject') => {
+    const id = item.id;
     setBusyId(id);
     setErrorMsg(null);
     try {
@@ -180,7 +211,10 @@ export default function ModerationQueue() {
         body: JSON.stringify({
           decision,
           reviewNote: notesById[id] || undefined,
-          overrides: decision === 'approve' && draft ? buildOverridesPayload(draft) : undefined,
+          overrides:
+            decision === 'approve' && draft
+              ? buildOverridesPayload(draft, item.payloadJson)
+              : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -212,7 +246,7 @@ export default function ModerationQueue() {
   return (
     <div className="w-full max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(['pending', 'approved', 'rejected', 'all'] as const).map((tab) => (
             <button
               key={tab}
@@ -228,13 +262,32 @@ export default function ModerationQueue() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => loadQueue(filter)}
-          className="text-xs text-chocobo-gold hover:underline"
-        >
-          Refresh Queue
-        </button>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-chocobo-muted">
+            <span className="font-semibold uppercase tracking-wide">Tracker:</span>
+            <select
+              aria-label="Filter submissions by tracker"
+              value={trackerFilter}
+              onChange={(e) => setTrackerFilter(e.target.value)}
+              className="bg-chocobo-recessed text-chocobo-light border border-chocobo-gold/40 focus:outline-none focus:border-chocobo-gold rounded px-2.5 py-1.5 text-xs"
+            >
+              <option value="all">All Trackers ({items.length})</option>
+              {trackerOptions.map((t) => (
+                <option key={t.slug} value={t.slug}>
+                  {t.name} ({t.count})
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => loadQueue(filter)}
+            className="text-xs text-chocobo-gold hover:underline"
+          >
+            Refresh Queue
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
@@ -245,13 +298,14 @@ export default function ModerationQueue() {
 
       {loading ? (
         <div className="text-center py-10 text-chocobo-gold">Loading submissions...</div>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <div className="text-center py-12 bg-chocobo-dark border border-chocobo-gold/40 rounded-lg text-chocobo-light/80">
-          No {filter === 'all' ? '' : filter} submissions right now.
+          No {filter === 'all' ? '' : filter} submissions
+          {trackerFilter !== 'all' ? ' for this tracker' : ''} right now.
         </div>
       ) : (
         <div className="space-y-6">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const padded = item.serialNumber
               .toString()
               .padStart(Math.max(2, item.seriesMax.toString().length), '0');
@@ -259,6 +313,8 @@ export default function ModerationQueue() {
             const cur = item.currentItem;
             const isEditing = editingId === item.id;
             const draft = draftsById[item.id];
+            const proposedSubgrades = formatSubgrades(p.subgrades);
+            const currentSubgrades = formatSubgrades(cur?.subgrades);
 
             return (
               <article
@@ -314,8 +370,21 @@ export default function ModerationQueue() {
                     {cur ? (
                       <>
                         <p>Status: {cur.status}</p>
+                        {cur.discoveryKind && (
+                          <p>
+                            Discovery Kind:{' '}
+                            {DISCOVERY_KIND_LABELS[cur.discoveryKind] || cur.discoveryKind}
+                          </p>
+                        )}
                         <p>Found By: {cur.foundBy || '—'}</p>
                         <p>Date Found: {cur.dateFound || '—'}</p>
+                        {cur.pullChannel && (
+                          <p>
+                            Pull Channel:{' '}
+                            {PULL_CHANNEL_LABELS[cur.pullChannel] || cur.pullChannel}
+                          </p>
+                        )}
+                        {cur.region && <p>Region: {cur.region}</p>}
                         <p>
                           Latest Price:{' '}
                           {cur.latestPriceCents !== null
@@ -324,16 +393,31 @@ export default function ModerationQueue() {
                         </p>
                         <p>
                           Grading:{' '}
-                          {cur.gradingService && cur.grade !== null
-                            ? `${formatGradingDisplay({
+                          {cur.gradingService && cur.grade !== null ? (
+                            <>
+                              {formatGradingDisplay({
                                 service: cur.gradingService,
                                 grade: cur.grade,
                                 gradeLabel: cur.gradeLabel,
-                              })}${cur.certNumber ? ` (#${cur.certNumber})` : ''}`
-                            : cur.gradingService
-                              ? `${cur.gradingService}${cur.certNumber ? ` (#${cur.certNumber})` : ''}`
-                              : '—'}
+                              })}
+                              <CertBadge
+                                service={cur.gradingService}
+                                certNumber={cur.certNumber}
+                              />
+                            </>
+                          ) : cur.gradingService ? (
+                            <>
+                              {cur.gradingService}
+                              <CertBadge
+                                service={cur.gradingService}
+                                certNumber={cur.certNumber}
+                              />
+                            </>
+                          ) : (
+                            '—'
+                          )}
                         </p>
+                        {currentSubgrades && <p>Subgrades: {currentSubgrades}</p>}
                       </>
                     ) : (
                       <p className="text-chocobo-light/60">Not yet recorded (Unfound)</p>
@@ -344,13 +428,50 @@ export default function ModerationQueue() {
                     <h3 className="text-xs uppercase tracking-wider font-bold text-chocobo-gold mb-2">
                       Proposed Update
                     </h3>
-                    {p.foundBy && <p>Found By: <strong>{p.foundBy}</strong></p>}
-                    {p.dateFound && <p>Date Found: <strong>{p.dateFound}</strong></p>}
+                    {p.discoveryKind && (
+                      <p>
+                        Discovery Kind:{' '}
+                        <strong>
+                          {DISCOVERY_KIND_LABELS[p.discoveryKind] || p.discoveryKind}
+                        </strong>
+                      </p>
+                    )}
+                    {p.foundBy && (
+                      <p>
+                        Found By: <strong>{p.foundBy}</strong>
+                      </p>
+                    )}
+                    {p.dateFound && (
+                      <p>
+                        Date Found: <strong>{p.dateFound}</strong>
+                      </p>
+                    )}
+                    {p.pullChannel && (
+                      <p>
+                        Pull Channel:{' '}
+                        <strong>{PULL_CHANNEL_LABELS[p.pullChannel] || p.pullChannel}</strong>
+                      </p>
+                    )}
+                    {p.region && (
+                      <p>
+                        Region: <strong>{p.region}</strong>
+                      </p>
+                    )}
                     {p.price !== undefined && (
                       <p>
                         Sale Price: <strong>${p.price.toLocaleString()}</strong>
                         {p.saleDate ? ` on ${p.saleDate}` : ''}
                         {p.platform ? ` (${p.platform})` : ''}
+                        {p.gradeAtSale === null
+                          ? ' · Sold Raw'
+                          : p.gradeAtSale
+                            ? ` · Sold as ${formatGradingDisplay(p.gradeAtSale)}`
+                            : ''}
+                      </p>
+                    )}
+                    {p.platform && p.price === undefined && (
+                      <p>
+                        Platform: <strong>{p.platform}</strong>
                       </p>
                     )}
                     {(p.soldBy || p.soldTo) && (
@@ -358,20 +479,51 @@ export default function ModerationQueue() {
                         Transfer: {p.soldBy || '?'} &rarr; {p.soldTo || '?'}
                       </p>
                     )}
-                    {p.gradingService && (
+                    {(p.gradingService || p.certNumber) && (
                       <p>
                         Grading:{' '}
                         <strong>
-                          {p.grade !== undefined
+                          {p.gradingService && p.grade !== undefined
                             ? formatGradingDisplay({
                                 service: p.gradingService,
                                 grade: p.grade,
                                 gradeLabel: p.gradeLabel,
                               })
-                            : p.gradingService}
+                            : p.gradingService || 'Unspecified'}
                         </strong>
-                        {p.certNumber ? ` · Cert #${p.certNumber}` : ''}
+                        <CertBadge service={p.gradingService} certNumber={p.certNumber} />
                         {p.dateGraded ? ` (${p.dateGraded})` : ''}
+                      </p>
+                    )}
+                    {proposedSubgrades && (
+                      <p>
+                        Subgrades: <strong>{proposedSubgrades}</strong>
+                      </p>
+                    )}
+                    {p.sourceUrl && p.sourceUrl !== item.proofUrl && (
+                      <p>
+                        Source URL:{' '}
+                        <a
+                          href={p.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-chocobo-gold underline break-all"
+                        >
+                          {p.sourceUrl}
+                        </a>
+                      </p>
+                    )}
+                    {p.marketplaceUrl && p.marketplaceUrl !== item.proofUrl && (
+                      <p>
+                        Marketplace ({p.marketplaceLabel || 'Listing'}):{' '}
+                        <a
+                          href={p.marketplaceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-chocobo-gold underline break-all"
+                        >
+                          {p.marketplaceUrl}
+                        </a>
                       </p>
                     )}
                     {p.notes && <p>Notes: {p.notes}</p>}
@@ -395,9 +547,24 @@ export default function ModerationQueue() {
                 {isEditing && draft && item.status === 'pending' && (
                   <div className="bg-black/40 border border-chocobo-gold/50 rounded p-4 space-y-3 text-xs">
                     <p className="font-bold uppercase tracking-wider text-chocobo-gold">
-                      Edit Fields Before Approving (Overrides Submitted Values)
+                      Edit Fields Before Approving (Clear any box to remove a bad submitted value)
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Discovery Kind</span>
+                        <select
+                          value={draft.discoveryKind}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'discoveryKind', e.target.value)
+                          }
+                          className={QUEUE_INPUT_CLASS}
+                        >
+                          <option value="">Unspecified</option>
+                          <option value="original_pull">Original Pull</option>
+                          <option value="first_sighting">First Sighting</option>
+                          <option value="completed_sale">Completed Sale</option>
+                        </select>
+                      </label>
                       <label className="space-y-1">
                         <span className="block text-chocobo-light/80">Found By</span>
                         <input
@@ -417,6 +584,32 @@ export default function ModerationQueue() {
                         />
                       </label>
                       <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Pull Channel</span>
+                        <select
+                          value={draft.pullChannel}
+                          onChange={(e) => updateDraftField(item.id, 'pullChannel', e.target.value)}
+                          className={QUEUE_INPUT_CLASS}
+                        >
+                          <option value="">Unspecified</option>
+                          <option value="lgs">Local Game Store (LGS)</option>
+                          <option value="personal_box">Personal Collector Box</option>
+                          <option value="breaker">Live Breaker / Whatnot</option>
+                          <option value="retail">Big Box Retail</option>
+                          <option value="gift_bundle">Gift / Collector Bundle</option>
+                          <option value="unknown">Unknown</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Region</span>
+                        <input
+                          type="text"
+                          value={draft.region}
+                          onChange={(e) => updateDraftField(item.id, 'region', e.target.value)}
+                          placeholder="e.g., US, Japan, UK"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="space-y-1">
                         <span className="block text-chocobo-light/80">Pull Source URL</span>
                         <input
                           type="url"
@@ -430,7 +623,21 @@ export default function ModerationQueue() {
                         <input
                           type="url"
                           value={draft.marketplaceUrl}
-                          onChange={(e) => updateDraftField(item.id, 'marketplaceUrl', e.target.value)}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'marketplaceUrl', e.target.value)
+                          }
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Marketplace Label</span>
+                        <input
+                          type="text"
+                          value={draft.marketplaceLabel}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'marketplaceLabel', e.target.value)
+                          }
+                          placeholder="eBay, TCGplayer, Goldin"
                           className={QUEUE_INPUT_CLASS}
                         />
                       </label>
@@ -454,12 +661,42 @@ export default function ModerationQueue() {
                         />
                       </label>
                       <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Sale Platform</span>
+                        <input
+                          type="text"
+                          value={draft.platform}
+                          onChange={(e) => updateDraftField(item.id, 'platform', e.target.value)}
+                          placeholder="eBay, Goldin, Private"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Seller</span>
+                        <input
+                          type="text"
+                          value={draft.soldBy}
+                          onChange={(e) => updateDraftField(item.id, 'soldBy', e.target.value)}
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Buyer</span>
+                        <input
+                          type="text"
+                          value={draft.soldTo}
+                          onChange={(e) => updateDraftField(item.id, 'soldTo', e.target.value)}
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="space-y-1">
                         <span className="block text-chocobo-light/80">Grading Service</span>
                         <input
                           type="text"
                           value={draft.gradingService}
-                          onChange={(e) => updateDraftField(item.id, 'gradingService', e.target.value)}
-                          placeholder="PSA, BGS, CGC"
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'gradingService', e.target.value)
+                          }
+                          placeholder="PSA, BGS, CGC, TAG, SGC"
                           className={QUEUE_INPUT_CLASS}
                         />
                       </label>
@@ -483,7 +720,7 @@ export default function ModerationQueue() {
                           maxLength={60}
                           value={draft.gradeLabel}
                           onChange={(e) => updateDraftField(item.id, 'gradeLabel', e.target.value)}
-                          placeholder="e.g., Pristine 10, MBA Gold Diamond"
+                          placeholder="e.g., Pristine 10, Gem Mint 9.5"
                           className={QUEUE_INPUT_CLASS}
                         />
                         <datalist id={`queue-grade-labels-${item.id}`}>
@@ -501,7 +738,87 @@ export default function ModerationQueue() {
                           className={QUEUE_INPUT_CLASS}
                         />
                       </label>
+                      <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Date Graded</span>
+                        <input
+                          type="date"
+                          value={draft.dateGraded}
+                          onChange={(e) => updateDraftField(item.id, 'dateGraded', e.target.value)}
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </label>
                     </div>
+
+                    {/* BGS / CGC Subgrades */}
+                    <div className="pt-1 space-y-1.5">
+                      <span className="block text-chocobo-light/80 font-semibold">
+                        Subgrades (1–10, 0.5 step · leave all blank to clear)
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <input
+                          aria-label="Centering subgrade"
+                          type="number"
+                          min="1"
+                          max="10"
+                          step="0.5"
+                          value={draft.subgradeCentering}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'subgradeCentering', e.target.value)
+                          }
+                          placeholder="Centering"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                        <input
+                          aria-label="Corners subgrade"
+                          type="number"
+                          min="1"
+                          max="10"
+                          step="0.5"
+                          value={draft.subgradeCorners}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'subgradeCorners', e.target.value)
+                          }
+                          placeholder="Corners"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                        <input
+                          aria-label="Edges subgrade"
+                          type="number"
+                          min="1"
+                          max="10"
+                          step="0.5"
+                          value={draft.subgradeEdges}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'subgradeEdges', e.target.value)
+                          }
+                          placeholder="Edges"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                        <input
+                          aria-label="Surface subgrade"
+                          type="number"
+                          min="1"
+                          max="10"
+                          step="0.5"
+                          value={draft.subgradeSurface}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'subgradeSurface', e.target.value)
+                          }
+                          placeholder="Surface"
+                          className={QUEUE_INPUT_CLASS}
+                        />
+                      </div>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="block text-chocobo-light/80">Notes</span>
+                      <textarea
+                        rows={2}
+                        value={draft.notes}
+                        onChange={(e) => updateDraftField(item.id, 'notes', e.target.value)}
+                        className={QUEUE_INPUT_CLASS}
+                      />
+                    </label>
                   </div>
                 )}
 
@@ -536,7 +853,7 @@ export default function ModerationQueue() {
                     <button
                       type="button"
                       disabled={busyId === item.id}
-                      onClick={() => handleDecision(item.id, 'approve')}
+                      onClick={() => handleDecision(item, 'approve')}
                       className="bg-green-600 hover:bg-green-500 disabled:opacity-60 text-white font-bold py-2 px-4 rounded text-sm"
                     >
                       {busyId === item.id
@@ -548,7 +865,7 @@ export default function ModerationQueue() {
                     <button
                       type="button"
                       disabled={busyId === item.id}
-                      onClick={() => handleDecision(item.id, 'reject')}
+                      onClick={() => handleDecision(item, 'reject')}
                       className="bg-red-700 hover:bg-red-600 disabled:opacity-60 text-white font-bold py-2 px-4 rounded text-sm"
                     >
                       Reject

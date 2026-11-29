@@ -28,6 +28,9 @@ export function getGradingCertUrl(
   if (normalizedService === 'TAG') {
     return `https://my.taggrading.com/card/${encoded}`;
   }
+  if (normalizedService === 'SGC') {
+    return 'https://www.gosgc.com/cert-code-lookup';
+  }
 
   return null;
 }

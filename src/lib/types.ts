@@ -1,3 +1,34 @@
+import type {
+  DiscoveryKind,
+  GradeSnapshot,
+  GradingSubgrades,
+  RegistryCensusEntry,
+  RegistryCensusSnapshot,
+  VerificationTier,
+} from '@/db/schema';
+
+export type {
+  DiscoveryKind,
+  GradeSnapshot,
+  GradingSubgrades,
+  RegistryCensusEntry,
+  RegistryCensusSnapshot,
+  VerificationTier,
+};
+
+export const VERIFICATION_TIER_LABELS: Record<VerificationTier, string> = {
+  photo_stamp_verified: 'Photo Stamp Verified',
+  slab_cert_verified: 'Slab & Cert Verified',
+  masked_op_confirmed: 'Masked Stamp · OP Confirmed',
+  community_claim: 'Community Claim',
+};
+
+export const DISCOVERY_KIND_LABELS: Record<DiscoveryKind, string> = {
+  original_pull: 'Original Pull',
+  first_sighting: 'First Sighting',
+  completed_sale: 'Completed Sale',
+};
+
 export type PullChannel =
   | 'lgs'
   | 'personal_box'
@@ -18,6 +49,8 @@ export const PULL_CHANNEL_LABELS: Record<PullChannel, string> = {
 export interface PriceHistoryEntry {
   price: number;
   date: string;
+  platform?: string;
+  gradeAtSale?: GradeSnapshot | null;
   soldBy?: string;
   soldTo?: string;
   sourceUrl?: string;
@@ -30,6 +63,7 @@ export interface GradingInfo {
   gradeLabel?: string;
   dateGraded?: string;
   certNumber?: string;
+  subgrades?: GradingSubgrades;
 }
 
 export interface ChocoboCard {
@@ -46,7 +80,7 @@ export interface ChocoboCard {
   link?: string;
   /** Explicit non-affiliate pull discovery proof URL (Instagram, Reddit, X, etc.). */
   sourceUrl?: string;
-  /** Explicit marketplace / eBay affiliate listing URL. */
+  /** Explicit marketplace / eBay listing URL. */
   marketplaceUrl?: string;
   /** Display name for the marketplace (e.g., "eBay", "Goldin"). */
   marketplaceLabel?: string;
@@ -55,6 +89,10 @@ export interface ChocoboCard {
   priceDate?: string;
   priceHistory: PriceHistoryEntry[];
   grading?: GradingInfo | null;
+  verificationTier?: VerificationTier;
+  discoveryKind?: DiscoveryKind;
+  notes?: string;
+  seriesSlug?: string;
 }
 
 export interface ResolvedCard extends ChocoboCard {

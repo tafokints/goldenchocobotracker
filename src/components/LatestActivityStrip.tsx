@@ -2,32 +2,46 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { ActivityEvent } from '@/lib/activity';
+import type { ActivityEvent, ActivityEventType } from '@/lib/activity';
 
 interface LatestActivityStripProps {
   events: ActivityEvent[];
   cardHrefPrefix?: string;
+  includeSeriesParam?: boolean;
 }
 
-const BADGE_STYLES = {
+const BADGE_STYLES: Record<ActivityEventType, string> = {
   pull: 'bg-emerald-950/80 text-emerald-300 border-emerald-500/35',
-  sale: 'bg-amber-950/80 text-amber-200 border-chocobo-gold/45',
+  sale: 'bg-chocobo-gold/15 text-chocobo-gold-bright border-chocobo-gold/45',
   grading: 'bg-sky-950/80 text-sky-300 border-sky-500/35',
+  sighting: 'bg-violet-950/80 text-violet-300 border-violet-500/35',
 };
 
-const BADGE_LABELS = {
+const BADGE_LABELS: Record<ActivityEventType, string> = {
   pull: 'PULL',
   sale: 'SALE',
   grading: 'GRADE',
+  sighting: 'SIGHTING',
 };
 
 export default function LatestActivityStrip({
   events,
   cardHrefPrefix = '/card',
+  includeSeriesParam,
 }: LatestActivityStripProps) {
   const [expanded, setExpanded] = useState(false);
 
   if (events.length === 0) return null;
+
+  const distinctSeries = new Set(events.map((ev) => ev.seriesSlug).filter(Boolean));
+  const shouldIncludeSeries = includeSeriesParam ?? distinctSeries.size > 1;
+  const getEventHref = (ev: ActivityEvent) => {
+    const base = `${cardHrefPrefix}/${ev.paddedId}`;
+    if (shouldIncludeSeries && ev.seriesSlug) {
+      return `${base}?series=${encodeURIComponent(ev.seriesSlug)}`;
+    }
+    return base;
+  };
 
   const latest = events[0];
 
@@ -47,7 +61,7 @@ export default function LatestActivityStrip({
             {BADGE_LABELS[latest.type]}
           </span>
           <Link
-            href={`${cardHrefPrefix}/${latest.paddedId}`}
+            href={getEventHref(latest)}
             className="text-chocobo-light hover:text-chocobo-gold font-medium truncate transition-colors py-1 -my-1"
           >
             {latest.title}
@@ -74,7 +88,7 @@ export default function LatestActivityStrip({
           {events.map((ev) => (
             <Link
               key={ev.id}
-              href={`${cardHrefPrefix}/${ev.paddedId}`}
+              href={getEventHref(ev)}
               className="flex items-center justify-between gap-2 bg-chocobo-recessed/70 hover:bg-chocobo-gold/10 border border-chocobo-gold/15 hover:border-chocobo-gold/45 rounded px-3 py-2 text-xs transition-colors"
             >
               <div className="flex items-center gap-2 min-w-0">

@@ -2,7 +2,7 @@ import { formatGradingDisplay } from '@/lib/grading';
 import { GOLDEN_CHOCOBO_ICONIC_NUMBERS, getIconicLabel } from '@/lib/iconic-numbers';
 import type { ResolvedCard } from '@/lib/types';
 
-export type ActivityEventType = 'pull' | 'sale' | 'grading';
+export type ActivityEventType = 'pull' | 'sale' | 'grading' | 'sighting';
 
 export interface ActivityEvent {
   id: string;
@@ -14,10 +14,11 @@ export interface ActivityEvent {
   title: string;
   summary: string;
   iconicLabel: string | null;
+  seriesSlug?: string;
 }
 
 /**
- * Extracts a chronological feed of verified discovery, sale, and grading events across cards.
+ * Extracts a chronological feed of verified discovery, sighting, sale, and grading events across cards.
  * Used by both the homepage Latest Activity Strip and `/feed.xml` RSS feed.
  */
 export function buildRecentActivity(
@@ -33,46 +34,33 @@ export function buildRecentActivity(
   for (const card of cards) {
     const paddedId = card.id.toString().padStart(padWidth, '0');
     const iconicLabel = getIconicLabel(card.id, iconicMap);
-
-    if (card.found && card.dateFound) {
-      const ts = new Date(card.dateFound).getTime();
-      if (!Number.isNaN(ts)) {
-        events.push({
-          id: `pull-${card.id}-${card.dateFound}`,
-          cardId: card.id,
-          paddedId,
-          type: 'pull',
-          date: card.dateFound,
-          timestamp: ts,
-          title: `#${paddedId} Pulled${card.foundBy ? ` by ${card.foundBy}` : ''}`,
-          summary: `Serialized #${paddedId} discovered${card.foundBy ? ` by ${card.foundBy}` : ''}${
-            card.region ? ` (${card.region})` : ''
-          }.`,
-          iconicLabel,
-        });
-      }
-    }
+    const idPrefix = card.seriesSlug ? `${card.seriesSlug}-` : '';
 
     const seenSales = new Set<string>();
+    const saleDates = new Set<string>();
+
     for (const entry of card.priceHistory || []) {
-      const key = `${entry.date}-${entry.price}`;
+      const normalizedDate = entry.date.trim();
+      const key = `${normalizedDate}-${entry.price}`;
       if (seenSales.has(key)) continue;
       seenSales.add(key);
 
-      const ts = new Date(entry.date).getTime();
+      const ts = new Date(normalizedDate).getTime();
       if (!Number.isNaN(ts)) {
+        saleDates.add(normalizedDate);
         events.push({
-          id: `sale-${card.id}-${entry.date}-${entry.price}`,
+          id: `sale-${idPrefix}${card.id}-${normalizedDate}-${entry.price}`,
           cardId: card.id,
           paddedId,
           type: 'sale',
-          date: entry.date,
+          date: normalizedDate,
           timestamp: ts,
           title: `#${paddedId} Sold — $${entry.price.toLocaleString()}`,
           summary: `Reported sale for #${paddedId} at $${entry.price.toLocaleString()}${
             entry.soldTo ? ` to ${entry.soldTo}` : ''
           }.`,
           iconicLabel,
+          seriesSlug: card.seriesSlug,
         });
       }
     }
@@ -80,21 +68,67 @@ export function buildRecentActivity(
     if (
       typeof card.price === 'number' &&
       card.priceDate &&
-      !seenSales.has(`${card.priceDate}-${card.price}`)
+      !seenSales.has(`${card.priceDate.trim()}-${card.price}`)
     ) {
-      const ts = new Date(card.priceDate).getTime();
+      const normalizedDate = card.priceDate.trim();
+      const ts = new Date(normalizedDate).getTime();
       if (!Number.isNaN(ts)) {
+        saleDates.add(normalizedDate);
         events.push({
-          id: `sale-${card.id}-${card.priceDate}-${card.price}`,
+          id: `sale-${idPrefix}${card.id}-${normalizedDate}-${card.price}`,
           cardId: card.id,
           paddedId,
           type: 'sale',
-          date: card.priceDate,
+          date: normalizedDate,
           timestamp: ts,
           title: `#${paddedId} Sold — $${card.price.toLocaleString()}`,
           summary: `Reported sale for #${paddedId} at $${card.price.toLocaleString()}.`,
           iconicLabel,
+          seriesSlug: card.seriesSlug,
         });
+      }
+    }
+
+    if (card.found && card.dateFound) {
+      const normalizedFoundDate = card.dateFound.trim();
+      const ts = new Date(normalizedFoundDate).getTime();
+      if (!Number.isNaN(ts)) {
+        if (card.discoveryKind === 'first_sighting') {
+          events.push({
+            id: `sighting-${idPrefix}${card.id}-${normalizedFoundDate}`,
+            cardId: card.id,
+            paddedId,
+            type: 'sighting',
+            date: normalizedFoundDate,
+            timestamp: ts,
+            title: `#${paddedId} Sighted${card.foundBy ? ` (${card.foundBy})` : ''}`,
+            summary: `Serialized #${paddedId} sighted${card.foundBy ? ` via ${card.foundBy}` : ''}${
+              card.region ? ` (${card.region})` : ''
+            }.`,
+            iconicLabel,
+            seriesSlug: card.seriesSlug,
+          });
+        } else if (
+          card.discoveryKind === 'completed_sale' &&
+          saleDates.has(normalizedFoundDate)
+        ) {
+          // Avoid emitting a redundant PULL event on the exact same date as a completed_sale comp
+        } else {
+          events.push({
+            id: `pull-${idPrefix}${card.id}-${normalizedFoundDate}`,
+            cardId: card.id,
+            paddedId,
+            type: 'pull',
+            date: normalizedFoundDate,
+            timestamp: ts,
+            title: `#${paddedId} Pulled${card.foundBy ? ` by ${card.foundBy}` : ''}`,
+            summary: `Serialized #${paddedId} discovered${card.foundBy ? ` by ${card.foundBy}` : ''}${
+              card.region ? ` (${card.region})` : ''
+            }.`,
+            iconicLabel,
+            seriesSlug: card.seriesSlug,
+          });
+        }
       }
     }
 
@@ -103,7 +137,7 @@ export function buildRecentActivity(
       if (!Number.isNaN(ts)) {
         const gradeDisplay = formatGradingDisplay(card.grading);
         events.push({
-          id: `grade-${card.id}-${card.grading.dateGraded}`,
+          id: `grade-${idPrefix}${card.id}-${card.grading.dateGraded}`,
           cardId: card.id,
           paddedId,
           type: 'grading',
@@ -114,6 +148,7 @@ export function buildRecentActivity(
             card.grading.certNumber ? ` (Cert #${card.grading.certNumber})` : ''
           }.`,
           iconicLabel,
+          seriesSlug: card.seriesSlug,
         });
       }
     }

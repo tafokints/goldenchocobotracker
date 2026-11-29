@@ -1,13 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import { headers } from 'next/headers';
 import './globals.css';
 import React from 'react';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { Analytics } from '@vercel/analytics/next';
-import AffiliateDisclosure from '../components/AffiliateDisclosure';
 import DefaultSiteChrome from '../components/DefaultSiteChrome';
-import SiteFooter from '../components/SiteFooter';
-import SiteHeader from '../components/SiteHeader';
 import { getSiteUrl } from '@/lib/site-config';
 
 const cinzel = localFont({
@@ -125,11 +123,26 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  let hideDefaultChrome = false;
+  let isCustomTrackerDomain = false;
+  let isHubRoute = false;
+  let isCustomHubDomain = false;
+
+  try {
+    const headerList = await headers();
+    hideDefaultChrome = headerList.get('x-tracker-route') === '1';
+    isCustomTrackerDomain = headerList.get('x-tracker-custom-domain') === '1';
+    isHubRoute = headerList.get('x-hub-route') === '1';
+    isCustomHubDomain = headerList.get('x-hub-custom-domain') === '1';
+  } catch {
+    // Safe fallback outside an active HTTP request context
+  }
+
   return (
     <html lang="en" className={`${inter.variable} ${cinzel.variable}`}>
       <body className="font-sans bg-chocobo-dark text-chocobo-light min-h-screen flex flex-col">
@@ -139,16 +152,23 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        <DefaultSiteChrome>
-          <AffiliateDisclosure />
-          <SiteHeader />
-        </DefaultSiteChrome>
+        <DefaultSiteChrome
+          slot="header"
+          hideDefaultChrome={hideDefaultChrome}
+          isCustomTrackerDomain={isCustomTrackerDomain}
+          isHubRoute={isHubRoute}
+          isCustomHubDomain={isCustomHubDomain}
+        />
         <div id="main-content" tabIndex={-1} className="flex-1 flex flex-col focus:outline-none">
           {children}
         </div>
-        <DefaultSiteChrome>
-          <SiteFooter />
-        </DefaultSiteChrome>
+        <DefaultSiteChrome
+          slot="footer"
+          hideDefaultChrome={hideDefaultChrome}
+          isCustomTrackerDomain={isCustomTrackerDomain}
+          isHubRoute={isHubRoute}
+          isCustomHubDomain={isCustomHubDomain}
+        />
         <SpeedInsights />
         <Analytics />
       </body>

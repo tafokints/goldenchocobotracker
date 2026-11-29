@@ -165,14 +165,18 @@ test.describe('Enterprise launch readiness smoke suite', () => {
 
   test('renders multi-tracker /hub and custom Middle-earth motif on /t/the-one-ring-poster', async ({
     page,
+    request,
   }) => {
     const errors = attachConsoleErrorTrap(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
+    // /hub uses neutral Serialized Ledger branding and hides admin Manage Trackers from anonymous visitors
     await page.goto('/hub', { waitUntil: 'load' });
     await expect(page.getByRole('heading', { name: /Serialized Card Trackers/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Serialized Ledger' }).first()).toBeVisible();
+    await expect(page.getByText(/Manage Trackers/i)).toHaveCount(0);
 
-    const oneRingRes = await page.goto('/t/the-one-ring-poster', { waitUntil: 'load' });
+    const oneRingRes = await page.goto('/t/the-one-ring-poster', { waitUntil: 'networkidle' });
     if (oneRingRes?.status() === 200) {
       // Custom Middle-earth obsidian & ember theme variables + branded header/footer
       const themeTokens = await page.evaluate(() => {
@@ -190,6 +194,21 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(page).toHaveTitle(/The One Ring Poster Tracker/i);
       expect(await page.title()).not.toContain('Golden Chocobo');
 
+      // No Amazon affiliate disclosure banner (affiliateLinksEnabled === false) and no (Paid Link) on plain eBay links
+      await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(0);
+      await expect(page.getByText(/As an Amazon Associate/i)).toHaveCount(0);
+      await expect(page.getByText('(Paid Link)')).toHaveCount(0);
+
+      // Defaults to Gallery-First (Found Gallery pressed) + inline 1–100 Spatial Census Wall below
+      const foundGalleryBtn = page.getByRole('button', { name: 'Found Gallery' });
+      await expect(foundGalleryBtn).toBeVisible();
+      await expect(foundGalleryBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(
+        page.getByRole('heading', { name: /1–100 Spatial Census Wall/i })
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: /#001/i }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: /#100/i }).first()).toBeVisible();
+
       // Verify nested subfolder card photos actually load & sort label matches 001 → 100
       await expect(page.locator('option[value="id-asc"]')).toHaveText(/001 → 100/);
       const firstFoundImg = page.locator('article img[alt*="The One Ring (Poster) #001"]').first();
@@ -198,38 +217,158 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         .poll(async () => firstFoundImg.evaluate((el) => (el as HTMLImageElement).naturalWidth))
         .toBeGreaterThan(0);
 
-      // Switch to 1–100 Wall view and verify 100 serial tiles render
+      // Search with leading '#' (#067) and BGS cert number (0017230914) both match #067
+      const searchInput = page.getByPlaceholder(/Search #/i);
+      await searchInput.fill('#067');
+      await expect(page.locator('article')).toHaveCount(1);
+      await expect(
+        page.locator('article').first().getByRole('link', { name: '#067', exact: true })
+      ).toBeVisible();
+
+      await searchInput.fill('0017230914');
+      await expect(page.locator('article')).toHaveCount(1);
+      await expect(
+        page.locator('article').first().getByRole('link', { name: '#067', exact: true })
+      ).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reset' }).click();
+      await expect(searchInput).toHaveValue('');
+
+      // Hero reference artwork opens Justine Jones poster spotlight modal; Escape closes it
+      const posterBtn = page.getByRole('button', {
+        name: /Inspect .* reference artwork and lore/i,
+      });
+      await expect(posterBtn).toBeVisible();
+      await posterBtn.click();
+      const spotlightDialog = page.getByRole('dialog');
+      await expect(spotlightDialog).toBeVisible();
+      await expect(spotlightDialog.getByText(/Justine Jones/i).first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(spotlightDialog).toBeHidden();
+
+      // Switch to 1–100 Wall view -> syncs ?view=matrix in URL & renders 100 serial tiles
       await page.getByRole('button', { name: /1–100 Wall/i }).click();
+      await expect(page).toHaveURL(/[?&]view=matrix/);
       await expect(page.getByRole('button', { name: /#001/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /#100/i })).toBeVisible();
 
-      // Open Quick View from tile #001 and verify tracker-specific series title & grail badge
+      // Open Quick View from tile #001 and verify tracker-specific series title
       await page.getByRole('button', { name: /#001/i }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole('heading', { name: /The One Ring \(Poster\) #001/i })).toBeVisible();
+      await expect(
+        dialog.getByRole('heading', { name: /The One Ring \(Poster\) #001/i })
+      ).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
 
-      // Stats page renders Pop Report & Raw vs. Graded comparison
+      // Individual card detail page: /card/67 redirects to /card/067 with BGS Black Label 10, subgrades & cert
+      await page.goto('/t/the-one-ring-poster/card/67', { waitUntil: 'load' });
+      await expect(page).toHaveURL(/\/t\/the-one-ring-poster\/card\/067$/);
+      await expect(page.getByText(/BGS Black Label 10/i).first()).toBeVisible();
+      const subgradesRegion = page.locator('[aria-label="Grading subgrades"]');
+      await expect(subgradesRegion).toBeVisible();
+      await expect(subgradesRegion.getByText(/Centering/i)).toBeVisible();
+      await expect(subgradesRegion.getByText(/Surface/i)).toBeVisible();
+      await expect(subgradesRegion.getByText('10').first()).toBeVisible();
+      await expect(page.getByRole('link', { name: /0017230914/ })).toBeVisible();
+
+      // Out-of-range serial returns 404 without Golden Chocobo leakage
+      const missingOneRingRes = await page.goto('/t/the-one-ring-poster/card/999', {
+        waitUntil: 'load',
+      });
+      expect(missingOneRingRes?.status()).toBe(404);
+      const notFoundBody = await page.locator('body').innerText();
+      expect(notFoundBody).not.toContain('Golden Chocobo');
+      expect(notFoundBody).not.toContain('#?? of 77');
+
+      // Stats page: Pop-Gap Bounty Board (PSA/CGC), Stale-Comp banner, Comp Ledger & export/RSS links
       await page.goto('/t/the-one-ring-poster/stats', { waitUntil: 'load' });
+      await expect(
+        page.getByRole('heading', { name: /Official Registry Census/i })
+      ).toBeVisible();
+      const popSection = page.locator('#pop-report');
+      await expect(popSection.getByText('PSA').first()).toBeVisible();
+      await expect(popSection.getByText('CGC').first()).toBeVisible();
+      await expect(
+        page.locator('[aria-label="Realized comp freshness notice"]')
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: /Verified Realized Comp Ledger/i })
+      ).toBeVisible();
       await expect(page.getByRole('heading', { name: /Tracked Population Report/i })).toBeVisible();
-      await expect(page.getByRole('heading', { name: /Raw vs\. Graded Market Comparison/i })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: /Raw vs\. Graded Market Comparison/i })
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Download CSV' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Sales CSV' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'RSS Feed' }).first()).toBeVisible();
 
-      // Individual card detail page for BGS Black Label 10 #067
-      await page.goto('/t/the-one-ring-poster/card/067', { waitUntil: 'load' });
-      await expect(page.getByText(/BGS Black Label 10/i)).toBeVisible();
-      await expect(page.getByText(/0017230914/)).toBeVisible();
+      // Multi-tracker API parity checks
+      const exportJsonRes = await request.get(
+        '/api/export?tracker=the-one-ring-poster&format=json'
+      );
+      expect(exportJsonRes.status()).toBe(200);
+      const exportJson = (await exportJsonRes.json()) as {
+        tracker: string;
+        totalCards: number;
+        cards: unknown[];
+      };
+      expect(exportJson.tracker).toBe('the-one-ring-poster');
+      expect(exportJson.totalCards).toBe(100);
+      expect(exportJson.cards.length).toBe(100);
 
-      // iPhone 390x844 overflow checks on /hub, /t/the-one-ring-poster, and /stats
+      const eventsCsvRes = await request.get(
+        '/api/export?tracker=the-one-ring-poster&format=events-csv'
+      );
+      expect(eventsCsvRes.status()).toBe(200);
+      const eventsCsvText = await eventsCsvRes.text();
+      expect(eventsCsvText).toContain('19149');
+      expect(eventsCsvText).toContain('eBay');
+
+      const ogRes = await request.get('/api/og?tracker=the-one-ring-poster&view=home');
+      expect(ogRes.status()).toBe(200);
+      expect(ogRes.headers()['content-type']).toContain('image/png');
+
+      const ogCardRes = await request.get('/api/og?tracker=the-one-ring-poster&card=067');
+      expect(ogCardRes.status()).toBe(200);
+      expect(ogCardRes.headers()['content-type']).toContain('image/png');
+
+      const rssRes = await request.get('/feed.xml?tracker=the-one-ring-poster');
+      expect(rssRes.status()).toBe(200);
+      const rssText = await rssRes.text();
+      expect(rssText).toContain('The One Ring');
+
+      const trackerCardRes = await request.get(
+        '/api/tracker-card?tracker=the-one-ring-poster&series=one-ring-poster-100&serial=63'
+      );
+      expect(trackerCardRes.status()).toBe(200);
+      const trackerCardJson = (await trackerCardRes.json()) as { found: boolean };
+      expect(trackerCardJson.found).toBe(true);
+
+      // iPhone 390x844 zero horizontal overflow checks across all key multi-tracker routes
       await page.setViewportSize({ width: 390, height: 844 });
-      for (const route of ['/hub', '/t/the-one-ring-poster', '/t/the-one-ring-poster/stats']) {
+      for (const route of [
+        '/hub',
+        '/t/the-one-ring-poster',
+        '/t/the-one-ring-poster/stats',
+        '/t/the-one-ring-poster/card/067',
+        '/t/the-one-ring-poster/submit',
+      ]) {
         await page.goto(route, { waitUntil: 'load' });
         const overflowX = await page.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth
         );
-        expect(overflowX).toBe(false);
+        expect(overflowX, `Expected zero horizontal overflow on ${route}`).toBe(false);
       }
+    } else {
+      // Even without DATABASE_URL, verify /hub has zero mobile horizontal overflow
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/hub', { waitUntil: 'load' });
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflowX).toBe(false);
     }
 
     expect(errors).toEqual([]);

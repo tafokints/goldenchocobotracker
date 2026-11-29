@@ -16,7 +16,7 @@ export interface SiteHeaderProps {
   brandName?: string;
   brandHref?: string;
   navItems?: SiteNavItem[];
-  submitHref?: string;
+  submitHref?: string | null;
   submitLabel?: string;
 }
 
@@ -66,64 +66,69 @@ export default function SiteHeader({
   };
 
   return (
-    <header className="relative z-40 w-full border-b border-chocobo-gold/20 bg-chocobo-dark/95">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-12 sm:h-14 flex items-center justify-between gap-3 sm:gap-4">
-        <Link
-          href={brandHref}
-          className="font-display text-base sm:text-xl font-bold tracking-wide text-chocobo-gold hover:text-chocobo-gold-bright transition-colors truncate py-1"
-        >
-          {brandName}
-        </Link>
-
-        {/* Desktop Single-Row Navigation */}
-        <nav
-          className="hidden sm:flex items-center gap-5 md:gap-6 text-sm"
-          aria-label="Primary navigation"
-        >
-          {navItems.map((item) => {
-            const isActive = isNavItemActive(item);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={isActive ? 'page' : undefined}
-                className={`transition-colors font-medium py-1 border-b-2 ${
-                  isActive
-                    ? 'text-chocobo-gold border-chocobo-gold'
-                    : 'text-chocobo-muted border-transparent hover:text-chocobo-light'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-
+    <header className="relative z-40 w-full border-b border-chocobo-gold/20 bg-chocobo-dark">
+      {/* Top Bar sits above the mobile backdrop (z-20 > z-10) so it never dims */}
+      <div className="relative z-20 bg-chocobo-dark">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-12 sm:h-14 flex items-center justify-between gap-3 sm:gap-4">
           <Link
-            href={submitHref}
-            aria-current={pathname === submitHref ? 'page' : undefined}
-            className="text-xs sm:text-sm font-semibold px-3 py-1.5 rounded border border-chocobo-gold/70 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors shrink-0"
+            href={brandHref}
+            className="font-display text-base sm:text-xl font-bold tracking-wide text-chocobo-gold hover:text-chocobo-gold-bright transition-colors truncate py-1"
           >
-            {submitLabel}
+            {brandName}
           </Link>
-        </nav>
 
-        {/* Mobile Hamburger Toggle (< sm) */}
-        <button
-          ref={toggleBtnRef}
-          type="button"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
-          aria-expanded={mobileMenuOpen}
-          aria-controls="mobile-primary-nav"
-          aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          className="sm:hidden inline-flex items-center justify-center min-w-[42px] min-h-[42px] -mr-1 rounded-md border border-chocobo-gold/25 bg-chocobo-surface/80 text-chocobo-gold hover:border-chocobo-gold/60 hover:bg-chocobo-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
-        >
-          {mobileMenuOpen ? (
-            <XMarkIcon className="h-5 w-5" aria-hidden="true" />
-          ) : (
-            <Bars3Icon className="h-5 w-5" aria-hidden="true" />
-          )}
-        </button>
+          {/* Desktop Single-Row Navigation */}
+          <nav
+            className="hidden sm:flex items-center gap-5 md:gap-6 text-sm"
+            aria-label="Primary navigation"
+          >
+            {navItems.map((item) => {
+              const isActive = isNavItemActive(item);
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`transition-colors font-medium py-1 border-b-2 ${
+                    isActive
+                      ? 'text-chocobo-gold border-chocobo-gold'
+                      : 'text-chocobo-muted border-transparent hover:text-chocobo-light'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+
+            {submitHref && (
+              <Link
+                href={submitHref}
+                aria-current={pathname === submitHref ? 'page' : undefined}
+                className="text-xs sm:text-sm font-semibold px-3 py-1.5 rounded border border-chocobo-gold/70 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors shrink-0"
+              >
+                {submitLabel}
+              </Link>
+            )}
+          </nav>
+
+          {/* Mobile Hamburger Toggle (< sm) */}
+          <button
+            ref={toggleBtnRef}
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-primary-nav"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="sm:hidden inline-flex items-center justify-center min-w-[42px] min-h-[42px] -mr-1 rounded-md border border-chocobo-gold/25 bg-chocobo-surface/80 text-chocobo-gold hover:border-chocobo-gold/60 hover:bg-chocobo-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+          >
+            {mobileMenuOpen ? (
+              <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Bars3Icon className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Navigation Drawer (< sm) */}
@@ -132,7 +137,7 @@ export default function SiteHeader({
           <div
             aria-hidden="true"
             onClick={closeMenu}
-            className="sm:hidden fixed inset-0 top-0 z-30 bg-black/55 animate-fade-in"
+            className="sm:hidden fixed inset-0 z-10 bg-black/60 animate-fade-in"
           />
           <nav
             ref={drawerRef}
@@ -141,7 +146,7 @@ export default function SiteHeader({
             aria-modal="true"
             aria-label="Mobile navigation"
             tabIndex={-1}
-            className="sm:hidden relative z-40 border-t border-chocobo-gold/20 bg-chocobo-surface px-4 py-3 space-y-1 shadow-2xl animate-drawer-down"
+            className="sm:hidden absolute inset-x-0 top-full z-20 border-t border-b border-chocobo-gold/25 bg-chocobo-surface px-4 py-3 space-y-1 shadow-2xl animate-drawer-down"
           >
             <div className="flex items-center justify-between pb-1.5 mb-1 border-b border-chocobo-gold/15">
               <span className="text-xs uppercase tracking-wider font-semibold text-chocobo-muted">
@@ -177,16 +182,18 @@ export default function SiteHeader({
               );
             })}
 
-            <div className="pt-2 mt-2 border-t border-chocobo-gold/15 space-y-1">
-              <Link
-                href={submitHref}
-                onClick={closeMenu}
-                aria-current={pathname === submitHref ? 'page' : undefined}
-                className="flex items-center justify-center min-h-[44px] w-full text-center text-sm font-semibold px-3 py-2.5 rounded-md border border-chocobo-gold/70 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
-              >
-                {submitLabel}
-              </Link>
-            </div>
+            {submitHref && (
+              <div className="pt-2 mt-2 border-t border-chocobo-gold/15 space-y-1">
+                <Link
+                  href={submitHref}
+                  onClick={closeMenu}
+                  aria-current={pathname === submitHref ? 'page' : undefined}
+                  className="flex items-center justify-center min-h-[44px] w-full text-center text-sm font-semibold px-3 py-2.5 rounded-md border border-chocobo-gold/70 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
+                >
+                  {submitLabel}
+                </Link>
+              </div>
+            )}
           </nav>
         </>
       )}

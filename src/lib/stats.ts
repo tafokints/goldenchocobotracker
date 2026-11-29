@@ -11,6 +11,7 @@ export interface IconicWatchItem {
   dateFound?: string;
   price?: number;
   gradingLabel?: string;
+  seriesSlug?: string;
 }
 
 export interface ResaleFlipItem {
@@ -22,6 +23,7 @@ export interface ResaleFlipItem {
   latestDate: string;
   changePct: number;
   salesCount: number;
+  seriesSlug?: string;
 }
 
 export interface ComputedStats {
@@ -35,6 +37,8 @@ export interface ComputedStats {
   highestPrice: number;
   lowestPrice: number;
   totalValue: number;
+  latestSaleDate: string | null;
+  daysSinceLastSale: number | null;
   rawVsGraded: {
     rawCount: number;
     rawAverage: number;
@@ -51,7 +55,18 @@ export interface ComputedStats {
     latestPullDate: string | null;
   };
   findsByMonth: Array<{ month: string; count: number; cumulative: number }>;
-  priceHistory: Array<{ date: string; price: number; cardId: number; label: string }>;
+  priceHistory: Array<{
+    date: string;
+    timestamp: number;
+    price: number;
+    cardId: number;
+    label: string;
+    isGraded: boolean;
+    gradeDisplay?: string;
+    platform?: string;
+    sourceUrl?: string;
+    seriesSlug?: string;
+  }>;
   gradingStats: {
     totalGraded: number;
     averageGrade: number;
@@ -74,7 +89,7 @@ export interface PopReportTier {
   label: string;
   grade: number;
   gradeLabel?: string;
-  cards: Array<{ id: number; paddedId: string }>;
+  cards: Array<{ id: number; paddedId: string; seriesSlug?: string }>;
 }
 
 export interface PopReportServiceGroup {
@@ -83,7 +98,7 @@ export interface PopReportServiceGroup {
   tiers: PopReportTier[];
 }
 
-const CANONICAL_SERVICES = ['PSA', 'BGS', 'CGC', 'TAG'] as const;
+const CANONICAL_SERVICES = ['PSA', 'BGS', 'CGC', 'SGC', 'TAG'] as const;
 
 type GradingWithOptionalLabel = NonNullable<ResolvedCard['grading']> & {
   gradeLabel?: string;
@@ -93,6 +108,18 @@ function normalizeServiceName(raw: string): string {
   const upper = raw.trim().toUpperCase();
   if (upper === 'BECKETT') return 'BGS';
   return upper || 'OTHER';
+}
+
+function normalizeGradeLabel(service: string, grade: number, rawLabel?: string): string | undefined {
+  const cleanLabel = rawLabel?.trim() || undefined;
+  if (
+    service === 'PSA' &&
+    grade === 10 &&
+    (!cleanLabel || /^gem\s*(?:mt|mint)\s*10$/i.test(cleanLabel))
+  ) {
+    return 'Gem Mint 10';
+  }
+  return cleanLabel;
 }
 
 function getTierPrestigeRank(gradeLabel?: string): number {
@@ -128,7 +155,7 @@ export function buildPopulationReport(
   for (const card of gradedCards) {
     const grading = card.grading as GradingWithOptionalLabel;
     const service = normalizeServiceName(grading.service);
-    const cleanLabel = grading.gradeLabel?.trim() || undefined;
+    const cleanLabel = normalizeGradeLabel(service, grading.grade, grading.gradeLabel);
     const tierKey = `${grading.grade}::${cleanLabel?.toLowerCase() ?? ''}`;
 
     let tierMap = serviceMap.get(service);
@@ -152,6 +179,7 @@ export function buildPopulationReport(
     tier.cards.push({
       id: card.id,
       paddedId: card.id.toString().padStart(effectivePadWidth, '0'),
+      seriesSlug: card.seriesSlug,
     });
   }
 
@@ -188,8 +216,10 @@ export function buildPopulationReport(
 
 export function buildAdaptivePriceRanges(prices: number[]): Array<{ range: string; count: number }> {
   const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
+  const median = computeMedian(prices);
+  const fiftyKPlusCount = prices.filter((p) => p >= 50000).length;
 
-  if (maxPrice >= 50000 || prices.length === 0) {
+  if (prices.length === 0 || median >= 25000 || fiftyKPlusCount >= 2) {
     return [
       { range: 'Under $25k', count: prices.filter((p) => p < 25000).length },
       { range: '$25k–$50k', count: prices.filter((p) => p >= 25000 && p < 50000).length },
@@ -243,6 +273,62 @@ export function dedupeCardPriceHistory(
   return deduped;
 }
 
+function getLatestPriceEntry(card: ResolvedCard): PriceHistoryEntry | undefined {
+  const sorted = dedupeCardPriceHistory(card.priceHistory)
+    .filter((e) => !Number.isNaN(new Date(e.date).getTime()))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  return sorted[0];
+}
+
+function isPricedCardGradedAtSale(card: ResolvedCard): boolean {
+  const latestEntry = getLatestPriceEntry(card);
+  if (latestEntry && latestEntry.gradeAtSale !== undefined) {
+    return Boolean(latestEntry.gradeAtSale);
+  }
+  return Boolean(card.grading);
+}
+
+function buildContinuousFindsByMonth(
+  datedCards: ResolvedCard[],
+  maxSpanMonths: number = 48
+): Array<{ month: string; count: number; cumulative: number }> {
+  const findsByMonthMap = datedCards.reduce<Record<string, number>>((acc, card) => {
+    const month = new Date(card.dateFound!).toISOString().slice(0, 7);
+    acc[month] = (acc[month] || 0) + 1;
+    return acc;
+  }, {});
+
+  const sortedMonths = Object.keys(findsByMonthMap).sort((a, b) => a.localeCompare(b));
+  if (sortedMonths.length === 0) return [];
+
+  const [startYear, startMonth] = sortedMonths[0].split('-').map(Number);
+  const [endYear, endMonth] = sortedMonths[sortedMonths.length - 1].split('-').map(Number);
+  const spanMonths = (endYear - startYear) * 12 + (endMonth - startMonth) + 1;
+
+  let runningTotal = 0;
+
+  if (spanMonths > maxSpanMonths) {
+    return sortedMonths.map((month) => {
+      const count = findsByMonthMap[month] || 0;
+      runningTotal += count;
+      return { month, count, cumulative: runningTotal };
+    });
+  }
+
+  const filled: Array<{ month: string; count: number; cumulative: number }> = [];
+  for (let offset = 0; offset < spanMonths; offset++) {
+    const totalMonths = startYear * 12 + (startMonth - 1) + offset;
+    const year = Math.floor(totalMonths / 12);
+    const monthNum = (totalMonths % 12) + 1;
+    const key = `${year.toString().padStart(4, '0')}-${monthNum.toString().padStart(2, '0')}`;
+    const count = findsByMonthMap[key] || 0;
+    runningTotal += count;
+    filled.push({ month: key, count, cumulative: runningTotal });
+  }
+
+  return filled;
+}
+
 export function computeCardStats(
   cards: ResolvedCard[],
   options?: { iconicMap?: Record<number, string>; nowMs?: number }
@@ -252,8 +338,15 @@ export function computeCardStats(
   const nowMs = options?.nowMs ?? Date.now();
   const padWidth = Math.max(2, totalCards.toString().length);
 
+  const cardsByCompositeKey = new Map<string, ResolvedCard>();
   const cardsById = new Map<number, ResolvedCard>();
-  for (const c of cards) cardsById.set(c.id, c);
+  for (const c of cards) {
+    cardsByCompositeKey.set(`${c.seriesSlug ?? ''}::${c.id}`, c);
+    const prev = cardsById.get(c.id);
+    if (!prev || (!prev.found && c.found)) {
+      cardsById.set(c.id, c);
+    }
+  }
 
   const iconicWatchlist: IconicWatchItem[] = Object.entries(iconicMap)
     .map(([numStr, label]) => {
@@ -268,6 +361,7 @@ export function computeCardStats(
         dateFound: card?.dateFound,
         price: card?.price,
         gradingLabel: card?.grading ? formatGradingDisplay(card.grading) : undefined,
+        seriesSlug: card?.seriesSlug,
       };
     })
     .filter((item) => item.cardId >= 1 && item.cardId <= totalCards)
@@ -288,6 +382,8 @@ export function computeCardStats(
       highestPrice: 0,
       lowestPrice: 0,
       totalValue: 0,
+      latestSaleDate: null,
+      daysSinceLastSale: null,
       rawVsGraded: {
         rawCount: 0,
         rawAverage: 0,
@@ -333,9 +429,13 @@ export function computeCardStats(
   const highestPrice = prices.length > 0 ? Math.max(...prices) : 0;
   const lowestPrice = prices.length > 0 ? Math.min(...prices) : 0;
 
-  // Raw vs. Graded pricing comparison
-  const rawPrices = pricedCards.filter((c) => !c.grading).map((c) => c.price);
-  const gradedPrices = pricedCards.filter((c) => Boolean(c.grading)).map((c) => c.price);
+  // Raw vs. Graded pricing comparison (respecting gradeAtSale when explicitly recorded)
+  const rawPrices = pricedCards
+    .filter((c) => !isPricedCardGradedAtSale(c))
+    .map((c) => c.price);
+  const gradedPrices = pricedCards
+    .filter((c) => isPricedCardGradedAtSale(c))
+    .map((c) => c.price);
   const rawMedian = computeMedian(rawPrices);
   const gradedMedian = computeMedian(gradedPrices);
   const rawAverage =
@@ -348,58 +448,89 @@ export function computeCardStats(
       : null;
 
   // Discovery velocity & cumulative curve
-  const datedPulls = foundCards
+  const allDatedCards = foundCards
     .filter((c) => c.dateFound && !Number.isNaN(new Date(c.dateFound).getTime()))
     .sort((a, b) => new Date(a.dateFound!).getTime() - new Date(b.dateFound!).getTime());
+
+  // Exclude active/late first_sighting records from Pull Pace velocity so listing sightings do not skew pull cadence
+  const nonSightingDatedCards = allDatedCards.filter((c) => c.discoveryKind !== 'first_sighting');
+  const velocityCards = nonSightingDatedCards.length > 0 ? nonSightingDatedCards : allDatedCards;
 
   let avgDaysBetweenPulls: number | null = null;
   let daysSinceLastPull: number | null = null;
   let firstPullDate: string | null = null;
   let latestPullDate: string | null = null;
 
-  if (datedPulls.length > 0) {
-    firstPullDate = datedPulls[0].dateFound!;
-    latestPullDate = datedPulls[datedPulls.length - 1].dateFound!;
+  if (velocityCards.length > 0) {
+    firstPullDate = velocityCards[0].dateFound!;
+    latestPullDate = velocityCards[velocityCards.length - 1].dateFound!;
     const latestMs = new Date(latestPullDate).getTime();
     daysSinceLastPull = Math.max(0, Math.floor((nowMs - latestMs) / 86_400_000));
 
-    if (datedPulls.length > 1) {
+    if (velocityCards.length > 1) {
       const firstMs = new Date(firstPullDate).getTime();
       const totalDays = Math.max(0, (latestMs - firstMs) / 86_400_000);
-      avgDaysBetweenPulls = totalDays / (datedPulls.length - 1);
+      avgDaysBetweenPulls = totalDays / (velocityCards.length - 1);
     }
   }
 
-  const findsByMonthMap = datedPulls.reduce<Record<string, number>>((acc, card) => {
-    const month = new Date(card.dateFound!).toISOString().slice(0, 7);
-    acc[month] = (acc[month] || 0) + 1;
-    return acc;
-  }, {});
+  const findsByMonth = buildContinuousFindsByMonth(allDatedCards, 48);
 
-  let runningTotal = 0;
-  const findsByMonth = Object.entries(findsByMonthMap)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, count]) => {
-      runningTotal += count;
-      return { month, count, cumulative: runningTotal };
-    });
-
-  // Price history timeline (deduplicated per card by price + date)
+  // Price history timeline (deduplicated per card by price + date, enriched with grade-at-sale & platform)
   const priceHistory = foundCards
     .flatMap((card) =>
-      dedupeCardPriceHistory(card.priceHistory).map((entry) => ({
-        date: entry.date,
-        price: entry.price,
-        cardId: card.id,
-        label: `#${card.id.toString().padStart(padWidth, '0')}`,
-      }))
+      dedupeCardPriceHistory(card.priceHistory)
+        .map((entry) => {
+          const timestamp = new Date(entry.date).getTime();
+          if (Number.isNaN(timestamp)) return null;
+          const effectiveGrading =
+            entry.gradeAtSale !== undefined ? entry.gradeAtSale : (card.grading ?? null);
+          const isGraded = Boolean(effectiveGrading);
+          const gradeDisplay = effectiveGrading
+            ? formatGradingDisplay(effectiveGrading)
+            : undefined;
+          return {
+            date: entry.date,
+            timestamp,
+            price: entry.price,
+            cardId: card.id,
+            label: `#${card.id.toString().padStart(padWidth, '0')}`,
+            isGraded,
+            gradeDisplay,
+            platform: entry.platform,
+            sourceUrl: entry.sourceUrl,
+            seriesSlug: card.seriesSlug,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
     )
-    .filter((entry) => !Number.isNaN(new Date(entry.date).getTime()))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.timestamp - b.timestamp || a.cardId - b.cardId);
+
+  // Comp freshness across priceHistory and priced card priceDates
+  let latestSaleMs: number | null = null;
+  let latestSaleDate: string | null = null;
+
+  for (const entry of priceHistory) {
+    if (latestSaleMs === null || entry.timestamp > latestSaleMs) {
+      latestSaleMs = entry.timestamp;
+      latestSaleDate = entry.date;
+    }
+  }
+  for (const card of pricedCards) {
+    if (!card.priceDate) continue;
+    const ts = new Date(card.priceDate).getTime();
+    if (!Number.isNaN(ts) && (latestSaleMs === null || ts > latestSaleMs)) {
+      latestSaleMs = ts;
+      latestSaleDate = card.priceDate;
+    }
+  }
+
+  const daysSinceLastSale =
+    latestSaleMs !== null ? Math.max(0, Math.floor((nowMs - latestSaleMs) / 86_400_000)) : null;
 
   // Multi-sale resale / flip tracker (deduplicated per card so duplicate entries never create fake 0% flips)
   const resaleFlips: ResaleFlipItem[] = foundCards
-    .map((card) => {
+    .map((card): ResaleFlipItem | null => {
       const sorted = dedupeCardPriceHistory(card.priceHistory)
         .filter((e) => !Number.isNaN(new Date(e.date).getTime()))
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -417,6 +548,7 @@ export function computeCardStats(
         latestDate: latest.date,
         changePct,
         salesCount: sorted.length,
+        seriesSlug: card.seriesSlug,
       };
     })
     .filter((f): f is ResaleFlipItem => f !== null)
@@ -445,18 +577,38 @@ export function computeCardStats(
     .map(([region, count]) => ({ region, count }))
     .sort((a, b) => b.count - a.count);
 
-  const gradeDistributionMap = gradedCards.reduce<Record<string, number>>((acc, card) => {
-    const grade = card.grading?.grade;
-    if (grade !== undefined) {
-      const key = grade.toString();
-      acc[key] = (acc[key] || 0) + 1;
+  const gradeDistributionMap = new Map<
+    string,
+    { grade: string; count: number; numericGrade: number; prestigeRank: number }
+  >();
+
+  for (const card of gradedCards) {
+    const grading = card.grading;
+    if (!grading || grading.grade === undefined) continue;
+    const service = normalizeServiceName(grading.service);
+    const normalizedLabel = normalizeGradeLabel(service, grading.grade, grading.gradeLabel);
+    const displayTier = formatGradingDisplay({
+      service,
+      grade: grading.grade,
+      gradeLabel: normalizedLabel,
+    });
+    const existing = gradeDistributionMap.get(displayTier);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      gradeDistributionMap.set(displayTier, {
+        grade: displayTier,
+        count: 1,
+        numericGrade: grading.grade,
+        prestigeRank: getTierPrestigeRank(normalizedLabel),
+      });
     }
-    return acc;
-  }, {});
+  }
 
   const serviceDistributionMap = gradedCards.reduce<Record<string, number>>((acc, card) => {
-    const service = card.grading?.service;
-    if (service) {
+    const rawService = card.grading?.service;
+    if (rawService) {
+      const service = normalizeServiceName(rawService);
       acc[service] = (acc[service] || 0) + 1;
     }
     return acc;
@@ -468,9 +620,15 @@ export function computeCardStats(
       gradedCards.length > 0
         ? gradedCards.reduce((sum, card) => sum + (card.grading?.grade || 0), 0) / gradedCards.length
         : 0,
-    gradeDistribution: Object.entries(gradeDistributionMap)
-      .map(([grade, count]) => ({ grade, count }))
-      .sort((a, b) => parseFloat(b.grade) - parseFloat(a.grade)),
+    gradeDistribution: Array.from(gradeDistributionMap.values())
+      .sort(
+        (a, b) =>
+          b.numericGrade - a.numericGrade ||
+          b.prestigeRank - a.prestigeRank ||
+          b.count - a.count ||
+          a.grade.localeCompare(b.grade)
+      )
+      .map(({ grade, count }) => ({ grade, count })),
     serviceDistribution: Object.entries(serviceDistributionMap)
       .map(([service, count]) => ({ service, count }))
       .sort((a, b) => b.count - a.count),
@@ -498,6 +656,9 @@ export function computeCardStats(
 
   const priceRanges = buildAdaptivePriceRanges(prices);
 
+  // Reference composite map length in dev-safe way without changing return shape
+  void cardsByCompositeKey.size;
+
   return {
     totalCards,
     foundCount: foundCards.length,
@@ -509,6 +670,8 @@ export function computeCardStats(
     highestPrice,
     lowestPrice,
     totalValue,
+    latestSaleDate,
+    daysSinceLastSale,
     rawVsGraded: {
       rawCount: rawPrices.length,
       rawAverage,

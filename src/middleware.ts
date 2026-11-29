@@ -14,6 +14,38 @@ const PRIMARY_DEFAULT_HOSTS = new Set([
   'goldenchocobotracker.com',
 ]);
 
+function withRouteHeaders(request: NextRequest, extra: Record<string, string>): Headers {
+  const requestHeaders = new Headers(request.headers);
+  // Strip any client-supplied internal routing headers before setting authoritative values
+  requestHeaders.delete('x-tracker-route');
+  requestHeaders.delete('x-tracker-custom-domain');
+  requestHeaders.delete('x-hub-route');
+  requestHeaders.delete('x-hub-custom-domain');
+
+  for (const [key, value] of Object.entries(extra)) {
+    requestHeaders.set(key, value);
+  }
+  return requestHeaders;
+}
+
+function rewriteWithHeaders(request: NextRequest, destination: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = destination;
+
+  const extra: Record<string, string> = {};
+  if (destination === '/t' || destination.startsWith('/t/')) {
+    extra['x-tracker-route'] = '1';
+    extra['x-tracker-custom-domain'] = '1';
+  } else if (destination === '/hub' || destination.startsWith('/hub/')) {
+    extra['x-hub-route'] = '1';
+    extra['x-hub-custom-domain'] = '1';
+  }
+
+  return NextResponse.rewrite(url, {
+    request: { headers: withRouteHeaders(request, extra) },
+  });
+}
+
 async function lookupCustomDomainInRedis(host: string): Promise<string | null> {
   const baseUrl = (
     process.env.UPSTASH_REDIS_REST_URL ||
@@ -43,15 +75,34 @@ async function lookupCustomDomainInRedis(host: string): Promise<string | null> {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Tag direct /t/* and /hub routes before bypass check so RootLayout & DefaultSiteChrome
+  // know the authoritative route shell on SSR with zero flash or double chrome.
+  if (pathname === '/t' || pathname.startsWith('/t/')) {
+    return NextResponse.next({
+      request: { headers: withRouteHeaders(request, { 'x-tracker-route': '1' }) },
+    });
+  }
+
+  if (pathname === '/hub' || pathname.startsWith('/hub/')) {
+    return NextResponse.next({
+      request: { headers: withRouteHeaders(request, { 'x-hub-route': '1' }) },
+    });
+  }
+
   if (shouldBypassMiddleware(pathname)) {
-    return NextResponse.next();
+    return NextResponse.next({
+      request: { headers: withRouteHeaders(request, {}) },
+    });
   }
 
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
   const host = normalizeHost(rawHost);
 
   if (!host) {
-    return NextResponse.next();
+    return NextResponse.next({
+      request: { headers: withRouteHeaders(request, {}) },
+    });
   }
 
   const hubDomains = parseHubDomains(process.env.NEXT_PUBLIC_HUB_DOMAINS);
@@ -62,11 +113,11 @@ export async function middleware(request: NextRequest) {
     const matched = staticMap[host] ?? null;
     const decision = resolveHostRoute({ host, pathname, hubDomains, matchedTrackerSlug: matched });
     if (decision.action === 'rewrite' && decision.destination) {
-      const url = request.nextUrl.clone();
-      url.pathname = decision.destination;
-      return NextResponse.rewrite(url);
+      return rewriteWithHeaders(request, decision.destination);
     }
-    return NextResponse.next();
+    return NextResponse.next({
+      request: { headers: withRouteHeaders(request, {}) },
+    });
   }
 
   let matchedTrackerSlug: string | null = null;
@@ -83,12 +134,12 @@ export async function middleware(request: NextRequest) {
   });
 
   if (decision.action === 'rewrite' && decision.destination) {
-    const url = request.nextUrl.clone();
-    url.pathname = decision.destination;
-    return NextResponse.rewrite(url);
+    return rewriteWithHeaders(request, decision.destination);
   }
 
-  return NextResponse.next();
+  return NextResponse.next({
+    request: { headers: withRouteHeaders(request, {}) },
+  });
 }
 
 export const config = {

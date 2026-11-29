@@ -1,4 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { buildRecentActivity } from '@/lib/activity';
+import {
+  COMMON_GRADE_LABELS,
+  formatMatrixGradeShort,
+  formatSubgrades,
+  formatSubgradesCompact,
+} from '@/lib/grading';
+import { getGradingCertUrl } from '@/lib/grading-certs';
 import {
   buildAdaptivePriceRanges,
   buildPopulationReport,
@@ -227,5 +235,252 @@ describe('buildAdaptivePriceRanges & buildPopulationReport', () => {
     expect(pop.groups[0].tiers[0].cards[0].paddedId).toBe('063');
     expect(pop.groups[1].tiers.map((t) => t.grade)).toEqual([10, 9.5]);
     expect(pop.groups[1].tiers[0].cards[0].paddedId).toBe('016');
+  });
+
+  it('uses gradeAtSale to prevent retro-graded cards from corrupting raw vs graded medians', () => {
+    const cards: ResolvedCard[] = [
+      {
+        id: 25,
+        name: 'The One Ring #025',
+        found: true,
+        dateFound: '2024-03-30',
+        discoveryKind: 'completed_sale',
+        price: 7800,
+        priceDate: '2024-03-30',
+        // Sold RAW, even though the card was later slabbed PSA 10
+        priceHistory: [
+          {
+            price: 7800,
+            date: '2024-03-30',
+            platform: 'eBay',
+            gradeAtSale: null,
+          },
+        ],
+        grading: { service: 'PSA', grade: 10, gradeLabel: 'Gem Mint 10' },
+        seriesSlug: 'one-ring-poster-100',
+        resolvedImage: null,
+      },
+      {
+        id: 16,
+        name: 'The One Ring #016',
+        found: true,
+        dateFound: '2024-10-01',
+        discoveryKind: 'completed_sale',
+        price: 19149,
+        priceDate: '2024-10-01',
+        priceHistory: [
+          {
+            price: 19149,
+            date: '2024-10-01',
+            platform: 'eBay',
+            gradeAtSale: { service: 'BGS', grade: 10, gradeLabel: 'Pristine 10' },
+          },
+        ],
+        grading: { service: 'BGS', grade: 10, gradeLabel: 'Pristine 10' },
+        seriesSlug: 'one-ring-poster-100',
+        resolvedImage: null,
+      },
+    ];
+
+    const nowMs = new Date('2026-11-29').getTime();
+    const stats = computeCardStats(cards, { nowMs });
+
+    expect(stats.rawVsGraded.rawCount).toBe(1);
+    expect(stats.rawVsGraded.rawMedian).toBe(7800);
+    expect(stats.rawVsGraded.gradedCount).toBe(1);
+    expect(stats.rawVsGraded.gradedMedian).toBe(19149);
+    expect(stats.latestSaleDate).toBe('2024-10-01');
+    expect(stats.daysSinceLastSale).toBe(789);
+    expect(stats.priceHistory[0].isGraded).toBe(false);
+    expect(stats.priceHistory[0].platform).toBe('eBay');
+    expect(stats.priceHistory[0].seriesSlug).toBe('one-ring-poster-100');
+    expect(stats.priceHistory[1].isGraded).toBe(true);
+    expect(stats.priceHistory[1].gradeDisplay).toBe('BGS Pristine 10');
+  });
+
+  it('excludes first_sighting records from discoveryVelocity while filling zero-count months in findsByMonth', () => {
+    const cards: ResolvedCard[] = [
+      {
+        id: 1,
+        name: 'The One Ring #001',
+        found: true,
+        dateFound: '2023-11-10',
+        discoveryKind: 'original_pull',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 16,
+        name: 'The One Ring #016',
+        found: true,
+        dateFound: '2024-02-10',
+        discoveryKind: 'completed_sale',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 63,
+        name: 'The One Ring #063',
+        found: true,
+        dateFound: '2024-05-15',
+        discoveryKind: 'first_sighting',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+    ];
+
+    const nowMs = new Date('2024-05-20').getTime();
+    const stats = computeCardStats(cards, { nowMs });
+
+    // Velocity ignores #063 (first_sighting), using #001 -> #016 only
+    expect(stats.discoveryVelocity.firstPullDate).toBe('2023-11-10');
+    expect(stats.discoveryVelocity.latestPullDate).toBe('2024-02-10');
+    expect(stats.discoveryVelocity.avgDaysBetweenPulls).toBe(92);
+    expect(stats.discoveryVelocity.daysSinceLastPull).toBe(100);
+
+    // findsByMonth includes zero-count months continuously from 2023-11 through 2024-05
+    expect(stats.findsByMonth).toEqual([
+      { month: '2023-11', count: 1, cumulative: 1 },
+      { month: '2023-12', count: 0, cumulative: 1 },
+      { month: '2024-01', count: 0, cumulative: 1 },
+      { month: '2024-02', count: 1, cumulative: 2 },
+      { month: '2024-03', count: 0, cumulative: 2 },
+      { month: '2024-04', count: 0, cumulative: 2 },
+      { month: '2024-05', count: 1, cumulative: 3 },
+    ]);
+  });
+
+  it('normalizes PSA 10 blank-label and Gem Mint 10 into one tier, separates prestige tiers, and keeps price ranges outlier-safe', () => {
+    const cards: ResolvedCard[] = [
+      {
+        id: 10,
+        name: 'Card #010',
+        found: true,
+        priceHistory: [],
+        grading: { service: 'PSA', grade: 10 },
+        seriesSlug: 'series-a',
+        resolvedImage: null,
+      },
+      {
+        id: 63,
+        name: 'Card #063',
+        found: true,
+        priceHistory: [],
+        grading: { service: 'PSA', grade: 10, gradeLabel: 'Gem Mint 10' },
+        seriesSlug: 'series-a',
+        resolvedImage: null,
+      },
+      {
+        id: 16,
+        name: 'Card #016',
+        found: true,
+        priceHistory: [],
+        grading: { service: 'BGS', grade: 10, gradeLabel: 'Pristine 10' },
+        seriesSlug: 'series-a',
+        resolvedImage: null,
+      },
+      {
+        id: 67,
+        name: 'Card #067',
+        found: true,
+        priceHistory: [],
+        grading: { service: 'BGS', grade: 10, gradeLabel: 'Black Label 10' },
+        seriesSlug: 'series-a',
+        resolvedImage: null,
+      },
+    ];
+
+    const pop = buildPopulationReport(cards, 3);
+    const psaGroup = pop.groups.find((g) => g.service === 'PSA');
+    expect(psaGroup?.tiers).toHaveLength(1);
+    expect(psaGroup?.tiers[0].label).toBe('Gem Mint 10');
+    expect(psaGroup?.tiers[0].cards).toEqual([
+      { id: 10, paddedId: '010', seriesSlug: 'series-a' },
+      { id: 63, paddedId: '063', seriesSlug: 'series-a' },
+    ]);
+
+    const stats = computeCardStats(cards);
+    expect(stats.gradingStats.gradeDistribution).toEqual([
+      { grade: 'BGS Black Label 10', count: 1 },
+      { grade: 'BGS Pristine 10', count: 1 },
+      { grade: 'PSA Gem Mint 10', count: 2 },
+    ]);
+
+    // Single $50k outlier should NOT collapse five $7k-$19k comps into one Under $25k bar
+    const outlierSafe = buildAdaptivePriceRanges([7354, 7500, 7800, 15000, 19149, 50000]);
+    expect(outlierSafe).toEqual([
+      { range: 'Under $5k', count: 0 },
+      { range: '$5k–$10k', count: 3 },
+      { range: '$10k–$15k', count: 0 },
+      { range: '$15k–$20k', count: 2 },
+      { range: '$20k+', count: 1 },
+    ]);
+  });
+
+  it('formats subgrades, compact matrix badges, SGC cert URLs, and sighting/sale activity cleanly', () => {
+    expect(COMMON_GRADE_LABELS).toContain('Gem Mint 9.5');
+    expect(formatSubgrades({ centering: 9.5, corners: 10, edges: 9, surface: 10 })).toBe(
+      'C 9.5 · Co 10 · E 9 · S 10'
+    );
+    expect(formatSubgradesCompact({ centering: 10, corners: 10, edges: 10, surface: 10 })).toBe(
+      '10 / 10 / 10 / 10'
+    );
+    expect(formatSubgrades(null)).toBeNull();
+
+    expect(formatMatrixGradeShort({ service: 'BGS', grade: 10, gradeLabel: 'Black Label 10' })).toBe(
+      'BGS BL 10'
+    );
+    expect(formatMatrixGradeShort({ service: 'BGS', grade: 10, gradeLabel: 'Pristine 10' })).toBe(
+      'BGS P10'
+    );
+    expect(formatMatrixGradeShort({ service: 'CGC', grade: 10, gradeLabel: 'Pristine 10' })).toBe(
+      'CGC P10'
+    );
+    expect(formatMatrixGradeShort({ service: 'BGS', grade: 9.5, gradeLabel: 'Gem Mint 9.5' })).toBe(
+      'BGS 9.5'
+    );
+    expect(formatMatrixGradeShort({ service: 'PSA', grade: 10, gradeLabel: 'Gem Mint 10' })).toBe(
+      'PSA 10'
+    );
+
+    expect(getGradingCertUrl('SGC', '1234567')).toBe('https://www.gosgc.com/cert-code-lookup');
+
+    const activity = buildRecentActivity(
+      [
+        {
+          id: 63,
+          name: 'The One Ring #063',
+          found: true,
+          foundBy: 'TCGBeastV (eBay)',
+          dateFound: '2026-11-23',
+          discoveryKind: 'first_sighting',
+          priceHistory: [],
+          seriesSlug: 'one-ring-poster-100',
+          resolvedImage: null,
+        },
+        {
+          id: 16,
+          name: 'The One Ring #016',
+          found: true,
+          foundBy: 'collectorcards91 (eBay)',
+          dateFound: '2024-10-01',
+          discoveryKind: 'completed_sale',
+          price: 19149,
+          priceDate: '2024-10-01',
+          priceHistory: [{ price: 19149, date: '2024-10-01' }],
+          seriesSlug: 'one-ring-poster-100',
+          resolvedImage: null,
+        },
+      ],
+      { limit: 10, padWidth: 3 }
+    );
+
+    expect(activity).toHaveLength(2);
+    expect(activity[0].type).toBe('sighting');
+    expect(activity[0].title).toBe('#063 Sighted (TCGBeastV (eBay))');
+    expect(activity[0].seriesSlug).toBe('one-ring-poster-100');
+    // #016 is completed_sale on same date as sale -> only emits 'sale', no redundant 'pull'
+    expect(activity[1].type).toBe('sale');
+    expect(activity[1].cardId).toBe(16);
   });
 });

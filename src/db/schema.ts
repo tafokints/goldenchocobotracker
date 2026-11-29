@@ -14,6 +14,42 @@ import {
 import type { AffiliateProductLink, CommunityResourceLink } from '@/lib/affiliate';
 import type { PullChannel } from '@/lib/types';
 
+export type VerificationTier =
+  | 'photo_stamp_verified'
+  | 'slab_cert_verified'
+  | 'masked_op_confirmed'
+  | 'community_claim';
+
+export type DiscoveryKind = 'original_pull' | 'first_sighting' | 'completed_sale';
+
+export interface GradingSubgrades {
+  centering?: number;
+  corners?: number;
+  edges?: number;
+  surface?: number;
+}
+
+export interface GradeSnapshot {
+  service: string;
+  grade: number;
+  gradeLabel?: string;
+}
+
+export interface RegistryCensusEntry {
+  service: string;
+  totalGraded: number;
+  topTierLabel?: string;
+  topTierCount?: number;
+  breakdownNote?: string;
+  sourceUrl?: string;
+}
+
+export interface RegistryCensusSnapshot {
+  auditDate: string;
+  entries: RegistryCensusEntry[];
+  excludedLookalikesNote?: string;
+}
+
 export interface TrackerThemeConfig {
   accentHex: string;
   accentBrightHex?: string;
@@ -27,6 +63,10 @@ export interface TrackerThemeConfig {
   motifLabel?: string;
   referenceImageUrl?: string;
   ipNotice?: string;
+  loreHeadline?: string;
+  loreBlurb?: string;
+  artistName?: string;
+  cardCode?: string;
 }
 
 export interface TrackerSeoConfig {
@@ -64,6 +104,10 @@ export interface SubmissionPayload {
   gradeLabel?: string;
   certNumber?: string;
   dateGraded?: string;
+  subgrades?: GradingSubgrades;
+  verificationTier?: VerificationTier;
+  discoveryKind?: DiscoveryKind;
+  gradeAtSale?: GradeSnapshot | null;
   notes?: string;
 }
 
@@ -98,6 +142,7 @@ export const series = pgTable(
     serialMin: integer('serial_min').notNull().default(1),
     serialMax: integer('serial_max').notNull(),
     imagePlaceholderUrl: text('image_placeholder_url'),
+    registryCensus: jsonb('registry_census').$type<RegistryCensusSnapshot>(),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -128,6 +173,9 @@ export const serialItems = pgTable(
     gradeLabel: text('grade_label'),
     certNumber: text('cert_number'),
     dateGraded: text('date_graded'),
+    subgrades: jsonb('subgrades').$type<GradingSubgrades>(),
+    verificationTier: text('verification_tier').$type<VerificationTier>(),
+    discoveryKind: text('discovery_kind').$type<DiscoveryKind>(),
     notes: text('notes'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -146,6 +194,7 @@ export const priceEvents = pgTable(
     eventType: text('event_type').$type<'sale' | 'listing'>().notNull().default('sale'),
     eventDate: text('event_date').notNull(),
     platform: text('platform'),
+    gradeAtSale: jsonb('grade_at_sale').$type<GradeSnapshot>(),
     sourceUrl: text('source_url'),
     soldBy: text('sold_by'),
     soldTo: text('sold_to'),

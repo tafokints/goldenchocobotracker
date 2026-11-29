@@ -51,11 +51,17 @@ export const COMMUNITY_RESOURCE_LINKS: CommunityResourceLink[] = [
   },
 ];
 
-const AFFILIATE_HOST_PATTERNS = [
+const MARKETPLACE_HOST_PATTERNS = [
   /(^|\.)ebay\.com$/i,
   /(^|\.)ebay\.us$/i,
   /(^|\.)amzn\.to$/i,
   /(^|\.)amazon\./i,
+  /(^|\.)tcgplayer\.com$/i,
+];
+
+const AFFILIATE_HOST_PATTERNS = [
+  /(^|\.)ebay\.us$/i,
+  /(^|\.)amzn\.to$/i,
   /^partner\.tcgplayer\.com$/i,
 ];
 
@@ -72,6 +78,22 @@ export function isAffiliateUrl(rawUrl?: string | null): boolean {
       return true;
     }
     return AFFILIATE_PARAM_KEYS.some((key) => parsed.searchParams.has(key));
+  } catch {
+    return false;
+  }
+}
+
+export function isMarketplaceUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (MARKETPLACE_HOST_PATTERNS.some((pattern) => pattern.test(parsed.hostname))) {
+      return true;
+    }
+    return isAffiliateUrl(rawUrl);
   } catch {
     return false;
   }
@@ -106,7 +128,7 @@ export function resolveCardLinks(card: Pick<ChocoboCard, 'link' | 'sourceUrl' | 
   let marketplaceUrl = explicitMarketplace;
 
   if (isSafeHttpUrl(card.link)) {
-    if (isAffiliateUrl(card.link)) {
+    if (isMarketplaceUrl(card.link)) {
       if (!marketplaceUrl) {
         marketplaceUrl = card.link;
       }
