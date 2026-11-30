@@ -26,88 +26,82 @@ function isSharedPlatformPath(pathname: string): boolean {
 export interface DefaultSiteChromeProps {
   children?: ReactNode;
   slot?: 'header' | 'footer';
-  hideDefaultChrome?: boolean;
-  isCustomTrackerDomain?: boolean;
-  isHubRoute?: boolean;
-  isCustomHubDomain?: boolean;
 }
 
 /**
- * Renders the top/bottom chrome for non-`/t/*` routes:
- * - Returns `null` on `/t/*` paths and custom tracker domains (which render motif-themed chrome via `src/app/t/[trackerSlug]/layout.tsx`).
- * - Renders a neutral multi-tracker "Serialized Ledger" shell on `/hub`, `/methodology`, `/privacy`, and custom hub domains.
+ * Renders the top/bottom chrome for non-`/t/*` and non-`/hub/*` routes without invoking
+ * `headers()` in RootLayout (preserving full Next.js ISR edge caching across all pages).
+ * - Returns `null` on `/t/*` and `/hub/*` paths (handled by their own nested layouts).
+ * - Custom-domain rewrites hide `[data-default-chrome="1"]` via SSR-safe scoped CSS in
+ *   `t/[trackerSlug]/layout.tsx` and `hub/layout.tsx` with zero hydration flash.
+ * - Renders a neutral multi-tracker "Serialized Ledger" shell on `/methodology` and `/privacy`.
  * - Renders the Golden Chocobo shell on the primary Golden Chocobo routes.
  */
-export default function DefaultSiteChrome({
-  children,
-  slot,
-  hideDefaultChrome = false,
-  isCustomTrackerDomain = false,
-  isHubRoute = false,
-  isCustomHubDomain = false,
-}: DefaultSiteChromeProps) {
+export default function DefaultSiteChrome({ children, slot }: DefaultSiteChromeProps) {
   const pathname = usePathname() || '';
 
-  // Hide default chrome on direct /t/* routes and on custom tracker domain rewrites
-  if (pathname === '/t' || pathname.startsWith('/t/')) {
-    return null;
-  }
-
-  if (isCustomTrackerDomain && !isSharedPlatformPath(pathname)) {
-    return null;
-  }
-
-  if (!pathname && hideDefaultChrome) {
+  // Hide default chrome on direct /t/* and /hub/* routes (rendered by their dedicated layouts)
+  if (
+    pathname === '/t' ||
+    pathname.startsWith('/t/') ||
+    pathname === '/hub' ||
+    pathname.startsWith('/hub/')
+  ) {
     return null;
   }
 
   const isNeutralPlatformRoute =
-    pathname === '/hub' ||
-    pathname.startsWith('/hub/') ||
     pathname === '/methodology' ||
     pathname.startsWith('/methodology/') ||
     pathname === '/privacy' ||
     pathname.startsWith('/privacy/') ||
-    (isCustomHubDomain && pathname === '/') ||
-    (!pathname && isHubRoute);
+    isSharedPlatformPath(pathname);
 
   if (slot === 'header') {
     if (isNeutralPlatformRoute) {
       return (
-        <SiteHeader
-          brandName="Serialized Ledger"
-          brandHref="/hub"
-          navItems={HUB_NAV_ITEMS}
-          submitHref={null}
-        />
+        <div data-default-chrome="1" className="contents">
+          <SiteHeader
+            brandName="Serialized Ledger"
+            brandHref="/hub"
+            navItems={HUB_NAV_ITEMS}
+            submitHref={null}
+          />
+        </div>
       );
     }
 
     return (
-      <>
+      <div data-default-chrome="1" className="contents">
         <AffiliateDisclosure />
         <SiteHeader />
-      </>
+      </div>
     );
   }
 
   if (slot === 'footer') {
     if (isNeutralPlatformRoute) {
       return (
-        <SiteFooter
-          brandTitle="Serialized Ledger"
-          tagline="Community-verified serialized card trackers across flagship collector runs."
-          trackerHref="/hub"
-          showTrackerLink={false}
-          showStatsLink={false}
-          showSubmitLink={false}
-          showExportLinks={false}
-          ipNotice={HUB_IP_NOTICE}
-        />
+        <div data-default-chrome="1" className="contents">
+          <SiteFooter
+            brandTitle="Serialized Ledger"
+            tagline="Community-verified serialized card trackers across flagship collector runs."
+            trackerHref="/hub"
+            showTrackerLink={false}
+            showStatsLink={false}
+            showSubmitLink={false}
+            showExportLinks={false}
+            ipNotice={HUB_IP_NOTICE}
+          />
+        </div>
       );
     }
 
-    return <SiteFooter />;
+    return (
+      <div data-default-chrome="1" className="contents">
+        <SiteFooter />
+      </div>
+    );
   }
 
   return <>{children}</>;

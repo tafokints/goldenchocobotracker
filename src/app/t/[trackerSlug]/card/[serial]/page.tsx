@@ -2,9 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import CardImageZoom, { CopyCertButton } from '@/components/CardImageZoom';
+import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
-import { isAffiliateUrl, isSafeHttpUrl, resolveCardLinks } from '@/lib/affiliate';
+import {
+  findPrimaryAffiliateLink,
+  isAffiliateUrl,
+  isSafeHttpUrl,
+  resolveCardLinks,
+} from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
 import {
   formatGradingDisplay,
@@ -24,6 +30,13 @@ import {
 } from '@/lib/types';
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams(): Promise<
+  Array<{ trackerSlug: string; serial: string }>
+> {
+  return [];
+}
 
 interface DynamicCardPageProps {
   params: Promise<{ trackerSlug: string; serial: string }>;
@@ -56,14 +69,16 @@ export async function generateMetadata({
   searchParams,
 }: DynamicCardPageProps): Promise<Metadata> {
   const { trackerSlug, serial } = await params;
-  const query = await searchParams;
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker || !tracker.isPublished || tracker.series.length === 0) {
     return { title: { absolute: 'Serial Not Found | Serialized Ledger' } };
   }
 
+  const requestedSeriesSlug =
+    tracker.series.length > 1 ? (await searchParams).series : undefined;
   const activeSeries =
-    (query.series && tracker.series.find((s) => s.slug === query.series)) || tracker.series[0];
+    (requestedSeriesSlug && tracker.series.find((s) => s.slug === requestedSeriesSlug)) ||
+    tracker.series[0];
   const serialNum = parseStrictSerial(serial, activeSeries.serialMin, activeSeries.serialMax);
   if (serialNum === null) {
     return { title: { absolute: 'Serial Not Found | Serialized Ledger' } };
@@ -108,6 +123,7 @@ export async function generateMetadata({
       title: pageTitle,
       description,
       url: `${getSiteUrl()}${canonicalPath}`,
+      siteName: tracker.name,
       images: [
         {
           url: ogImage,
@@ -131,15 +147,17 @@ export default async function DynamicTrackerCardPage({
   searchParams,
 }: DynamicCardPageProps) {
   const { trackerSlug, serial } = await params;
-  const query = await searchParams;
   const tracker = await getHydratedTracker(trackerSlug);
 
   if (!tracker || !tracker.isPublished || tracker.series.length === 0) {
     notFound();
   }
 
+  const requestedSeriesSlug =
+    tracker.series.length > 1 ? (await searchParams).series : undefined;
   const activeSeries =
-    (query.series && tracker.series.find((s) => s.slug === query.series)) || tracker.series[0];
+    (requestedSeriesSlug && tracker.series.find((s) => s.slug === requestedSeriesSlug)) ||
+    tracker.series[0];
 
   const serialNum = parseStrictSerial(serial, activeSeries.serialMin, activeSeries.serialMax);
   if (serialNum === null) {
@@ -376,6 +394,20 @@ export default async function DynamicTrackerCardPage({
                     label="Copy Share Link"
                     className="inline-flex items-center justify-center min-h-[40px] sm:min-h-0 border border-chocobo-gold/60 hover:bg-chocobo-gold/15 text-chocobo-light text-xs font-semibold py-2 sm:py-1.5 px-3.5 sm:px-3 rounded transition-colors"
                   />
+                  <ConsignmentQuoteButton
+                    trackerSlug={tracker.slug}
+                    trackerName={tracker.name}
+                    seriesSlug={activeSeries.slug}
+                    serialNumber={card.id}
+                    defaultCondition={
+                      card.grading ? formatGradingDisplay(card.grading) : 'Ungraded / Raw'
+                    }
+                    defaultInquiryType={card.grading ? 'sell_consign' : 'grading_concierge'}
+                    buttonLabel={
+                      card.found ? 'Sell / Consign Quotes →' : `Pulled #${padded}? Get Quotes →`
+                    }
+                    buttonClassName="inline-flex items-center justify-center min-h-[40px] sm:min-h-0 border border-chocobo-light/20 bg-chocobo-recessed hover:border-chocobo-gold/60 hover:text-chocobo-gold text-chocobo-light text-xs font-semibold py-2 sm:py-1.5 px-3.5 sm:px-3 rounded transition-colors"
+                  />
                 </div>
               </div>
 
@@ -574,9 +606,26 @@ export default async function DynamicTrackerCardPage({
                     )}
                   </>
                 ) : (
-                  <p className="text-sm text-chocobo-muted">
-                    This serialized copy has not yet been reported pulled.
-                  </p>
+                  <div className="space-y-2.5">
+                    <p className="text-sm text-chocobo-muted">
+                      This serialized copy has not yet been reported pulled.
+                    </p>
+                    {(() => {
+                      const primaryShopLink = tracker.affiliateLinksEnabled
+                        ? findPrimaryAffiliateLink(tracker.affiliateConfig, 'eBay')
+                        : null;
+                      return primaryShopLink ? (
+                        <a
+                          href={primaryShopLink.url}
+                          target="_blank"
+                          rel="sponsored noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-chocobo-gold hover:text-chocobo-gold-bright hover:underline"
+                        >
+                          Browse Active {primaryShopLink.merchant} Listings (Paid Link) &rarr;
+                        </a>
+                      ) : null;
+                    })()}
+                  </div>
                 )}
               </section>
 

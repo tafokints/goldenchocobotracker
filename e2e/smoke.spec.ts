@@ -40,6 +40,19 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     const healthJson = (await healthRes.json()) as { status: string; store: string };
     expect(healthJson.status).toBe('ok');
     expect(['postgres', 'redis', 'fallback']).toContain(healthJson.store);
+
+    // robots.txt explicitly allows /api/og while disallowing /api/ and /admin/
+    const robotsRes = await request.get('/robots.txt');
+    expect(robotsRes.status()).toBe(200);
+    const robotsText = await robotsRes.text();
+    expect(robotsText).toContain('Allow: /api/og');
+    expect(robotsText).toContain('Disallow: /api/');
+    expect(robotsText).toContain('Disallow: /admin/');
+
+    // RootLayout avoids headers() opt-out so ISR pages emit public s-maxage=300 caching
+    const homeCacheControl = homeRes.headers()['cache-control'] || '';
+    expect(homeCacheControl).not.toContain('private');
+    expect(homeCacheControl).not.toContain('no-store');
   });
 
   test('renders branded 404 page for invalid serials and trust pages cleanly', async ({ page }) => {
@@ -198,10 +211,17 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(page).toHaveTitle(/The One Ring Poster Tracker/i);
       expect(await page.title()).not.toContain('Golden Chocobo');
 
-      // No Amazon affiliate disclosure banner (affiliateLinksEnabled === false) and no (Paid Link) on plain eBay links
-      await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(0);
-      await expect(page.getByText(/As an Amazon Associate/i)).toHaveCount(0);
-      await expect(page.getByText('(Paid Link)')).toHaveCount(0);
+      // Verify ISR caching header is restored on dynamic tracker route (no RootLayout headers() opt-out)
+      const oneRingCacheControl = oneRingRes.headers()['cache-control'] || '';
+      expect(oneRingCacheControl).not.toContain('private');
+      expect(oneRingCacheControl).not.toContain('no-store');
+
+      // Per-tracker EPN monetization active: FTC disclosure banner + rel="sponsored" Paid Link CTA rendered
+      await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(1);
+      const heroShopLink = page.getByRole('link', { name: /Shop eBay \(Paid Link\)/i }).first();
+      await expect(heroShopLink).toBeVisible();
+      await expect(heroShopLink).toHaveAttribute('rel', /sponsored/);
+      await expect(heroShopLink).toHaveAttribute('href', /campid=5339113954/);
 
       // Defaults to Gallery-First (Found Gallery pressed) + inline 1–100 Spatial Census Wall below
       const foundGalleryBtn = page.getByRole('button', { name: 'Found Gallery' });
@@ -310,14 +330,27 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(copyCertBtn).toBeVisible();
       await expect(copyCertBtn).toHaveText('Copy Cert');
 
-      // Clickable image zoom trigger opens lightbox cleanly and Escape closes it
+      // Clickable image zoom trigger opens lightbox with Zoom plugin + hidden single-slide arrows, Escape closes it
       const zoomBtn = page.getByRole('button', { name: /Zoom photo of/i });
       await expect(zoomBtn).toBeVisible();
       await zoomBtn.click();
       const lightbox = page.locator('.yarl__root');
       await expect(lightbox).toBeVisible();
+      await expect(lightbox.locator('button[aria-label="Zoom in"]')).toBeVisible();
+      await expect(lightbox.locator('.yarl__navigation_prev')).toHaveCount(0);
+      await expect(lightbox.locator('.yarl__navigation_next')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(lightbox).toBeHidden();
+
+      // Opt-in Consignment / Quotes concierge modal opens cleanly and closes on Escape
+      const quoteBtn = page.getByRole('button', { name: /Sell \/ Consign Quotes/i });
+      await expect(quoteBtn).toBeVisible();
+      await quoteBtn.click();
+      const quoteDialog = page.getByRole('dialog', { name: /The One Ring Poster Tracker #67/i });
+      await expect(quoteDialog).toBeVisible();
+      await expect(quoteDialog.getByLabel(/Private Email/i)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(quoteDialog).toBeHidden();
 
       // Out-of-range serial returns 404 without Golden Chocobo leakage
       const missingOneRingRes = await page.goto('/t/the-one-ring-poster/card/999', {

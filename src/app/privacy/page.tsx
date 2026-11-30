@@ -55,39 +55,39 @@ export default function PrivacyPage() {
             <Link href="/hub" className="text-chocobo-gold hover:underline">
               Trackers Hub
             </Link>{' '}
-            and protect contributor privacy.
+            and protect contributor privacy.{' '}
+            <span className="text-chocobo-muted/80">Last updated: November 2026.</span>
           </p>
         </header>
 
         <section className="space-y-2.5 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            1. Affiliate Program Disclosures &amp; Non-Affiliate Trackers
+            1. Affiliate Program, Sponsor &amp; Referral Disclosures
           </h2>
           <div className="bg-chocobo-recessed border border-chocobo-gold/35 rounded-md p-3.5 text-xs sm:text-sm text-chocobo-light">
             <strong className="text-chocobo-gold">Disclosure:</strong> {AFFILIATE_DISCLOSURE_BANNER}
           </div>
           <p>
-            Affiliate monetization is <strong className="text-chocobo-light">enabled per tracker</strong>.
-            On trackers where affiliate links are active (such as Golden Chocobo{' '}
-            <span className="tabular-nums">/77</span>), genuine commercial partner links (eBay
-            Partner Network <code className="text-chocobo-gold text-xs">ebay.us</code>, Amazon
-            Associates <code className="text-chocobo-gold text-xs">amzn.to</code>, and tracked
-            TCGplayer partner URLs) are explicitly labeled{' '}
-            <strong className="text-chocobo-light">(Paid Link)</strong> and use{' '}
-            <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>.
+            Affiliate commerce buttons are <strong className="text-chocobo-light">enabled per tracker</strong>.
+            On trackers where affiliate links are active, dedicated shop and active-listing partner
+            links (eBay Partner Network <code className="text-chocobo-gold text-xs">ebay.us</code> /{' '}
+            <code className="text-chocobo-gold text-xs">campid</code>, Amazon Associates{' '}
+            <code className="text-chocobo-gold text-xs">amzn.to</code>, and tracked TCGplayer
+            partner URLs) are explicitly labeled{' '}
+            <strong className="text-chocobo-light">(Paid Link)</strong> and carry{' '}
+            <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>. Any
+            optional per-tracker sponsor placement is clearly badged{' '}
+            <strong className="text-chocobo-light">Sponsor &middot; No editorial control</strong>.
           </p>
           <p>
-            Trackers without affiliate activation (such as{' '}
-            <Link href="/t/the-one-ring-poster" className="text-chocobo-gold hover:underline">
-              The One Ring Poster (/100)
-            </Link>
-            ) hide commercial affiliate disclosure banners entirely. Across{' '}
-            <strong className="text-chocobo-light">all</strong> trackers, plain primary-source proof
-            URLs—including standard <code className="text-chocobo-gold text-xs">ebay.com/itm/...</code>{' '}
-            completed auction archives, Reddit pull threads, Scryfall references, and grading
-            company population reports—are <strong className="text-chocobo-light">never</strong>{' '}
-            tagged as <strong className="text-chocobo-light">(Paid Link)</strong> and earn no
-            referral fee.
+            Trackers with affiliate links disabled hide commercial affiliate disclosure banners
+            entirely. Across <strong className="text-chocobo-light">all</strong> trackers, organic
+            historical proof URLs&mdash;including completed{' '}
+            <code className="text-chocobo-gold text-xs">ebay.com/itm/...</code> auction comp
+            archives, Goldin/Fanatics/Heritage result pages, Reddit pull threads, Scryfall
+            references, and grading company population reports&mdash;remain{' '}
+            <strong className="text-chocobo-light">non-affiliate references</strong> and are never
+            tagged as <strong className="text-chocobo-light">(Paid Link)</strong>.
           </p>
         </section>
 
@@ -114,10 +114,17 @@ export default function PrivacyPage() {
               intrusive puzzles.
             </li>
             <li>
-              <strong className="text-chocobo-light">Rate Limiting:</strong> To prevent abuse, the
-              submission API hashes incoming IP addresses with a server-side secret salt (SHA-256)
-              for short-lived sliding-window rate limits. Raw IP addresses are never stored in our
-              database.
+              <strong className="text-chocobo-light">Rate Limiting &amp; Abuse Prevention:</strong>{' '}
+              To prevent spam, the submission and private concierge APIs hash incoming IP addresses
+              with a server-side secret salt (SHA-256) for sliding-window rate limits and store only
+              that irreversible hash on submission/inquiry records. Raw IP addresses are never
+              stored in our database.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Private Consignment Inquiries:</strong>{' '}
+              Optional owner quote requests store your contact email privately in Postgres solely to
+              coordinate introductions you request; your email is never published on the public
+              ledger or shared with ad networks.
             </li>
             <li>
               <strong className="text-chocobo-light">EXIF &amp; GPS Stripping:</strong> Every
@@ -165,9 +172,30 @@ export default function PrivacyPage() {
               removed.
             </li>
             <li>
-              <strong className="text-chocobo-light">GitHub Repository Issues:</strong> You may also
-              open a public takedown, dispute, or privacy request on the project&rsquo;s GitHub
-              repository issues tracker so maintainers can verify ownership and act promptly.
+              <strong className="text-chocobo-light">GitHub Repository Issues (DMCA / Removal):</strong>{' '}
+              Open a takedown, copyright/DMCA, dispute, or privacy request on{' '}
+              <a
+                href="https://github.com/tafokints/goldenchocobotracker/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-chocobo-gold hover:underline"
+              >
+                github.com/tafokints/goldenchocobotracker/issues
+              </a>{' '}
+              so maintainers can verify ownership and act promptly.
+              {process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() && (
+                <>
+                  {' '}
+                  For private takedown inquiries, email{' '}
+                  <a
+                    href={`mailto:${process.env.NEXT_PUBLIC_CONTACT_EMAIL.trim()}`}
+                    className="text-chocobo-gold hover:underline"
+                  >
+                    {process.env.NEXT_PUBLIC_CONTACT_EMAIL.trim()}
+                  </a>
+                  .
+                </>
+              )}
             </li>
           </ul>
           <p className="text-xs sm:text-sm text-chocobo-muted">

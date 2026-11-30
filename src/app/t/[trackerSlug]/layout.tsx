@@ -11,6 +11,8 @@ import {
   rgbToTriplet,
 } from '@/lib/theme';
 
+export const revalidate = 300;
+
 interface TrackerLayoutProps {
   children: ReactNode;
   params: Promise<{ trackerSlug: string }>;
@@ -43,7 +45,7 @@ function buildRootPaletteStyle(themeConfig?: Parameters<typeof resolveTrackerPal
   const fg = parseHexColor(palette.fgHex)!;
   const muted = parseHexColor(palette.mutedHex)!;
 
-  return `:root{--theme-bg-rgb:${rgbToTriplet(bg)};--theme-surface-rgb:${rgbToTriplet(surface)};--theme-recessed-rgb:${rgbToTriplet(recessed)};--theme-accent-rgb:${rgbToTriplet(accent)};--theme-accent-bright-rgb:${rgbToTriplet(accentBright)};--theme-fg-rgb:${rgbToTriplet(fg)};--theme-muted-rgb:${rgbToTriplet(muted)};--theme-disclosure-bg:${palette.disclosureBgHex};}`;
+  return `:root{--theme-bg-rgb:${rgbToTriplet(bg)};--theme-surface-rgb:${rgbToTriplet(surface)};--theme-recessed-rgb:${rgbToTriplet(recessed)};--theme-accent-rgb:${rgbToTriplet(accent)};--theme-accent-bright-rgb:${rgbToTriplet(accentBright)};--theme-fg-rgb:${rgbToTriplet(fg)};--theme-muted-rgb:${rgbToTriplet(muted)};--theme-disclosure-bg:${palette.disclosureBgHex};}[data-default-chrome="1"]{display:none!important;}`;
 }
 
 export default async function TrackerLayout({ children, params }: TrackerLayoutProps) {
@@ -53,6 +55,9 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
   if (!tracker || !tracker.isPublished) {
     return (
       <div className="min-h-screen flex flex-col bg-chocobo-dark text-chocobo-light">
+        <style
+          dangerouslySetInnerHTML={{ __html: '[data-default-chrome="1"]{display:none!important;}' }}
+        />
         <SiteHeader
           brandName="Serialized Ledger"
           brandHref="/hub"

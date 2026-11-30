@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
       description: data.description,
       themeConfig: data.themeConfig,
       affiliateConfig: data.affiliateConfig,
+      sponsorConfig: data.sponsorConfig ?? null,
       communityLinks: data.communityLinks,
       affiliateLinksEnabled: data.affiliateLinksEnabled,
       isPublished: data.isPublished,

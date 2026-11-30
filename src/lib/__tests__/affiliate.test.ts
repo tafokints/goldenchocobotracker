@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AFFILIATE_DISCLOSURE_BANNER,
   AFFILIATE_DISCLOSURE_SHORT,
+  buildEbayAffiliateItemUrl,
+  buildEbayAffiliateSearchUrl,
   COMMUNITY_RESOURCE_LINKS,
   FEATURED_AFFILIATE_LINKS,
+  findPrimaryAffiliateLink,
   inferMarketplaceLabel,
   isAffiliateUrl,
   isMarketplaceUrl,
@@ -119,5 +122,37 @@ describe('affiliate compliance helpers', () => {
     });
     expect(resolved.pullSourceUrl).toBeNull();
     expect(resolved.marketplaceUrl).toBeNull();
+  });
+
+  it('builds FTC-identifiable eBay Partner Network (EPN) search & item URLs', () => {
+    const searchUrl = buildEbayAffiliateSearchUrl('MTG The One Ring Poster /100', {
+      campid: '5339113954',
+      customId: 'one-ring-hero',
+      soldOnly: true,
+    });
+    expect(searchUrl).toContain('campid=5339113954');
+    expect(searchUrl).toContain('mkevt=1');
+    expect(searchUrl).toContain('customid=one-ring-hero');
+    expect(searchUrl).toContain('LH_Sold=1');
+    expect(isAffiliateUrl(searchUrl)).toBe(true);
+    expect(isMarketplaceUrl(searchUrl)).toBe(true);
+
+    const wrappedItem = buildEbayAffiliateItemUrl('https://www.ebay.com/itm/186699476309', {
+      campid: '5339113954',
+    });
+    expect(wrappedItem).toContain('campid=5339113954');
+    expect(isAffiliateUrl(wrappedItem)).toBe(true);
+    expect(buildEbayAffiliateItemUrl('https://goldin.co/item/123')).toBeNull();
+    expect(buildEbayAffiliateItemUrl('javascript:alert(1)')).toBeNull();
+
+    const primary = findPrimaryAffiliateLink(
+      [
+        { name: 'Box', merchant: 'Amazon', url: 'https://amzn.to/4kAIv6n' },
+        { name: 'Active', merchant: 'eBay', url: searchUrl },
+      ],
+      'eBay'
+    );
+    expect(primary?.merchant).toBe('eBay');
+    expect(primary?.url).toBe(searchUrl);
   });
 });

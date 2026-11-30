@@ -6,12 +6,20 @@ import MultiTrackerGrid from '@/components/MultiTrackerGrid';
 import PosterSpotlightButton from '@/components/PosterSpotlightButton';
 import ProgressBar from '@/components/ProgressBar';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
+import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { buildRecentActivity } from '@/lib/activity';
+import { findPrimaryAffiliateLink } from '@/lib/affiliate';
 import { normalizeIconicMap } from '@/lib/iconic-numbers';
-import { getHydratedTracker } from '@/lib/multi-tracker';
+import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams(): Promise<Array<{ trackerSlug: string }>> {
+  const trackers = await listPublishedTrackers().catch(() => []);
+  return trackers.map((t) => ({ trackerSlug: t.slug }));
+}
 
 interface TrackerPageProps {
   params: Promise<{ trackerSlug: string }>;
@@ -199,6 +207,21 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
           )}
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2 text-xs">
+            {(() => {
+              const primaryShopLink = tracker.affiliateLinksEnabled
+                ? findPrimaryAffiliateLink(tracker.affiliateConfig, 'eBay')
+                : null;
+              return primaryShopLink ? (
+                <a
+                  href={primaryShopLink.url}
+                  target="_blank"
+                  rel="sponsored noopener noreferrer"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 bg-chocobo-recessed hover:border-chocobo-gold hover:text-chocobo-gold-bright text-chocobo-gold py-1.5 px-3 rounded transition-colors"
+                >
+                  Shop {primaryShopLink.merchant} (Paid Link) &rarr;
+                </a>
+              ) : null;
+            })()}
             <Link
               href={`/t/${tracker.slug}/stats`}
               className="inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-muted hover:text-chocobo-light py-1.5 px-3 rounded transition-colors"
@@ -214,6 +237,8 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
           </div>
         </div>
       </section>
+
+      <TrackerSponsorBanner sponsor={tracker.sponsorConfig} />
 
       {recentActivity.length > 0 && (
         <LatestActivityStrip

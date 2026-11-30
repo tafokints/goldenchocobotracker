@@ -12,6 +12,7 @@ import {
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { MAX_SUBMISSION_UPLOAD_BYTES } from '@/lib/submission-validation';
 import { DISCOVERY_KIND_LABELS } from '@/lib/types';
+import ConsignmentQuoteButton from './ConsignmentQuoteModal';
 import TurnstileWidget from './TurnstileWidget';
 
 interface SubmissionFormProps {
@@ -807,6 +808,26 @@ export default function SubmissionForm({
           >
             Submit Another
           </button>
+        </div>
+
+        <div className="rounded-md bg-chocobo-recessed/80 border border-chocobo-gold/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-chocobo-gold">
+              Pulled or own #{receipt.paddedSerial}? (Optional)
+            </p>
+            <p className="text-xs text-chocobo-muted leading-snug">
+              Compare 2&ndash;3 confidential auction consignment, grading prep, or private cash
+              options&mdash;zero obligation.
+            </p>
+          </div>
+          <ConsignmentQuoteButton
+            trackerSlug={trackerSlug}
+            trackerName={seriesName}
+            seriesSlug={seriesSlug}
+            serialNumber={receipt.serialNumber}
+            buttonLabel="Request Quotes →"
+            buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[38px] text-xs font-semibold px-3.5 py-2 rounded border border-chocobo-gold/50 bg-chocobo-surface text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
+          />
         </div>
       </section>
     );

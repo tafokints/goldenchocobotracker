@@ -153,10 +153,52 @@ export const affiliateLinkInputSchema = z.object({
   url: safeHttpUrlSchema,
 });
 
+export const sponsorConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  sponsorName: z.string().trim().min(2).max(80),
+  tagline: z.string().trim().min(4).max(180),
+  ctaLabel: z.string().trim().min(2).max(50),
+  url: safeHttpUrlSchema,
+  badgeLabel: z.string().trim().max(60).optional(),
+});
+
 export const communityLinkInputSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().min(2).max(160),
   url: safeHttpUrlSchema,
+});
+
+export const consignmentInquirySchema = z.object({
+  trackerSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2)
+    .max(60)
+    .regex(/^[a-z0-9-]+$/),
+  seriesSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(60)
+    .regex(/^[a-z0-9-]*$/)
+    .optional(),
+  serialNumber: z.coerce.number().int().min(1).max(100_000).optional().nullable(),
+  inquiryType: z
+    .enum(['sell_consign', 'grading_concierge', 'insurance_dossier'])
+    .default('sell_consign'),
+  cardCondition: z.string().trim().min(2).max(80).default('Ungraded / Raw'),
+  estimatedValueBand: z.string().trim().max(60).optional(),
+  contactEmail: z.string().trim().email('Please provide a valid email address').max(160),
+  contactHandle: z.string().trim().max(80).optional(),
+  notes: z.string().trim().max(1200).optional(),
+  turnstileToken: z.string().trim().optional(),
+  website: z.string().max(120).optional(), // Honeypot field
+});
+
+export const consignmentInquiryPatchSchema = z.object({
+  status: z.enum(['new', 'contacted', 'referred', 'closed']).optional(),
+  adminNote: z.string().trim().max(600).nullable().optional(),
 });
 
 export const createTrackerSchema = z.object({
@@ -193,6 +235,7 @@ export const createTrackerSchema = z.object({
   affiliateLinksEnabled: z.boolean().default(false),
   isPublished: z.boolean().default(true),
   affiliateConfig: z.array(affiliateLinkInputSchema).max(12).default([]),
+  sponsorConfig: sponsorConfigSchema.nullable().optional(),
   communityLinks: z.array(communityLinkInputSchema).max(12).default([]),
   series: z.array(seriesInputSchema).min(1, 'At least one series is required').max(50),
 });

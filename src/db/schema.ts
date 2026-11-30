@@ -11,8 +11,19 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { AffiliateProductLink, CommunityResourceLink } from '@/lib/affiliate';
+import type {
+  AffiliateProductLink,
+  CommunityResourceLink,
+  TrackerSponsorConfig,
+} from '@/lib/affiliate';
 import type { PullChannel } from '@/lib/types';
+
+export type ConsignmentInquiryType =
+  | 'sell_consign'
+  | 'grading_concierge'
+  | 'insurance_dossier';
+
+export type ConsignmentInquiryStatus = 'new' | 'contacted' | 'referred' | 'closed';
 
 export type VerificationTier =
   | 'photo_stamp_verified'
@@ -121,6 +132,7 @@ export const trackers = pgTable('trackers', {
   description: text('description').notNull(),
   themeConfig: jsonb('theme_config').$type<TrackerThemeConfig>().notNull(),
   affiliateConfig: jsonb('affiliate_config').$type<AffiliateProductLink[]>().notNull().default([]),
+  sponsorConfig: jsonb('sponsor_config').$type<TrackerSponsorConfig | null>(),
   communityLinks: jsonb('community_links').$type<CommunityResourceLink[]>().notNull().default([]),
   seoConfig: jsonb('seo_config').$type<TrackerSeoConfig>().notNull().default({}),
   /** Safety gate: only enable affiliate links after registering this domain with EPN/Amazon/Impact. */
@@ -266,4 +278,33 @@ export const trackerRoles = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('tracker_roles_tracker_idx').on(table.trackerId)]
+);
+
+export const consignmentInquiries = pgTable(
+  'consignment_inquiries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    trackerId: uuid('tracker_id').references(() => trackers.id, { onDelete: 'set null' }),
+    trackerSlug: text('tracker_slug').notNull(),
+    seriesSlug: text('series_slug'),
+    serialNumber: integer('serial_number'),
+    inquiryType: text('inquiry_type')
+      .$type<ConsignmentInquiryType>()
+      .notNull()
+      .default('sell_consign'),
+    cardCondition: text('card_condition').notNull().default('Ungraded / Raw'),
+    estimatedValueBand: text('estimated_value_band'),
+    contactEmail: text('contact_email').notNull(),
+    contactHandle: text('contact_handle'),
+    notes: text('notes'),
+    status: text('status').$type<ConsignmentInquiryStatus>().notNull().default('new'),
+    adminNote: text('admin_note'),
+    submitterIpHash: text('submitter_ip_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('consignment_inquiries_status_created_idx').on(table.status, table.createdAt),
+    index('consignment_inquiries_tracker_serial_idx').on(table.trackerSlug, table.serialNumber),
+  ]
 );

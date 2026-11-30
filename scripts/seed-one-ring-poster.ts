@@ -19,10 +19,36 @@ import {
   type TrackerThemeConfig,
   type VerificationTier,
 } from '../src/db';
+import { buildEbayAffiliateSearchUrl, type AffiliateProductLink } from '../src/lib/affiliate';
 import { DEFAULT_TRACKER_SLUG, serializeGradeAtSale } from '../src/lib/tracker-store';
 import type { PullChannel } from '../src/lib/types';
 
 export const ONE_RING_TRACKER_SLUG = 'the-one-ring-poster';
+
+const ONE_RING_AFFILIATE_LINKS: AffiliateProductLink[] = [
+  {
+    name: 'The One Ring Poster /100 — Active eBay Listings',
+    merchant: 'eBay',
+    url: buildEbayAffiliateSearchUrl('MTG "The One Ring" poster serialized 100', {
+      customId: 'one-ring-poster-active',
+    }),
+  },
+  {
+    name: 'LOTR Holiday Collector Booster Boxes',
+    merchant: 'eBay',
+    url: buildEbayAffiliateSearchUrl(
+      'MTG Lord of the Rings Holiday Release Collector Booster Box',
+      { customId: 'one-ring-holiday-box' }
+    ),
+  },
+  {
+    name: 'LOTR Borderless Poster Foil Singles (#0748)',
+    merchant: 'eBay',
+    url: buildEbayAffiliateSearchUrl('MTG Lord of the Rings Borderless Poster Foil', {
+      customId: 'one-ring-poster-singles',
+    }),
+  },
+];
 export const ONE_RING_SERIES_SLUG = 'one-ring-poster-100';
 
 const ONE_RING_THEME_CONFIG: TrackerThemeConfig = {
@@ -341,8 +367,8 @@ async function main() {
       'Community-verified ledger tracking all 100 serialized Double Rainbow Foil Borderless Poster copies of The One Ring (#0748, art by Justine Jones).',
     themeConfig: ONE_RING_THEME_CONFIG,
     seoConfig: ONE_RING_SEO_CONFIG,
-    affiliateLinksEnabled: false,
-    affiliateConfig: [],
+    affiliateLinksEnabled: true,
+    affiliateConfig: ONE_RING_AFFILIATE_LINKS,
     communityLinks: ONE_RING_COMMUNITY_LINKS,
     isPublished: true,
     updatedAt: new Date(),

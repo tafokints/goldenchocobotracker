@@ -12,10 +12,12 @@ vi.mock('@/auth', () => ({
 import { GET as listAdminTrackers, POST as createAdminTracker } from '@/app/api/admin/trackers/route';
 import { PATCH as updateAdminTracker } from '@/app/api/admin/trackers/[id]/route';
 import {
+  consignmentInquirySchema,
   createTrackerSchema,
   normalizeHost,
   parseHubDomains,
   resolveHostRoute,
+  sponsorConfigSchema,
 } from '@/lib/routing';
 
 describe('multi-tracker middleware routing', () => {
@@ -159,5 +161,50 @@ describe('admin tracker endpoints enforce auth', () => {
       body: JSON.stringify({ isPublished: true }),
     });
     expect((await updateAdminTracker(patchReq, { params: Promise.resolve({ id: 't-1' }) })).status).toBe(403);
+  });
+});
+
+describe('sponsor & consignment inquiry schema validation', () => {
+  it('validates sponsorConfig and rejects unsafe URLs', () => {
+    expect(
+      sponsorConfigSchema.safeParse({
+        enabled: true,
+        sponsorName: 'Goldin Auctions',
+        tagline: '0% seller fees on serialized MTG cards',
+        ctaLabel: 'Consign Now',
+        url: 'https://goldin.co',
+      }).success
+    ).toBe(true);
+
+    expect(
+      sponsorConfigSchema.safeParse({
+        enabled: true,
+        sponsorName: 'Bad Sponsor',
+        tagline: 'Unsafe protocol',
+        ctaLabel: 'Click',
+        url: 'javascript:alert(1)',
+      }).success
+    ).toBe(false);
+  });
+
+  it('validates private consignment inquiries', () => {
+    expect(
+      consignmentInquirySchema.safeParse({
+        trackerSlug: 'the-one-ring-poster',
+        serialNumber: 67,
+        inquiryType: 'sell_consign',
+        cardCondition: 'BGS Black Label 10',
+        estimatedValueBand: '$50,000+',
+        contactEmail: 'collector@example.com',
+        contactHandle: '@ringowner',
+      }).success
+    ).toBe(true);
+
+    expect(
+      consignmentInquirySchema.safeParse({
+        trackerSlug: 'the-one-ring-poster',
+        contactEmail: 'not-an-email',
+      }).success
+    ).toBe(false);
   });
 });

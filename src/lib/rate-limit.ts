@@ -96,3 +96,67 @@ export async function checkSubmissionRateLimit(ipHash: string): Promise<RateLimi
     resetAt: Math.min(hourly.reset, daily.reset),
   };
 }
+
+let inquiryHourlyLimiter: Ratelimit | null = null;
+let inquiryDailyLimiter: Ratelimit | null = null;
+
+function getInquiryLimiters(): { hourly: Ratelimit; daily: Ratelimit } | null {
+  if (!hasRedisEnv()) return null;
+
+  if (!inquiryHourlyLimiter || !inquiryDailyLimiter) {
+    const redis = Redis.fromEnv();
+    inquiryHourlyLimiter = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(3, '1 h'),
+      prefix: 'ratelimit:consignment:1h',
+      analytics: false,
+    });
+    inquiryDailyLimiter = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(8, '24 h'),
+      prefix: 'ratelimit:consignment:24h',
+      analytics: false,
+    });
+  }
+
+  return { hourly: inquiryHourlyLimiter, daily: inquiryDailyLimiter };
+}
+
+/**
+ * Enforces sliding-window rate limits for private consignment/grading inquiries (3/hour, 8/day).
+ */
+export async function checkConsignmentRateLimit(ipHash: string): Promise<RateLimitResult> {
+  const limiters = getInquiryLimiters();
+  if (!limiters) {
+    return { allowed: true, remaining: 3, resetAt: Date.now() + 3600_000 };
+  }
+
+  const [hourly, daily] = await Promise.all([
+    limiters.hourly.limit(ipHash),
+    limiters.daily.limit(ipHash),
+  ]);
+
+  if (!hourly.success) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAt: hourly.reset,
+      reason: 'Hourly inquiry limit reached (max 3 per hour). Please try again shortly.',
+    };
+  }
+
+  if (!daily.success) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAt: daily.reset,
+      reason: 'Daily inquiry limit reached (max 8 per 24 hours). Please try again tomorrow.',
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.min(hourly.remaining, daily.remaining),
+    resetAt: Math.min(hourly.reset, daily.reset),
+  };
+}

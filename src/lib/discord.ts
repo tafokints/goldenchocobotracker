@@ -1,4 +1,9 @@
-import type { DiscoveryKind, SubmissionPayload, SubmissionType } from '@/db/schema';
+import type {
+  ConsignmentInquiryType,
+  DiscoveryKind,
+  SubmissionPayload,
+  SubmissionType,
+} from '@/db/schema';
 import { formatGradingDisplay, formatSubgrades } from '@/lib/grading';
 import { getSiteUrl } from '@/lib/site-config';
 import { DISCOVERY_KIND_LABELS, PULL_CHANNEL_LABELS } from '@/lib/types';
@@ -255,6 +260,11 @@ export async function notifyDiscordPublicMilestone(
   }
   if (resolvedGradeLabel) details.push(`Graded: **${resolvedGradeLabel}**`);
 
+  const ogImageUrl =
+    info.trackerSlug && info.trackerSlug !== 'golden-chocobo'
+      ? `${siteUrl}/api/og?tracker=${encodeURIComponent(info.trackerSlug)}&card=${padded}`
+      : `${siteUrl}/api/og?card=${padded}`;
+
   try {
     const res = await fetch(webhookUrl, {
       method: 'POST',
@@ -267,6 +277,7 @@ export async function notifyDiscordPublicMilestone(
             url: cardUrl,
             description: details.join(' · ') || `Verified update published for #${padded}.`,
             color: embedColor,
+            image: { url: ogImageUrl },
             footer: {
               text: `${info.trackerName} · ${info.foundCount}/${totalCards} Found (${((info.foundCount / Math.max(1, totalCards)) * 100).toFixed(1)}%)`,
             },
@@ -278,6 +289,87 @@ export async function notifyDiscordPublicMilestone(
     return res.ok;
   } catch (error) {
     console.error('Failed to send public Discord milestone:', error);
+    return false;
+  }
+}
+
+export interface DiscordConsignmentInquiryNotification {
+  inquiryId: string;
+  trackerName: string;
+  trackerSlug: string;
+  serialNumber?: number | null;
+  inquiryType: ConsignmentInquiryType;
+  cardCondition: string;
+  estimatedValueBand?: string | null;
+  contactHandle?: string | null;
+  notes?: string | null;
+}
+
+const INQUIRY_TYPE_LABELS: Record<ConsignmentInquiryType, string> = {
+  sell_consign: 'Sell / Consignment Quotes',
+  grading_concierge: 'Grading Prep / Vault Guidance',
+  insurance_dossier: 'Provenance & Comps Dossier',
+};
+
+/**
+ * Fires a private admin Discord alert when a collector requests consignment or grading options.
+ * Intentionally omits raw email from Discord — view full contact inside `/admin/trackers`.
+ */
+export async function notifyDiscordConsignmentInquiry(
+  info: DiscordConsignmentInquiryNotification
+): Promise<boolean> {
+  const webhookUrl = process.env.DISCORD_SUBMISSIONS_WEBHOOK_URL?.trim();
+  if (!webhookUrl) {
+    return false;
+  }
+
+  const adminUrl = `${getSiteUrl()}/admin/trackers#consignment-leads`;
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+    { name: 'Tracker', value: info.trackerName, inline: true },
+    {
+      name: 'Serial',
+      value: info.serialNumber ? `#${info.serialNumber}` : 'Not specified',
+      inline: true,
+    },
+    { name: 'Request Type', value: INQUIRY_TYPE_LABELS[info.inquiryType], inline: true },
+    { name: 'Condition', value: info.cardCondition, inline: true },
+  ];
+
+  if (info.estimatedValueBand) {
+    fields.push({ name: 'Est. Value Band', value: info.estimatedValueBand, inline: true });
+  }
+  if (info.contactHandle) {
+    fields.push({ name: 'Handle', value: info.contactHandle, inline: true });
+  }
+  if (info.notes) {
+    fields.push({ name: 'Notes', value: info.notes.slice(0, 400), inline: false });
+  }
+  fields.push({
+    name: 'Admin Inbox',
+    value: `[View Private Contact & Respond](${adminUrl})`,
+    inline: false,
+  });
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'Serialized Ledger Concierge',
+        embeds: [
+          {
+            title: `New Concierge Lead: ${info.trackerName}${info.serialNumber ? ` #${info.serialNumber}` : ''}`,
+            color: 0x10b981,
+            fields,
+            footer: { text: `Inquiry ID: ${info.inquiryId}` },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    return res.ok;
+  } catch (error) {
+    console.error('Failed to send consignment inquiry Discord notification:', error);
     return false;
   }
 }

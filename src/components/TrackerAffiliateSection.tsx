@@ -75,14 +75,22 @@ export default function TrackerAffiliateSection({
           >
             Community Resources
           </h2>
-          <div className="flex flex-wrap justify-center gap-4">
+          <div
+            className={
+              communityLinks.length >= 3
+                ? 'grid grid-cols-1 md:grid-cols-3 gap-4'
+                : 'flex flex-wrap justify-center gap-4'
+            }
+          >
             {communityLinks.map((resource) => (
               <a
                 key={resource.name}
                 href={resource.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full max-w-sm flex flex-col items-center justify-center gap-1 bg-chocobo-surface border border-chocobo-gold/25 hover:border-chocobo-gold/60 text-chocobo-light py-3 px-5 rounded-md text-center transition-colors"
+                className={`${
+                  communityLinks.length >= 3 ? 'w-full' : 'w-full max-w-sm'
+                } flex flex-col items-center justify-center gap-1 bg-chocobo-surface border border-chocobo-gold/25 hover:border-chocobo-gold/60 text-chocobo-light py-3 px-5 rounded-md text-center transition-colors`}
               >
                 <span className="text-sm font-semibold text-chocobo-gold">{resource.name}</span>
                 <span className="text-xs text-chocobo-muted">{resource.description}</span>

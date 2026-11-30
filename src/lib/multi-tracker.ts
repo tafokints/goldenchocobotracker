@@ -11,6 +11,7 @@ import {
   type TrackerSeoConfig,
   type TrackerThemeConfig,
 } from '@/db';
+import type { TrackerSponsorConfig } from '@/lib/affiliate';
 import { hasRedisEnv } from '@/lib/redis-cards';
 import { normalizeHost } from '@/lib/routing';
 import {
@@ -70,6 +71,7 @@ export interface HydratedTracker {
   themeConfig: TrackerThemeConfig;
   seoConfig: TrackerSeoConfig;
   affiliateConfig: typeof DEFAULT_TRACKER_CONFIG.affiliateConfig;
+  sponsorConfig: TrackerSponsorConfig | null;
   communityLinks: typeof DEFAULT_TRACKER_CONFIG.communityLinks;
   affiliateLinksEnabled: boolean;
   isPublished: boolean;
@@ -258,6 +260,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
           },
           seoConfig: ctx.tracker.seoConfig || {},
           affiliateConfig: ctx.tracker.affiliateConfig || [],
+          sponsorConfig: ctx.tracker.sponsorConfig ?? null,
           communityLinks: ctx.tracker.communityLinks || [],
           affiliateLinksEnabled: ctx.tracker.affiliateLinksEnabled,
           isPublished: ctx.tracker.isPublished,
@@ -283,6 +286,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
       themeConfig: DEFAULT_TRACKER_CONFIG.themeConfig,
       seoConfig: {},
       affiliateConfig: DEFAULT_TRACKER_CONFIG.affiliateConfig,
+      sponsorConfig: null,
       communityLinks: DEFAULT_TRACKER_CONFIG.communityLinks,
       affiliateLinksEnabled: true,
       isPublished: true,
@@ -308,7 +312,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
 export async function getHydratedTracker(slug: string): Promise<HydratedTracker | null> {
   const cached = unstable_cache(
     async () => hydrateTrackerUncached(slug),
-    [`hydrated-tracker-${slug}-v3`],
+    [`hydrated-tracker-${slug}-v4`],
     {
       revalidate: 300,
       tags: [HUB_CACHE_TAG, trackerCacheTag(slug)],

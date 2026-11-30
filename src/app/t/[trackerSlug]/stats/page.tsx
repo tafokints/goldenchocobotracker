@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
 import LazyStatsCharts from '@/components/LazyStatsCharts';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
+import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { isAffiliateUrl, isSafeHttpUrl } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
 import { normalizeIconicMap } from '@/lib/iconic-numbers';
-import { getHydratedTracker } from '@/lib/multi-tracker';
+import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
 import {
   buildPopulationReport,
@@ -16,6 +18,12 @@ import {
 import { resolveTrackerPalette } from '@/lib/theme';
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams(): Promise<Array<{ trackerSlug: string }>> {
+  const trackers = await listPublishedTrackers().catch(() => []);
+  return trackers.map((t) => ({ trackerSlug: t.slug }));
+}
 
 interface TrackerStatsPageProps {
   params: Promise<{ trackerSlug: string }>;
@@ -182,6 +190,8 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
           </Link>
         </div>
       </div>
+
+      <TrackerSponsorBanner sponsor={tracker.sponsorConfig} />
 
       {/* Stale-Comp Freshness Banner */}
       {showStaleCompWarning && stats.latestSaleDate && (
@@ -367,6 +377,19 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                   : '—'}
               </p>
             </div>
+          </div>
+          <div className="mt-3 pt-3 border-t border-chocobo-gold/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <p className="text-chocobo-muted">
+              Own a raw or slabbed copy of {tracker.name}? Compare confidential grading prep, vault,
+              or multi-house auction consignment options.
+            </p>
+            <ConsignmentQuoteButton
+              trackerSlug={tracker.slug}
+              trackerName={tracker.name}
+              defaultInquiryType="grading_concierge"
+              buttonLabel="Get Confidential Quotes →"
+              buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[36px] text-xs font-semibold px-3 py-1.5 rounded border border-chocobo-gold/50 bg-chocobo-recessed text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
+            />
           </div>
         </section>
       )}

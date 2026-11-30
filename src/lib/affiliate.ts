@@ -16,10 +16,100 @@ export interface AffiliateProductLink {
   url: string;
 }
 
+export interface TrackerSponsorConfig {
+  enabled: boolean;
+  sponsorName: string;
+  tagline: string;
+  ctaLabel: string;
+  url: string;
+  badgeLabel?: string;
+}
+
 export interface CommunityResourceLink {
   name: string;
   description: string;
   url: string;
+}
+
+export const DEFAULT_EPN_CAMPAIGN_ID =
+  process.env.NEXT_PUBLIC_EBAY_CAMPAIGN_ID?.trim() || '5339113954';
+
+export interface EbayAffiliateUrlOptions {
+  campid?: string;
+  customId?: string;
+  soldOnly?: boolean;
+}
+
+/**
+ * Builds an FTC-disclosed eBay Partner Network (EPN) search URL using the configured campaign ID.
+ * Recognizable by `isAffiliateUrl()` via `campid` / `mkevt` params.
+ */
+export function buildEbayAffiliateSearchUrl(
+  query: string,
+  options: EbayAffiliateUrlOptions = {}
+): string {
+  const cleanQuery = query.trim();
+  const campid = (options.campid || DEFAULT_EPN_CAMPAIGN_ID).trim();
+  const url = new URL('https://www.ebay.com/sch/i.html');
+  url.searchParams.set('_nkw', cleanQuery);
+  if (options.soldOnly) {
+    url.searchParams.set('LH_Sold', '1');
+    url.searchParams.set('LH_Complete', '1');
+  }
+  url.searchParams.set('mkcid', '1');
+  url.searchParams.set('mkrid', '711-53200-19255-0');
+  url.searchParams.set('siteid', '0');
+  url.searchParams.set('campid', campid);
+  if (options.customId?.trim()) {
+    url.searchParams.set('customid', options.customId.trim().slice(0, 64));
+  }
+  url.searchParams.set('toolid', '10001');
+  url.searchParams.set('mkevt', '1');
+  return url.toString();
+}
+
+/**
+ * Wraps an active eBay item listing URL with eBay Partner Network parameters.
+ * Historical completed-sale proof links should NOT be wrapped so comp provenance remains organic.
+ */
+export function buildEbayAffiliateItemUrl(
+  rawUrl: string,
+  options: Omit<EbayAffiliateUrlOptions, 'soldOnly'> = {}
+): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (!/(^|\.)ebay\.(com|co\.uk|de|ca|com\.au|fr)$/i.test(parsed.hostname)) {
+      return null;
+    }
+    const campid = (options.campid || DEFAULT_EPN_CAMPAIGN_ID).trim();
+    parsed.searchParams.set('mkcid', '1');
+    parsed.searchParams.set('mkrid', '711-53200-19255-0');
+    parsed.searchParams.set('siteid', '0');
+    parsed.searchParams.set('campid', campid);
+    if (options.customId?.trim()) {
+      parsed.searchParams.set('customid', options.customId.trim().slice(0, 64));
+    }
+    parsed.searchParams.set('toolid', '10001');
+    parsed.searchParams.set('mkevt', '1');
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function findPrimaryAffiliateLink(
+  links: AffiliateProductLink[],
+  preferredMerchant?: AffiliateProductLink['merchant']
+): AffiliateProductLink | null {
+  if (!links || links.length === 0) return null;
+  if (preferredMerchant) {
+    const match = links.find((l) => l.merchant === preferredMerchant && isSafeHttpUrl(l.url));
+    if (match) return match;
+  }
+  return links.find((l) => isSafeHttpUrl(l.url)) ?? null;
 }
 
 export const FEATURED_AFFILIATE_LINKS: AffiliateProductLink[] = [

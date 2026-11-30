@@ -49,6 +49,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       description: data.description ?? existing.description,
       themeConfig: data.themeConfig ?? existing.themeConfig,
       affiliateConfig: data.affiliateConfig ?? existing.affiliateConfig,
+      sponsorConfig:
+        data.sponsorConfig !== undefined ? data.sponsorConfig : existing.sponsorConfig,
       communityLinks: data.communityLinks ?? existing.communityLinks,
       affiliateLinksEnabled:
         data.affiliateLinksEnabled !== undefined
