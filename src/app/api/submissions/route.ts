@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, hasDatabaseEnv, submissions, type SubmissionPayload } from '@/db';
-import { isMarketplaceUrl } from '@/lib/affiliate';
+import { inferMarketplaceLabel, isMarketplaceUrl } from '@/lib/affiliate';
 import { notifyDiscordNewSubmission } from '@/lib/discord';
 import { hasR2Env, MAX_UPLOAD_BYTES, uploadQuarantinedImage } from '@/lib/r2';
 import { checkSubmissionRateLimit, extractClientIp, hashClientIp } from '@/lib/rate-limit';
@@ -17,15 +17,6 @@ import { verifyTurnstileToken } from '@/lib/turnstile';
 export const dynamic = 'force-dynamic';
 
 const SERVER_UPLOAD_LIMIT = Math.min(MAX_UPLOAD_BYTES, MAX_SUBMISSION_UPLOAD_BYTES);
-
-function deriveMarketplaceLabel(url: string, fallbackPlatform?: string): string {
-  const lower = url.toLowerCase();
-  if (lower.includes('ebay.com') || lower.includes('ebay.us')) return 'eBay';
-  if (lower.includes('tcgplayer.com')) return 'TCGplayer';
-  if (lower.includes('amazon.') || lower.includes('amzn.to')) return 'Amazon';
-  if (fallbackPlatform?.trim()) return fallbackPlatform.trim();
-  return 'Marketplace';
-}
 
 async function parseIncomingRequest(request: NextRequest): Promise<{
   fields: Record<string, unknown>;
@@ -250,7 +241,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (resolvedMarketplaceUrl && !resolvedMarketplaceLabel) {
-    resolvedMarketplaceLabel = deriveMarketplaceLabel(resolvedMarketplaceUrl, data.platform);
+    resolvedMarketplaceLabel = inferMarketplaceLabel(resolvedMarketplaceUrl, data.platform);
   }
 
   const resolvedPlatform =

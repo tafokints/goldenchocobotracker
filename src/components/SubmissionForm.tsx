@@ -3,7 +3,12 @@
 import Link from 'next/link';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { DiscoveryKind, GradingSubgrades, SubmissionType } from '@/db/schema';
-import { COMMON_GRADE_LABELS, formatGradingDisplay, formatSubgrades } from '@/lib/grading';
+import {
+  COMMON_GRADE_LABELS,
+  formatGradingDisplay,
+  formatSubgrades,
+  formatSubgradesCompact,
+} from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { MAX_SUBMISSION_UPLOAD_BYTES } from '@/lib/submission-validation';
 import { DISCOVERY_KIND_LABELS } from '@/lib/types';
@@ -20,6 +25,7 @@ interface SubmissionFormProps {
   hasExplicitType?: boolean;
   cardHrefPrefix?: string;
   turnstileSiteKey?: string;
+  turnstileMissingInProd?: boolean;
   uploadsEnabled: boolean;
   submissionsReady: boolean;
 }
@@ -30,6 +36,7 @@ interface LiveCardContext {
   paddedId: string;
   foundBy: string | null;
   dateFound: string | null;
+  discoveryKind?: DiscoveryKind | null;
   price: number | null;
   priceDate: string | null;
   grading: {
@@ -40,6 +47,7 @@ interface LiveCardContext {
     dateGraded: string | null;
     subgrades: GradingSubgrades | null;
   } | null;
+  subgrades?: GradingSubgrades | null;
   hasPhoto: boolean;
   hasPendingSubmission: boolean;
 }
@@ -254,6 +262,7 @@ export default function SubmissionForm({
   hasExplicitType,
   cardHrefPrefix,
   turnstileSiteKey,
+  turnstileMissingInProd = false,
   uploadsEnabled,
   submissionsReady,
 }: SubmissionFormProps) {
@@ -267,6 +276,7 @@ export default function SubmissionForm({
   const [submitterHandle, setSubmitterHandle] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [photoLightboxOpen, setPhotoLightboxOpen] = useState(false);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
   const [honeypot, setHoneypot] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -336,12 +346,25 @@ export default function SubmissionForm({
   useEffect(() => {
     if (!photoFile) {
       setPhotoPreviewUrl(null);
+      setPhotoLightboxOpen(false);
       return;
     }
     const url = URL.createObjectURL(photoFile);
     setPhotoPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
+
+  // Allow Escape key to dismiss the full-scale photo preview modal
+  useEffect(() => {
+    if (!photoLightboxOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPhotoLightboxOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [photoLightboxOpen]);
 
   // Fetch live ledger context whenever a valid serial number is selected
   useEffect(() => {
@@ -506,6 +529,7 @@ export default function SubmissionForm({
 
   const removePhoto = () => {
     setPhotoFile(null);
+    setPhotoLightboxOpen(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -513,6 +537,7 @@ export default function SubmissionForm({
     if (clearSerial) setSerialNumber('');
     setProofUrl('');
     setPhotoFile(null);
+    setPhotoLightboxOpen(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
     setDiscoveryKind('original_pull');
     setIncludeSale(false);
@@ -548,6 +573,14 @@ export default function SubmissionForm({
     if (!submissionsReady) {
       setFeedback({
         text: 'Community submissions will open as soon as the moderation database is connected.',
+        isError: true,
+      });
+      return;
+    }
+
+    if (turnstileMissingInProd) {
+      setFeedback({
+        text: 'Community submissions are temporarily paused while anti-bot verification is being finalized — check back shortly.',
         isError: true,
       });
       return;
@@ -630,6 +663,10 @@ export default function SubmissionForm({
         if (dateGraded) formData.set('dateGraded', dateGraded);
         if (parsedSubgrades) {
           formData.set('subgrades', JSON.stringify(parsedSubgrades));
+        }
+        if (submissionType === 'grading_update' && foundBy.trim()) {
+          formData.set('foundBy', foundBy.trim());
+          summaryItems.push(`Owner / Vault: ${foundBy.trim()}`);
         }
 
         if (grade !== '' && Number.isFinite(Number(grade))) {
@@ -811,6 +848,16 @@ export default function SubmissionForm({
         </div>
       )}
 
+      {turnstileMissingInProd && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-md bg-chocobo-gold/12 border border-chocobo-gold/55 text-chocobo-gold-bright text-xs sm:text-sm leading-relaxed"
+        >
+          Community submissions are temporarily paused while anti-bot verification is being
+          finalized &mdash; check back shortly.
+        </div>
+      )}
+
       {/* Submission Type */}
       <div>
         <label
@@ -878,73 +925,112 @@ export default function SubmissionForm({
             Checking live ledger status for #{serialNumber.padStart(padWidth, '0')}...
           </div>
         )}
-        {!loadingContext && cardContext && (
-          <div
-            role="status"
-            className={`rounded-md border px-3.5 py-2.5 text-xs space-y-1.5 ${
-              cardContext.found
-                ? 'bg-emerald-950/35 border-emerald-500/40 text-chocobo-light'
-                : 'bg-chocobo-recessed border-chocobo-gold/25 text-chocobo-light/90'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded font-bold uppercase tracking-wide text-[11px] ${
-                  cardContext.found
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                    : 'bg-chocobo-gold/15 text-chocobo-gold border border-chocobo-gold/30'
-                }`}
-              >
-                {cardContext.found ? 'Found in Ledger' : 'Currently Unpulled'}
-              </span>
-              <span className="font-semibold text-chocobo-light">
-                #{cardContext.paddedId}
-              </span>
-              {cardContext.grading && (
-                <span className="text-chocobo-gold font-semibold">
-                  &middot;{' '}
-                  {formatGradingDisplay({
-                    service: cardContext.grading.service,
-                    grade: cardContext.grading.grade,
-                    gradeLabel: cardContext.grading.gradeLabel,
-                  })}
+        {!loadingContext && cardContext && (() => {
+          const compactSubgrades = formatSubgradesCompact(
+            cardContext.subgrades ?? cardContext.grading?.subgrades
+          );
+          const finderLabel =
+            cardContext.discoveryKind === 'first_sighting'
+              ? 'Sighted via'
+              : cardContext.discoveryKind === 'completed_sale'
+                ? 'Seller / Source'
+                : 'Recorded finder';
+
+          return (
+            <div
+              role="status"
+              className={`rounded-md border px-3.5 py-2.5 text-xs space-y-1.5 ${
+                cardContext.found
+                  ? 'bg-emerald-950/35 border-emerald-500/40 text-chocobo-light'
+                  : 'bg-chocobo-recessed border-chocobo-gold/25 text-chocobo-light/90'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded font-bold uppercase tracking-wide text-[11px] ${
+                    cardContext.found
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                      : 'bg-chocobo-gold/15 text-chocobo-gold border border-chocobo-gold/30'
+                  }`}
+                >
+                  {cardContext.found ? 'Found in Ledger' : 'Currently Unpulled'}
                 </span>
+                <span className="font-semibold text-chocobo-light tabular-nums">
+                  #{cardContext.paddedId}
+                </span>
+                {cardContext.grading && (
+                  <span className="text-chocobo-gold font-semibold">
+                    &middot;{' '}
+                    {formatGradingDisplay({
+                      service: cardContext.grading.service,
+                      grade: cardContext.grading.grade,
+                      gradeLabel: cardContext.grading.gradeLabel,
+                    })}
+                    {compactSubgrades ? ` (${compactSubgrades})` : ''}
+                    {cardContext.grading.certNumber
+                      ? ` · Cert #${cardContext.grading.certNumber}`
+                      : ''}
+                  </span>
+                )}
+                {typeof cardContext.price === 'number' && (
+                  <span className="text-chocobo-light/85 tabular-nums">
+                    &middot; ${cardContext.price.toLocaleString()}
+                  </span>
+                )}
+                {cardContext.found && (
+                  <span className="text-chocobo-muted">
+                    &middot; {cardContext.hasPhoto ? 'Photo on file' : 'Needs photo'}
+                  </span>
+                )}
+              </div>
+
+              {cardContext.found && cardContext.foundBy && (
+                <p className="text-chocobo-muted">
+                  {finderLabel}: <span className="text-chocobo-light">{cardContext.foundBy}</span>
+                  {cardContext.dateFound ? ` (${cardContext.dateFound})` : ''}
+                </p>
               )}
-              {typeof cardContext.price === 'number' && (
-                <span className="text-chocobo-light/85">
-                  &middot; ${cardContext.price.toLocaleString()}
-                </span>
+
+              {cardContext.found && submissionType === 'new_find' && (
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-chocobo-light/85">
+                    #{cardContext.paddedId} is already logged &mdash; reporting a sale or slab
+                    update?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmissionTypeChange('price_sale')}
+                    className="inline-flex items-center px-2.5 py-1 rounded bg-chocobo-gold/20 hover:bg-chocobo-gold/30 border border-chocobo-gold/55 text-chocobo-gold-bright font-semibold transition-colors"
+                  >
+                    Switch to Report Sale / Grading
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmissionTypeChange('grading_update')}
+                    className="inline-flex items-center px-2 py-1 rounded border border-chocobo-gold/35 hover:border-chocobo-gold text-chocobo-light/90 hover:text-chocobo-gold transition-colors"
+                  >
+                    Grading Update
+                  </button>
+                </div>
               )}
-              {cardContext.found && (
-                <span className="text-chocobo-muted">
-                  &middot; {cardContext.hasPhoto ? 'Photo on file' : 'Needs photo'}
-                </span>
+
+              {autoSwitchedNotice && (
+                <p className="text-chocobo-gold">
+                  #{cardContext.paddedId} is already verified &mdash; switched to{' '}
+                  <strong>Reported Sale / Price</strong> (you can switch to Grading, Photo, or
+                  Correction above).
+                </p>
+              )}
+
+              {cardContext.hasPendingSubmission && (
+                <p className="text-chocobo-gold-bright font-medium">
+                  Pending review in queue: an update for #{cardContext.paddedId} is already awaiting
+                  moderator approval.
+                </p>
               )}
             </div>
-
-            {cardContext.found && cardContext.foundBy && (
-              <p className="text-chocobo-muted">
-                Recorded finder: <span className="text-chocobo-light">{cardContext.foundBy}</span>
-                {cardContext.dateFound ? ` (${cardContext.dateFound})` : ''}
-              </p>
-            )}
-
-            {autoSwitchedNotice && (
-              <p className="text-chocobo-gold">
-                #{cardContext.paddedId} is already verified &mdash; switched to{' '}
-                <strong>Reported Sale / Price</strong> (you can switch to Grading, Photo, or
-                Correction above).
-              </p>
-            )}
-
-            {cardContext.hasPendingSubmission && (
-              <p className="text-amber-300 font-medium">
-                Pending review in queue: an update for #{cardContext.paddedId} is already awaiting
-                moderator approval.
-              </p>
-            )}
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Unified Smart Sighting (`new_find`) */}
@@ -1663,6 +1749,26 @@ export default function SubmissionForm({
               className={INPUT_CLASS}
             />
           </div>
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="grading-owner-handle"
+              className="block text-chocobo-gold text-xs font-bold uppercase tracking-wide mb-2"
+            >
+              Owner / Vault Handle (or &ldquo;Private Vault&rdquo;) (optional)
+            </label>
+            <input
+              id="grading-owner-handle"
+              type="text"
+              value={foundBy}
+              onChange={(e) => setFoundBy(e.target.value)}
+              placeholder='e.g., @CollectorHandle, Private Vault, or Anonymous Vault'
+              className={INPUT_CLASS}
+            />
+            <p className="text-[11px] text-chocobo-muted mt-1">
+              Optional &mdash; share your collector/vault handle for unattributed slab bounties, or
+              leave blank to keep existing attribution unchanged.
+            </p>
+          </div>
         </div>
       )}
 
@@ -1729,30 +1835,50 @@ export default function SubmissionForm({
                 : 'Direct photo uploads activate once Cloudflare R2 is configured. Please share a proof link above in the meantime.'}
           </p>
 
-          {/* Instant Thumbnail Preview + Remove Button */}
+          {/* Instant Zoomable Thumbnail Preview + Remove Button */}
           {photoPreviewUrl && photoFile && (
             <div className="mt-3 flex items-center gap-3 rounded-md bg-chocobo-recessed border border-chocobo-gold/30 p-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={photoPreviewUrl}
-                alt="Selected card proof preview"
-                className="h-20 w-16 rounded object-cover border border-chocobo-gold/40 shrink-0"
-              />
+              <button
+                type="button"
+                onClick={() => setPhotoLightboxOpen(true)}
+                className="group relative h-20 w-16 rounded overflow-hidden border border-chocobo-gold/40 hover:border-chocobo-gold focus:outline-none focus:ring-2 focus:ring-chocobo-gold shrink-0"
+                aria-label="Inspect selected photo at full size"
+                title="Click to inspect full-scale photo"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photoPreviewUrl}
+                  alt="Selected card proof preview"
+                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[10px] font-semibold text-chocobo-gold-bright py-0.5 text-center">
+                  Zoom
+                </span>
+              </button>
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-xs font-semibold text-chocobo-light truncate">
                   {photoFile.name}
                 </p>
                 <p className="text-[11px] text-emerald-300">
-                  Optimized ({formatByteSize(photoFile.size)}) &middot; Verify serial stamp is
-                  legible
+                  Optimized ({formatByteSize(photoFile.size)}) &middot; Click thumbnail to verify
+                  serial stamp is legible
                 </p>
-                <button
-                  type="button"
-                  onClick={removePhoto}
-                  className="text-xs font-semibold text-red-300 hover:text-red-200 underline"
-                >
-                  Remove photo
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPhotoLightboxOpen(true)}
+                    className="text-xs font-semibold text-chocobo-gold hover:text-chocobo-gold-bright underline"
+                  >
+                    Inspect full size
+                  </button>
+                  <button
+                    type="button"
+                    onClick={removePhoto}
+                    className="text-xs font-semibold text-red-300 hover:text-red-200 underline"
+                  >
+                    Remove photo
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1821,14 +1947,16 @@ export default function SubmissionForm({
 
       <button
         type="submit"
-        disabled={submitting || compressingPhoto || !submissionsReady}
+        disabled={submitting || compressingPhoto || !submissionsReady || turnstileMissingInProd}
         className="w-full bg-chocobo-gold hover:bg-chocobo-gold-bright disabled:opacity-60 text-chocobo-dark font-bold py-3 px-4 rounded transition-colors"
       >
         {submitting
           ? 'Submitting for Review...'
           : compressingPhoto
             ? 'Optimizing Photo...'
-            : 'Submit for Moderation Review'}
+            : turnstileMissingInProd
+              ? 'Submissions Temporarily Paused'
+              : 'Submit for Moderation Review'}
       </button>
 
       {feedback && (
@@ -1840,6 +1968,44 @@ export default function SubmissionForm({
         >
           {feedback.text}
         </p>
+      )}
+
+      {/* Full-Scale Photo Inspection Lightbox */}
+      {photoLightboxOpen && photoPreviewUrl && photoFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-scale proof photo preview"
+          onClick={() => setPhotoLightboxOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-3xl max-h-[92vh] flex flex-col items-center gap-3 rounded-lg bg-chocobo-surface border border-chocobo-gold/45 p-3 sm:p-4 shadow-2xl"
+          >
+            <div className="w-full flex items-center justify-between gap-2 text-xs">
+              <p className="text-chocobo-light font-semibold truncate">
+                {photoFile.name}{' '}
+                <span className="text-chocobo-muted font-normal">
+                  ({formatByteSize(photoFile.size)} &middot; verify serial stamp legibility)
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setPhotoLightboxOpen(false)}
+                className="shrink-0 px-2.5 py-1 rounded border border-chocobo-gold/45 hover:border-chocobo-gold text-chocobo-gold hover:text-chocobo-gold-bright font-semibold transition-colors"
+              >
+                Close
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photoPreviewUrl}
+              alt="Full-scale selected card proof preview"
+              className="max-h-[78vh] w-auto max-w-full object-contain rounded border border-chocobo-gold/30 bg-black/50"
+            />
+          </div>
+        </div>
       )}
     </form>
   );

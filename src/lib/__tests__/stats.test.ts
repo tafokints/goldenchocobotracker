@@ -6,12 +6,14 @@ import {
   formatSubgrades,
   formatSubgradesCompact,
 } from '@/lib/grading';
+import { priceEventsToCsv } from '@/lib/csv';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import {
   buildAdaptivePriceRanges,
   buildPopulationReport,
   computeCardStats,
   computeMedian,
+  getLatestSaleGradeDisplay,
 } from '@/lib/stats';
 import type { ResolvedCard } from '@/lib/types';
 
@@ -298,7 +300,7 @@ describe('buildAdaptivePriceRanges & buildPopulationReport', () => {
     expect(stats.priceHistory[1].gradeDisplay).toBe('BGS Pristine 10');
   });
 
-  it('excludes first_sighting records from discoveryVelocity while filling zero-count months in findsByMonth', () => {
+  it('excludes first_sighting records from discoveryVelocity and findsByMonth while filling zero-count months', () => {
     const cards: ResolvedCard[] = [
       {
         id: 1,
@@ -322,7 +324,7 @@ describe('buildAdaptivePriceRanges & buildPopulationReport', () => {
         id: 63,
         name: 'The One Ring #063',
         found: true,
-        dateFound: '2024-05-15',
+        dateFound: '2026-11-15',
         discoveryKind: 'first_sighting',
         priceHistory: [],
         resolvedImage: null,
@@ -332,22 +334,202 @@ describe('buildAdaptivePriceRanges & buildPopulationReport', () => {
     const nowMs = new Date('2024-05-20').getTime();
     const stats = computeCardStats(cards, { nowMs });
 
-    // Velocity ignores #063 (first_sighting), using #001 -> #016 only
+    // Velocity and monthly pull chart both ignore #063 (first_sighting), using #001 -> #016 only
     expect(stats.discoveryVelocity.firstPullDate).toBe('2023-11-10');
     expect(stats.discoveryVelocity.latestPullDate).toBe('2024-02-10');
     expect(stats.discoveryVelocity.avgDaysBetweenPulls).toBe(92);
     expect(stats.discoveryVelocity.daysSinceLastPull).toBe(100);
 
-    // findsByMonth includes zero-count months continuously from 2023-11 through 2024-05
+    // findsByMonth fills zero-count months continuously from 2023-11 through 2024-02 without leaking 2026-11
     expect(stats.findsByMonth).toEqual([
       { month: '2023-11', count: 1, cumulative: 1 },
       { month: '2023-12', count: 0, cumulative: 1 },
       { month: '2024-01', count: 0, cumulative: 1 },
       { month: '2024-02', count: 1, cumulative: 2 },
-      { month: '2024-03', count: 0, cumulative: 2 },
-      { month: '2024-04', count: 0, cumulative: 2 },
-      { month: '2024-05', count: 1, cumulative: 3 },
     ]);
+
+    // When ONLY first_sighting cards exist, findsByMonth falls back to allDatedCards
+    const sightingOnlyStats = computeCardStats([cards[2]], { nowMs: new Date('2026-11-20').getTime() });
+    expect(sightingOnlyStats.findsByMonth).toEqual([
+      { month: '2026-11', count: 1, cumulative: 1 },
+    ]);
+  });
+
+  it('uses getLatestSaleGradeDisplay to protect historical raw/crossed sales against later grading', () => {
+    const rawThenGraded: ResolvedCard = {
+      id: 25,
+      name: 'The One Ring #025',
+      found: true,
+      price: 7800,
+      priceDate: '2024-03-30',
+      priceHistory: [{ price: 7800, date: '2024-03-30', gradeAtSale: null }],
+      grading: { service: 'PSA', grade: 10, gradeLabel: 'Gem Mint 10' },
+      resolvedImage: null,
+    };
+    expect(getLatestSaleGradeDisplay(rawThenGraded)).toBe('Raw (Ungraded)');
+
+    const crossedAfterSale: ResolvedCard = {
+      id: 56,
+      name: 'The One Ring #056',
+      found: true,
+      price: 15000,
+      priceDate: '2024-07-10',
+      priceHistory: [
+        { price: 7500, date: '2024-01-10', gradeAtSale: null },
+        { price: 15000, date: '2024-07-10', gradeAtSale: { service: 'BGS', grade: 9.5, gradeLabel: 'Gem Mint 9.5' } },
+      ],
+      grading: { service: 'PSA', grade: 10, gradeLabel: 'Gem Mint 10' },
+      resolvedImage: null,
+    };
+    expect(getLatestSaleGradeDisplay(crossedAfterSale)).toBe('BGS Gem Mint 9.5');
+
+    const legacyChocobo: ResolvedCard = {
+      id: 1,
+      name: 'Golden Chocobo #01',
+      found: true,
+      price: 1400000,
+      priceDate: '2026-11-15',
+      priceHistory: [{ price: 1400000, date: '2026-11-15' }],
+      grading: { service: 'PSA', grade: 10, gradeLabel: 'MBA Gold Diamond' },
+      resolvedImage: null,
+    };
+    expect(getLatestSaleGradeDisplay(legacyChocobo)).toBe('PSA 10 · MBA Gold Diamond');
+
+    const unpriced: ResolvedCard = {
+      id: 99,
+      name: 'The One Ring #099',
+      found: true,
+      priceHistory: [],
+      grading: { service: 'PSA', grade: 10 },
+      resolvedImage: null,
+    };
+    expect(getLatestSaleGradeDisplay(unpriced)).toBeNull();
+  });
+
+  it('excludes completed_sale and first_sighting resellers from topFinders when original pulls exist', () => {
+    const cards: ResolvedCard[] = [
+      {
+        id: 1,
+        name: 'The One Ring #001',
+        found: true,
+        foundBy: 'CardShopLGS',
+        discoveryKind: 'original_pull',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 2,
+        name: 'The One Ring #002',
+        found: true,
+        foundBy: 'PackPuller',
+        discoveryKind: 'original_pull',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 16,
+        name: 'The One Ring #016',
+        found: true,
+        foundBy: 'collectorcards91 (eBay)',
+        discoveryKind: 'completed_sale',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 25,
+        name: 'The One Ring #025',
+        found: true,
+        foundBy: 'collectorcards91 (eBay)',
+        discoveryKind: 'completed_sale',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+      {
+        id: 63,
+        name: 'The One Ring #063',
+        found: true,
+        foundBy: 'TCGBeastV (eBay)',
+        discoveryKind: 'first_sighting',
+        priceHistory: [],
+        resolvedImage: null,
+      },
+    ];
+
+    const stats = computeCardStats(cards);
+    expect(stats.topFinders).toEqual([
+      { finder: 'CardShopLGS', count: 1 },
+      { finder: 'PackPuller', count: 1 },
+    ]);
+
+    // Falls back gracefully when no original/legacy pulls have foundBy
+    const resellersOnlyStats = computeCardStats(cards.slice(2));
+    expect(resellersOnlyStats.topFinders).toEqual([
+      { finder: 'collectorcards91 (eBay)', count: 2 },
+      { finder: 'TCGBeastV (eBay)', count: 1 },
+    ]);
+  });
+
+  it('exports series_slug, cert_number, and subgrades in priceEventsToCsv without leaking later grading onto raw sales', () => {
+    const cards: ResolvedCard[] = [
+      {
+        id: 25,
+        name: 'The One Ring #025',
+        seriesSlug: 'one-ring-poster',
+        found: true,
+        price: 7800,
+        priceDate: '2024-03-30',
+        priceHistory: [
+          {
+            price: 7800,
+            date: '2024-03-30',
+            platform: 'eBay',
+            gradeAtSale: null,
+          },
+        ],
+        grading: {
+          service: 'PSA',
+          grade: 10,
+          certNumber: '86071731',
+        },
+        resolvedImage: null,
+      },
+      {
+        id: 67,
+        name: 'The One Ring #067',
+        seriesSlug: 'one-ring-poster',
+        found: true,
+        price: 42000,
+        priceDate: '2025-12-01',
+        priceHistory: [
+          {
+            price: 42000,
+            date: '2025-12-01',
+            platform: 'Goldin',
+            gradeAtSale: { service: 'BGS', grade: 10, gradeLabel: 'Black Label 10' },
+          },
+        ],
+        grading: {
+          service: 'BGS',
+          grade: 10,
+          gradeLabel: 'Black Label 10',
+          certNumber: '=0017230914',
+          subgrades: { centering: 10, corners: 10, edges: 10, surface: 10 },
+        },
+        resolvedImage: null,
+      },
+    ];
+
+    const csv = priceEventsToCsv(cards, 3);
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toBe(
+      'serial,series_slug,date,price_usd,grade_at_sale,cert_number,subgrades,platform,source_url,sold_by,sold_to'
+    );
+    // Raw sale row has blank cert_number & subgrades despite later PSA 10 grading
+    expect(lines[1]).toBe('#025,one-ring-poster,2024-03-30,7800,Raw,,,eBay,,,');
+    // Graded sale row includes formula-escaped cert_number and compact subgrades
+    expect(lines[2]).toBe(
+      "#067,one-ring-poster,2025-12-01,42000,BGS Black Label 10,'=0017230914,10 / 10 / 10 / 10,Goldin,,,"
+    );
   });
 
   it('normalizes PSA 10 blank-label and Gem Mint 10 into one tier, separates prestige tiers, and keeps price ranges outlier-safe', () => {

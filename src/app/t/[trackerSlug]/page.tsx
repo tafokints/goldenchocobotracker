@@ -20,8 +20,8 @@ interface TrackerPageProps {
 export async function generateMetadata({ params }: TrackerPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
   const tracker = await getHydratedTracker(trackerSlug);
-  if (!tracker) {
-    return { title: 'Tracker Not Found' };
+  if (!tracker || !tracker.isPublished) {
+    return { title: { absolute: 'Tracker Not Found | Serialized Ledger' } };
   }
 
   const pageTitle = `${tracker.name} | Serialized Card Ledger`;
@@ -34,11 +34,15 @@ export async function generateMetadata({ params }: TrackerPageProps): Promise<Me
     description: tracker.description,
     alternates: {
       canonical: `/t/${tracker.slug}`,
+      types: {
+        'application/rss+xml': `/feed.xml?tracker=${encodeURIComponent(tracker.slug)}`,
+      },
     },
     openGraph: {
       title: pageTitle,
       description: tracker.description,
       url: `${getSiteUrl()}/t/${tracker.slug}`,
+      siteName: tracker.name,
       images: [
         {
           url: ogImage,
@@ -169,7 +173,11 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
         </div>
 
         <div className="lg:col-span-5 space-y-2 sm:space-y-2.5">
-          <ProgressBar current={foundCount} total={totalCount} />
+          <ProgressBar
+            current={foundCount}
+            total={totalCount}
+            remainingLabel={supplyContext ? 'untracked' : 'unpulled'}
+          />
 
           {supplyContext && (
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md bg-chocobo-recessed/80 border border-chocobo-gold/20 px-2.5 py-1.5 text-[11px] text-chocobo-light/90 tabular-nums">
@@ -219,6 +227,7 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
         trackerSlug={tracker.slug}
         seriesList={tracker.series}
         iconicMap={iconicMap}
+        hasCensusSlabs={Boolean(supplyContext)}
       />
 
       <TrackerAffiliateSection

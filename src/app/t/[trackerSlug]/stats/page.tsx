@@ -3,12 +3,16 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import LazyStatsCharts from '@/components/LazyStatsCharts';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
+import { isAffiliateUrl, isSafeHttpUrl } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
-import { formatGradingDisplay } from '@/lib/grading';
 import { normalizeIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
-import { buildPopulationReport, computeCardStats } from '@/lib/stats';
+import {
+  buildPopulationReport,
+  computeCardStats,
+  getLatestSaleGradeDisplay,
+} from '@/lib/stats';
 import { resolveTrackerPalette } from '@/lib/theme';
 
 export const revalidate = 300;
@@ -25,14 +29,16 @@ function formatCompAge(timestamp: number, nowMs: number): string {
   return `${months} mo ago`;
 }
 
-function isSafeHttpUrl(url?: string | null): url is string {
-  return Boolean(url && /^https?:\/\//i.test(url.trim()));
-}
-
 export async function generateMetadata({ params }: TrackerStatsPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
   const tracker = await getHydratedTracker(trackerSlug);
-  if (!tracker) return { title: 'Stats Not Found' };
+  if (!tracker) {
+    return {
+      title: {
+        absolute: 'Statistics Not Found | Serialized Ledger',
+      },
+    };
+  }
 
   const title = `${tracker.name} Statistics & Market Analytics`;
   const description = `Live pull progress, realized sale comps, raw vs. graded spreads, and grading population report for ${tracker.name} (${tracker.setName}).`;
@@ -44,7 +50,12 @@ export async function generateMetadata({ params }: TrackerStatsPageProps): Promi
       absolute: title,
     },
     description,
-    alternates: { canonical: `/t/${tracker.slug}/stats` },
+    alternates: {
+      canonical: `/t/${tracker.slug}/stats`,
+      types: {
+        'application/rss+xml': `/feed.xml?tracker=${tracker.slug}`,
+      },
+    },
     openGraph: {
       type: 'website',
       title,
@@ -90,6 +101,35 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
     (s) => s.registryCensus && s.registryCensus.entries.length > 0
   );
 
+  let officialRegistryTotal = 0;
+  let unattributedRegistrySlabs = 0;
+  const registryServiceSet = new Set<string>();
+
+  for (const seriesEntry of seriesWithCensus) {
+    const census = seriesEntry.registryCensus!;
+    const auditedServices = new Set(
+      census.entries.map((entry) => entry.service.trim().toUpperCase())
+    );
+    let seriesAuditedPop = 0;
+    for (const entry of census.entries) {
+      const count = Math.max(0, entry.totalGraded);
+      seriesAuditedPop += count;
+      officialRegistryTotal += count;
+      registryServiceSet.add(entry.service.trim().toUpperCase());
+    }
+    const trackedInAuditedServices = seriesEntry.cards.filter(
+      (card) =>
+        card.found &&
+        card.grading &&
+        auditedServices.has(card.grading.service.trim().toUpperCase())
+    ).length;
+    unattributedRegistrySlabs += Math.max(0, seriesAuditedPop - trackedInAuditedServices);
+  }
+
+  const hasRegistryCensus = seriesWithCensus.length > 0 && officialRegistryTotal > 0;
+  const estSealed = Math.max(0, stats.remainingCount - unattributedRegistrySlabs);
+  const registryServicesLabel = Array.from(registryServiceSet).join('/') || 'PSA/CGC';
+
   const compLedgerRows = [...stats.priceHistory].sort(
     (a, b) => b.timestamp - a.timestamp || a.cardId - b.cardId
   );
@@ -121,6 +161,12 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
             className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
           >
             Sales CSV
+          </a>
+          <a
+            href={`/api/export?tracker=${encodeURIComponent(tracker.slug)}&format=json`}
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
+          >
+            Download JSON
           </a>
           <a
             href={`/feed.xml?tracker=${encodeURIComponent(tracker.slug)}`}
@@ -170,17 +216,25 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
         <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
           <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Cards Found</p>
-          <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+          <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
             {stats.foundCount}/{stats.totalCards}
           </p>
           <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
-            {stats.foundPercentage.toFixed(1)}% &middot; {stats.remainingCount} unpulled
+            {hasRegistryCensus ? (
+              <>
+                {stats.remainingCount} untracked &middot; &le;{estSealed} est. sealed
+              </>
+            ) : (
+              <>
+                {stats.foundPercentage.toFixed(1)}% &middot; {stats.remainingCount} unpulled
+              </>
+            )}
           </p>
         </div>
 
         <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
           <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Median Sale</p>
-          <p className="font-display text-xl sm:text-3xl font-bold text-emerald-400 mt-1 sm:mt-1.5 tabular-nums">
+          <p className="font-sans text-xl sm:text-3xl font-bold text-emerald-400 mt-1 sm:mt-1.5 tabular-nums">
             {stats.pricedCount > 0 ? `$${Math.round(stats.medianPrice).toLocaleString()}` : '—'}
           </p>
           <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1">
@@ -190,7 +244,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
 
         <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
           <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Average Sale</p>
-          <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+          <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
             {stats.pricedCount > 0 ? `$${Math.round(stats.averagePrice).toLocaleString()}` : '—'}
           </p>
           <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
@@ -201,20 +255,31 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
         </div>
 
         <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
-          <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Graded Pop</p>
-          <p className="font-display text-xl sm:text-3xl font-bold text-sky-400 mt-1 sm:mt-1.5 tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">
+            {hasRegistryCensus ? 'Tracked Slabs' : 'Graded Pop'}
+          </p>
+          <p className="font-sans text-xl sm:text-3xl font-bold text-sky-400 mt-1 sm:mt-1.5 tabular-nums">
             {stats.gradingStats.totalGraded}
           </p>
           <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
-            {stats.gradingStats.totalGraded > 0
-              ? `Avg Grade: ${stats.gradingStats.averageGrade.toFixed(1)}`
-              : 'No slabs logged'}
+            {hasRegistryCensus ? (
+              <>
+                {stats.gradingStats.totalGraded > 0
+                  ? `Avg Grade: ${stats.gradingStats.averageGrade.toFixed(1)} · `
+                  : ''}
+                Registry: {officialRegistryTotal}+ {registryServicesLabel}
+              </>
+            ) : stats.gradingStats.totalGraded > 0 ? (
+              `Avg Grade: ${stats.gradingStats.averageGrade.toFixed(1)}`
+            ) : (
+              'No slabs logged'
+            )}
           </p>
         </div>
 
         <div className="col-span-2 sm:col-span-1 bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
           <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Pull Pace</p>
-          <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+          <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
             {stats.discoveryVelocity.avgDaysBetweenPulls !== null
               ? `${stats.discoveryVelocity.avgDaysBetweenPulls.toFixed(1)}d`
               : '—'}
@@ -264,7 +329,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                   </span>
                 )}
               </div>
-              <p className="font-display text-2xl font-bold text-chocobo-gold mt-1 tabular-nums">
+              <p className="font-sans text-2xl font-bold text-chocobo-gold mt-1 tabular-nums">
                 Median:{' '}
                 {stats.rawVsGraded.rawCount > 0
                   ? `$${Math.round(stats.rawVsGraded.rawMedian).toLocaleString()}`
@@ -289,7 +354,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                   </span>
                 )}
               </div>
-              <p className="font-display text-2xl font-bold text-sky-400 mt-1 tabular-nums">
+              <p className="font-sans text-2xl font-bold text-sky-400 mt-1 tabular-nums">
                 Median:{' '}
                 {stats.rawVsGraded.gradedCount > 0
                   ? `$${Math.round(stats.rawVsGraded.gradedMedian).toLocaleString()}`
@@ -900,10 +965,14 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                       <a
                         href={entry.sourceUrl}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel={
+                          isAffiliateUrl(entry.sourceUrl)
+                            ? 'sponsored noopener noreferrer'
+                            : 'noopener noreferrer'
+                        }
                         className="text-chocobo-gold hover:underline font-semibold"
                       >
-                        Proof &rarr;
+                        {isAffiliateUrl(entry.sourceUrl) ? 'Proof (Paid Link) →' : 'Proof →'}
                       </a>
                     ) : (
                       <span>—</span>
@@ -988,10 +1057,14 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                           <a
                             href={entry.sourceUrl}
                             target="_blank"
-                            rel="noopener noreferrer"
+                            rel={
+                              isAffiliateUrl(entry.sourceUrl)
+                                ? 'sponsored noopener noreferrer'
+                                : 'noopener noreferrer'
+                            }
                             className="text-xs font-semibold text-chocobo-gold hover:underline"
                           >
-                            Proof &rarr;
+                            {isAffiliateUrl(entry.sourceUrl) ? 'Proof (Paid Link) →' : 'Proof →'}
                           </a>
                         ) : (
                           <span className="text-xs text-chocobo-muted">—</span>
@@ -1252,9 +1325,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
             <div className="divide-y divide-chocobo-gold/10 text-sm">
               {stats.highestPriced.map((card) => {
                 const paddedId = card.id.toString().padStart(padWidth, '0');
-                const gradeLabel = card.grading
-                  ? formatGradingDisplay(card.grading)
-                  : 'Raw (Ungraded)';
+                const gradeLabel = getLatestSaleGradeDisplay(card) ?? 'Raw (Ungraded)';
                 return (
                   <div
                     key={cardKey(card.id, card.seriesSlug)}
@@ -1286,9 +1357,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
             <div className="divide-y divide-chocobo-gold/10 text-sm">
               {stats.lowestPriced.map((card) => {
                 const paddedId = card.id.toString().padStart(padWidth, '0');
-                const gradeLabel = card.grading
-                  ? formatGradingDisplay(card.grading)
-                  : 'Raw (Ungraded)';
+                const gradeLabel = getLatestSaleGradeDisplay(card) ?? 'Raw (Ungraded)';
                 return (
                   <div
                     key={cardKey(card.id, card.seriesSlug)}

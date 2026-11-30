@@ -39,20 +39,22 @@ export const metadata: Metadata = {
   description:
     "Track all 77 serialized Golden Chocobo cards from Magic: The Gathering's Final Fantasy collaboration. Real-time updates, reported sales, grading data, and statistics for collectors.",
   keywords: [
+    'Serialized Ledger',
+    'MTG serialized cards',
     'Golden Chocobo',
-    'MTG Final Fantasy',
-    'Magic The Gathering',
-    'serialized cards',
-    'collector tracker',
-    'Final Fantasy cards',
-    'MTG collector',
-    'rare cards',
-    'card tracking',
     'Golden Chocobo tracker',
+    'The One Ring poster /100',
+    'MTG Final Fantasy',
+    'MTG Lord of the Rings',
+    'Magic The Gathering',
+    'serialized card tracker',
+    'PSA BGS CGC pop census',
+    'collector card ledger',
+    'rare MTG cards',
   ],
-  authors: [{ name: 'Golden Chocobo Tracker' }],
-  creator: 'Golden Chocobo Tracker',
-  publisher: 'Golden Chocobo Tracker',
+  authors: [{ name: 'Serialized Ledger' }],
+  creator: 'Serialized Ledger',
+  publisher: 'Serialized Ledger',
   formatDetection: {
     email: false,
     address: false,
@@ -67,11 +69,8 @@ export const metadata: Metadata = {
   },
   manifest: '/manifest.json',
   icons: {
-    icon: [
-      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-    ],
-    apple: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    icon: [{ url: '/icons/ledger-icon.svg', type: 'image/svg+xml' }],
+    shortcut: [{ url: '/icons/ledger-icon.svg', type: 'image/svg+xml' }],
   },
   openGraph: {
     type: 'website',
@@ -115,7 +114,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Chocobo Tracker',
+    title: 'Serialized Ledger',
   },
   other: {
     'msapplication-TileColor': '#D6A73D',

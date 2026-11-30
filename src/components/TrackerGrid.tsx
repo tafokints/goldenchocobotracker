@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
-import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
+import { formatGradingDisplay, formatMatrixGradeShort, formatSubgradesCompact } from '@/lib/grading';
 import {
   GOLDEN_CHOCOBO_ICONIC_NUMBERS,
   getIconicLabel,
@@ -49,15 +49,24 @@ function parseDateTimestamp(dateStr?: string): number | null {
 function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
   if (!rawQuery) return true;
 
+  const isExplicitSerialQuery = /^#\d+(?:\/\d+)?$/.test(rawQuery);
   const normalizedSerialQuery = rawQuery
     .replace(/^#+/, '')
     .replace(/\/\d+$/, '')
     .trim();
+  const isShortNumericQuery = /^\d{1,3}$/.test(normalizedSerialQuery);
   const numericSerial = /^\d+$/.test(normalizedSerialQuery)
     ? Number.parseInt(normalizedSerialQuery, 10)
     : null;
 
   const paddedId = card.id.toString().padStart(2, '0');
+  if (isExplicitSerialQuery) {
+    return (
+      paddedId === normalizedSerialQuery ||
+      (numericSerial !== null && card.id === numericSerial)
+    );
+  }
+
   if (
     normalizedSerialQuery.length > 0 &&
     (paddedId.includes(normalizedSerialQuery) ||
@@ -71,7 +80,7 @@ function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
   if (iconicLabel?.includes(rawQuery)) return true;
   if (card.foundBy?.toLowerCase().includes(rawQuery)) return true;
   if (card.region?.toLowerCase().includes(rawQuery)) return true;
-  if (card.notes?.toLowerCase().includes(rawQuery)) return true;
+  if (!isShortNumericQuery && card.notes?.toLowerCase().includes(rawQuery)) return true;
 
   if (card.pullChannel) {
     if (
@@ -86,11 +95,15 @@ function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
     const cert = card.grading.certNumber?.toLowerCase();
     if (
       cert &&
-      (cert.includes(rawQuery) ||
-        (normalizedSerialQuery.length > 0 && cert.includes(normalizedSerialQuery)))
+      !rawQuery.startsWith('#') &&
+      normalizedSerialQuery.length >= 4 &&
+      (cert.includes(rawQuery) || cert.includes(normalizedSerialQuery))
     ) {
       return true;
     }
+    const serviceGrade = `${card.grading.service} ${card.grading.grade}`.toLowerCase();
+    if (serviceGrade.includes(rawQuery)) return true;
+    if (formatMatrixGradeShort(card.grading).toLowerCase().includes(rawQuery)) return true;
     if (card.grading.service.toLowerCase().includes(rawQuery)) return true;
     if (card.grading.gradeLabel?.toLowerCase().includes(rawQuery)) return true;
     if (formatGradingDisplay(card.grading).toLowerCase().includes(rawQuery)) return true;
@@ -110,6 +123,7 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [hasReadUrl, setHasReadUrl] = useState(false);
+  const [copiedFilterLink, setCopiedFilterLink] = useState(false);
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
@@ -351,6 +365,16 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
     ? cardIdToSlideIndex.get(selectedCardForDetails.id)
     : undefined;
 
+  const handleCopyFilterLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedFilterLink(true);
+      setTimeout(() => setCopiedFilterLink(false), 2000);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
+  }, []);
+
   return (
     <>
       {/* Unified Dark Toolbar */}
@@ -366,72 +390,89 @@ export default function TrackerGrid({ initialCards }: TrackerGridProps) {
         />
 
         <div className="pt-2 sm:pt-2.5 border-t border-chocobo-gold/15 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-2.5">
-          <div
-            className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 px-0.5"
-            role="group"
-            aria-label="Quick filters"
-          >
-            {(
-              [
-                ['all', 'All'],
-                ['graded', 'Graded'],
-                ['priced', 'Has Sale'],
-                ['iconic', '★ Grails'],
-                ['unpulled-iconic', '★ Unpulled Grails'],
-              ] as Array<[QuickFilter, string]>
-            ).map(([key, label]) => {
-              const isSelected = quickFilter === key;
-              const count = quickFilterCounts[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setQuickFilter(key);
-                    if (key === 'unpulled-iconic' && statusFilter === 'found') {
-                      setStatusFilter('all');
-                    }
-                  }}
-                  aria-pressed={isSelected}
-                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
-                    isSelected
-                      ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold font-semibold'
-                      : 'bg-chocobo-recessed/70 text-chocobo-muted border-chocobo-gold/20 hover:border-chocobo-gold/50 hover:text-chocobo-light'
-                  }`}
-                >
-                  {label}{' '}
-                  <span
-                    className={`tabular-nums ${
-                      isSelected ? 'text-chocobo-dark/75' : 'text-chocobo-muted/75'
+          <div className="relative min-w-0 sm:flex-initial">
+            <div
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 pl-0.5 pr-7 sm:pr-0.5"
+              role="group"
+              aria-label="Quick filters"
+            >
+              {(
+                [
+                  ['all', 'All'],
+                  ['graded', 'Graded'],
+                  ['priced', 'Has Sale'],
+                  ['iconic', '★ Grails'],
+                  ['unpulled-iconic', '★ Unpulled Grails'],
+                ] as Array<[QuickFilter, string]>
+              ).map(([key, label]) => {
+                const isSelected = quickFilter === key;
+                const count = quickFilterCounts[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setQuickFilter(key);
+                      if (key === 'unpulled-iconic' && statusFilter === 'found') {
+                        setStatusFilter('all');
+                      }
+                    }}
+                    aria-pressed={isSelected}
+                    className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
+                      isSelected
+                        ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold font-semibold'
+                        : 'bg-chocobo-recessed/70 text-chocobo-muted border-chocobo-gold/20 hover:border-chocobo-gold/50 hover:text-chocobo-light'
                     }`}
                   >
-                    ({count})
-                  </span>
-                </button>
-              );
-            })}
+                    {label}{' '}
+                    <span
+                      className={`tabular-nums ${
+                        isSelected ? 'text-chocobo-dark/75' : 'text-chocobo-muted/75'
+                      }`}
+                    >
+                      ({count})
+                    </span>
+                  </button>
+                );
+              })}
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold border border-chocobo-gold/35 bg-chocobo-recessed/70 hover:bg-chocobo-gold/15 hover:border-chocobo-gold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
-              >
-                Reset filters
-              </button>
-            )}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold border border-chocobo-gold/35 bg-chocobo-recessed/70 hover:bg-chocobo-gold/15 hover:border-chocobo-gold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
+            <div
+              aria-hidden="true"
+              className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-chocobo-surface to-transparent"
+            />
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto sm:ml-auto">
-            <span
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-              className="text-xs text-chocobo-muted tabular-nums"
-            >
-              {filteredAndSortedCards.length} of {initialCards.length}
-              <span className="sr-only"> cards shown</span>
-            </span>
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto sm:ml-auto">
+            <div className="flex items-center gap-2">
+              <span
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="text-xs text-chocobo-muted tabular-nums"
+              >
+                {filteredAndSortedCards.length} of {initialCards.length}
+                <span className="sr-only"> cards shown</span>
+              </span>
+              {(hasActiveFilters || viewMode === 'matrix') && (
+                <button
+                  type="button"
+                  onClick={handleCopyFilterLink}
+                  className="inline-flex items-center min-h-[32px] sm:min-h-0 px-2 py-1 rounded border border-chocobo-gold/30 bg-chocobo-recessed text-[11px] font-medium text-chocobo-muted hover:text-chocobo-gold hover:border-chocobo-gold/60 transition-colors whitespace-nowrap"
+                >
+                  {copiedFilterLink ? 'Copied!' : 'Copy Filter Link'}
+                </button>
+              )}
+            </div>
             <div
               className="inline-flex rounded-md border border-chocobo-gold/35 overflow-hidden text-xs font-medium bg-chocobo-recessed"
               role="group"

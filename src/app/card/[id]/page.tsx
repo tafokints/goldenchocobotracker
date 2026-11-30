@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import AffiliateLinks from '@/components/AffiliateLinks';
+import CardImageZoom, { CopyCertButton } from '@/components/CardImageZoom';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import { resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
@@ -178,16 +178,12 @@ export default async function CardPage({ params }: CardPageProps) {
           <article className="bg-chocobo-surface border border-chocobo-gold/40 rounded-lg p-4 sm:p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 items-start">
             <div className="w-full max-w-[240px] sm:max-w-[300px] md:max-w-none mx-auto">
               {card.resolvedImage ? (
-                <div className="relative aspect-[3/4] w-full bg-black/35 rounded-lg overflow-hidden border border-chocobo-gold/35">
-                  <Image
-                    src={card.resolvedImage}
-                    alt={`Golden Chocobo Card #${parsed.padded} of 77`}
-                    fill
-                    priority
-                    sizes="(max-width: 640px) 240px, (max-width: 768px) 300px, 400px"
-                    className="object-contain"
-                  />
-                </div>
+                <CardImageZoom
+                  src={card.resolvedImage}
+                  alt={`Golden Chocobo Card #${parsed.padded} of 77`}
+                  priority
+                  sizes="(max-width: 640px) 240px, (max-width: 768px) 300px, 400px"
+                />
               ) : (
                 <div
                   className={`aspect-[3/4] w-full rounded-lg border flex flex-col items-center justify-center p-6 text-center select-none ${
@@ -227,7 +223,7 @@ export default async function CardPage({ params }: CardPageProps) {
                     {card.found ? 'Found' : 'Unpulled'}
                   </span>
                   {iconicLabel && (
-                    <span className="inline-block rounded px-2.5 py-0.5 text-xs font-medium bg-amber-950/75 border border-chocobo-gold/40 text-amber-200">
+                    <span className="inline-block rounded px-2.5 py-0.5 text-xs font-medium bg-chocobo-gold/15 border border-chocobo-gold/45 text-chocobo-gold-bright">
                       ★ {iconicLabel}
                     </span>
                   )}
@@ -365,6 +361,7 @@ export default async function CardPage({ params }: CardPageProps) {
                       ) : (
                         card.grading.certNumber
                       )}
+                      <CopyCertButton certNumber={card.grading.certNumber} />
                     </p>
                   )}
                   {card.grading.dateGraded && (
@@ -458,7 +455,7 @@ export default async function CardPage({ params }: CardPageProps) {
                                 {neighborIconic && (
                                   <span
                                     aria-label={neighborIconic}
-                                    className="ml-1 text-xs text-amber-300 font-sans"
+                                    className="ml-1 text-xs text-chocobo-gold-bright font-sans"
                                   >
                                     ★
                                   </span>
@@ -504,7 +501,10 @@ export default async function CardPage({ params }: CardPageProps) {
                             href={`/card/${grailPadded}`}
                             className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 rounded-md border border-chocobo-gold/30 bg-chocobo-recessed/80 hover:border-chocobo-gold hover:bg-chocobo-gold/10 px-2.5 py-1.5 text-xs transition-colors"
                           >
-                            <span className="text-amber-300 leading-none" aria-hidden="true">
+                            <span
+                              className="text-chocobo-gold-bright leading-none"
+                              aria-hidden="true"
+                            >
                               ★
                             </span>
                             <span className="font-display font-bold text-chocobo-gold tabular-nums">

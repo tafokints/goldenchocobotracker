@@ -94,9 +94,12 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
   const effectivePadWidth = padWidth ?? Math.max(2, (cards.length || 77).toString().length);
   const headers = [
     'serial',
+    'series_slug',
     'date',
     'price_usd',
     'grade_at_sale',
+    'cert_number',
+    'subgrades',
     'platform',
     'source_url',
     'sold_by',
@@ -106,10 +109,13 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
   interface EventRow {
     serialNum: number;
     serialLabel: string;
+    seriesSlug: string;
     date: string;
     timestamp: number;
     priceUsd: number;
     gradeAtSale: string;
+    certNumber: string;
+    subgrades: string;
     platform: string;
     sourceUrl: string;
     soldBy: string;
@@ -121,6 +127,7 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
   for (const card of cards) {
     if (!card.found) continue;
     const serialLabel = `#${card.id.toString().padStart(effectivePadWidth, '0')}`;
+    const seriesSlug = card.seriesSlug || '';
     const deduped = dedupeCardPriceHistory(card.priceHistory);
     const seenKeys = new Set<string>();
 
@@ -129,15 +136,27 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
       seenKeys.add(`${Math.round(entry.price * 100)}|${dateStr}`);
       const effectiveGrade =
         entry.gradeAtSale !== undefined ? entry.gradeAtSale : (card.grading ?? null);
+      const matchesCurrentSlab = Boolean(
+        effectiveGrade &&
+          card.grading &&
+          (entry.gradeAtSale === undefined ||
+            (entry.gradeAtSale !== null &&
+              entry.gradeAtSale.service.trim().toUpperCase() ===
+                card.grading.service.trim().toUpperCase() &&
+              entry.gradeAtSale.grade === card.grading.grade))
+      );
       const ts = new Date(dateStr).getTime();
 
       events.push({
         serialNum: card.id,
         serialLabel,
+        seriesSlug,
         date: dateStr,
         timestamp: Number.isNaN(ts) ? 0 : ts,
         priceUsd: entry.price,
         gradeAtSale: effectiveGrade ? formatGradingDisplay(effectiveGrade) : 'Raw',
+        certNumber: matchesCurrentSlab ? card.grading?.certNumber || '' : '',
+        subgrades: matchesCurrentSlab ? formatSubgradesCompact(card.grading?.subgrades) || '' : '',
         platform: entry.platform || '',
         sourceUrl: entry.sourceUrl || '',
         soldBy: entry.soldBy || '',
@@ -154,10 +173,13 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
         events.push({
           serialNum: card.id,
           serialLabel,
+          seriesSlug,
           date: dateStr,
           timestamp: Number.isNaN(ts) ? 0 : ts,
           priceUsd: card.price,
           gradeAtSale: card.grading ? formatGradingDisplay(card.grading) : 'Raw',
+          certNumber: card.grading?.certNumber || '',
+          subgrades: formatSubgradesCompact(card.grading?.subgrades) || '',
           platform: card.marketplaceLabel || '',
           sourceUrl: marketplaceUrl || '',
           soldBy: '',
@@ -172,9 +194,12 @@ export function priceEventsToCsv(cards: ResolvedCard[], padWidth?: number): stri
   const rows = events.map((ev) =>
     [
       ev.serialLabel,
+      ev.seriesSlug,
       ev.date,
       ev.priceUsd,
       ev.gradeAtSale,
+      ev.certNumber,
+      ev.subgrades,
       ev.platform,
       ev.sourceUrl,
       ev.soldBy,

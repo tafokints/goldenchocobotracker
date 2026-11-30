@@ -6,6 +6,7 @@ export interface SiteFooterProps {
   trackerHref?: string;
   statsHref?: string;
   submitHref?: string;
+  showTrackerLink?: boolean;
   showStatsLink?: boolean;
   showSubmitLink?: boolean;
   showExportLinks?: boolean;
@@ -20,6 +21,7 @@ export default function SiteFooter({
   trackerHref = '/',
   statsHref = '/stats',
   submitHref = '/submit',
+  showTrackerLink = true,
   showStatsLink = true,
   showSubmitLink = true,
   showExportLinks = true,
@@ -27,6 +29,8 @@ export default function SiteFooter({
   rssHref = '/feed.xml',
   ipNotice = 'Unofficial community fan ledger — not affiliated with, endorsed, or sponsored by Wizards of the Coast or Square Enix. Magic: The Gathering and Final Fantasy are trademarks of their respective owners.',
 }: SiteFooterProps = {}) {
+  const renderTrackerLink = showTrackerLink && trackerHref !== '/hub';
+
   return (
     <footer className="w-full border-t border-chocobo-gold/15 mt-10 sm:mt-12 bg-chocobo-recessed/80">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-4 text-xs text-chocobo-muted">
@@ -42,12 +46,14 @@ export default function SiteFooter({
             aria-label="Footer navigation"
             className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-5 gap-y-1.5 sm:gap-y-2"
           >
-            <Link
-              href={trackerHref}
-              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
-            >
-              Tracker
-            </Link>
+            {renderTrackerLink && (
+              <Link
+                href={trackerHref}
+                className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+              >
+                Tracker
+              </Link>
+            )}
             {showStatsLink && (
               <Link
                 href={statsHref}

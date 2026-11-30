@@ -35,7 +35,7 @@ export interface DefaultSiteChromeProps {
 /**
  * Renders the top/bottom chrome for non-`/t/*` routes:
  * - Returns `null` on `/t/*` paths and custom tracker domains (which render motif-themed chrome via `src/app/t/[trackerSlug]/layout.tsx`).
- * - Renders a neutral multi-tracker "Serialized Ledger" shell on `/hub` (and custom hub domains).
+ * - Renders a neutral multi-tracker "Serialized Ledger" shell on `/hub`, `/methodology`, `/privacy`, and custom hub domains.
  * - Renders the Golden Chocobo shell on the primary Golden Chocobo routes.
  */
 export default function DefaultSiteChrome({
@@ -61,14 +61,18 @@ export default function DefaultSiteChrome({
     return null;
   }
 
-  const isHub =
+  const isNeutralPlatformRoute =
     pathname === '/hub' ||
     pathname.startsWith('/hub/') ||
+    pathname === '/methodology' ||
+    pathname.startsWith('/methodology/') ||
+    pathname === '/privacy' ||
+    pathname.startsWith('/privacy/') ||
     (isCustomHubDomain && pathname === '/') ||
     (!pathname && isHubRoute);
 
   if (slot === 'header') {
-    if (isHub) {
+    if (isNeutralPlatformRoute) {
       return (
         <SiteHeader
           brandName="Serialized Ledger"
@@ -88,12 +92,13 @@ export default function DefaultSiteChrome({
   }
 
   if (slot === 'footer') {
-    if (isHub) {
+    if (isNeutralPlatformRoute) {
       return (
         <SiteFooter
           brandTitle="Serialized Ledger"
           tagline="Community-verified serialized card trackers across flagship collector runs."
           trackerHref="/hub"
+          showTrackerLink={false}
           showStatsLink={false}
           showSubmitLink={false}
           showExportLinks={false}

@@ -7,6 +7,7 @@ import type {
   SubmissionPayload,
   SubmissionStatus,
   SubmissionType,
+  VerificationTier,
 } from '@/db/schema';
 import { COMMON_GRADE_LABELS, formatGradingDisplay, formatSubgrades } from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
@@ -15,7 +16,12 @@ import {
   createModerationDraftFromPayload,
   type ModerationOverrideDraft,
 } from '@/lib/submission-validation';
-import { DISCOVERY_KIND_LABELS, PULL_CHANNEL_LABELS, type PullChannel } from '@/lib/types';
+import {
+  DISCOVERY_KIND_LABELS,
+  PULL_CHANNEL_LABELS,
+  VERIFICATION_TIER_LABELS,
+  type PullChannel,
+} from '@/lib/types';
 
 const QUEUE_INPUT_CLASS =
   'w-full bg-chocobo-recessed text-chocobo-light placeholder:text-chocobo-muted/65 border border-chocobo-gold/30 focus:outline-none focus:border-chocobo-gold rounded px-2.5 py-1.5';
@@ -71,8 +77,23 @@ const TYPE_BADGES: Record<SubmissionType, string> = {
   correction: 'Correction',
 };
 
-function createDraftFromSubmission(item: Pick<EnrichedSubmission, 'payloadJson'>): EditOverrideDraft {
-  return createModerationDraftFromPayload(item.payloadJson);
+function suggestVerificationTier(
+  item: Pick<EnrichedSubmission, 'payloadJson' | 'proofImageKey' | 'previewImageUrl'>
+): VerificationTier | '' {
+  if (item.payloadJson.verificationTier) return item.payloadJson.verificationTier;
+  if (item.payloadJson.certNumber?.trim()) return 'slab_cert_verified';
+  if (item.proofImageKey || item.previewImageUrl) return 'photo_stamp_verified';
+  return '';
+}
+
+function createDraftFromSubmission(
+  item: Pick<EnrichedSubmission, 'payloadJson' | 'proofImageKey' | 'previewImageUrl'>
+): EditOverrideDraft {
+  const base = createModerationDraftFromPayload(item.payloadJson);
+  if (!base.verificationTier) {
+    base.verificationTier = suggestVerificationTier(item);
+  }
+  return base;
 }
 
 function buildOverridesPayload(
@@ -188,7 +209,11 @@ export default function ModerationQueue() {
     setEditingId(item.id);
   };
 
-  const updateDraftField = (id: string, field: keyof EditOverrideDraft, value: string) => {
+  const updateDraftField = <K extends keyof EditOverrideDraft>(
+    id: string,
+    field: K,
+    value: EditOverrideDraft[K]
+  ) => {
     setDraftsById((prev) => {
       const current = prev[id];
       if (!current) return prev;
@@ -566,6 +591,30 @@ export default function ModerationQueue() {
                         </select>
                       </label>
                       <label className="space-y-1">
+                        <span className="block text-chocobo-light/80">Verification Tier</span>
+                        <select
+                          value={draft.verificationTier}
+                          onChange={(e) =>
+                            updateDraftField(item.id, 'verificationTier', e.target.value)
+                          }
+                          className={QUEUE_INPUT_CLASS}
+                        >
+                          <option value="">Auto (Cert &rarr; Slab · Photo &rarr; Stamp)</option>
+                          <option value="photo_stamp_verified">
+                            {VERIFICATION_TIER_LABELS.photo_stamp_verified}
+                          </option>
+                          <option value="slab_cert_verified">
+                            {VERIFICATION_TIER_LABELS.slab_cert_verified}
+                          </option>
+                          <option value="masked_op_confirmed">
+                            {VERIFICATION_TIER_LABELS.masked_op_confirmed}
+                          </option>
+                          <option value="community_claim">
+                            {VERIFICATION_TIER_LABELS.community_claim}
+                          </option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
                         <span className="block text-chocobo-light/80">Found By</span>
                         <input
                           type="text"
@@ -748,6 +797,24 @@ export default function ModerationQueue() {
                         />
                       </label>
                     </div>
+
+                    {/* Explicit Sold Raw override when reviewing price_sale or bundled sale */}
+                    {(item.submissionType === 'price_sale' ||
+                      p.price !== undefined ||
+                      draft.price.trim() !== '') && (
+                      <label className="flex items-center gap-2 pt-1 text-chocobo-light/90 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={draft.soldRaw}
+                          onChange={(e) => updateDraftField(item.id, 'soldRaw', e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-chocobo-gold/50 accent-chocobo-gold"
+                        />
+                        <span>
+                          Sold Raw (clear grade at sale &mdash; protects historical raw comp if card
+                          is slabbed)
+                        </span>
+                      </label>
+                    )}
 
                     {/* BGS / CGC Subgrades */}
                     <div className="pt-1 space-y-1.5">

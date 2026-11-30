@@ -1,13 +1,40 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AFFILIATE_DISCLOSURE_BANNER } from '@/lib/affiliate';
+import { getSiteUrl } from '@/lib/site-config';
+
+const PRIVACY_TITLE = 'Privacy, Cookies & Disclosures | Serialized Ledger';
+const PRIVACY_DESCRIPTION =
+  'How Serialized Ledger handles analytics, community submissions, EXIF stripping, per-tracker affiliate disclosures, photo removal requests, and infrastructure sub-processors.';
 
 export const metadata: Metadata = {
-  title: 'Privacy, Cookies & Affiliate Disclosures',
-  description:
-    'How our serialized card tracker platform handles analytics, community submissions, EXIF stripping, per-tracker affiliate disclosures, and intellectual property notices.',
+  title: {
+    absolute: PRIVACY_TITLE,
+  },
+  description: PRIVACY_DESCRIPTION,
   alternates: {
     canonical: '/privacy',
+  },
+  openGraph: {
+    type: 'website',
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+    url: `${getSiteUrl()}/privacy`,
+    siteName: 'Serialized Ledger',
+    images: [
+      {
+        url: '/api/og?view=hub',
+        width: 1200,
+        height: 630,
+        alt: PRIVACY_TITLE,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+    images: ['/api/og?view=hub'],
   },
 };
 
@@ -116,9 +143,81 @@ export default function PrivacyPage() {
           </p>
         </section>
 
+        <section className="space-y-2.5 text-sm text-chocobo-light/90 leading-relaxed">
+          <h2 className="font-display text-lg font-bold text-chocobo-gold">
+            5. Photo Removal, Disputes &amp; Privacy Requests
+          </h2>
+          <p>
+            Card owners, photographers, and stores may request attribution edits, handle
+            anonymization (for example, changing a public handle to{' '}
+            <strong className="text-chocobo-light">&ldquo;Private Vault&rdquo;</strong>), or prompt
+            removal of a hosted card photo at any time:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-chocobo-light/90">
+            <li>
+              <strong className="text-chocobo-light">Submit a Correction Request:</strong> Use any
+              tracker&rsquo;s{' '}
+              <Link href="/submit?type=correction" className="text-chocobo-gold hover:underline">
+                Correction / Ownership Change
+              </Link>{' '}
+              form (or <code className="text-chocobo-gold text-xs">/t/&lt;tracker&gt;/submit?type=correction</code>)
+              specifying the serial number and whether you want attribution updated or an image
+              removed.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">GitHub Repository Issues:</strong> You may also
+              open a public takedown, dispute, or privacy request on the project&rsquo;s GitHub
+              repository issues tracker so maintainers can verify ownership and act promptly.
+            </li>
+          </ul>
+          <p className="text-xs sm:text-sm text-chocobo-muted">
+            Legitimate removal and anonymization requests are prioritized and typically completed
+            within 24&ndash;48 hours, including permanent deletion of hosted copies from object
+            storage.
+          </p>
+        </section>
+
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            5. Unofficial Fan Project &amp; Intellectual Property Notices
+            6. Infrastructure Sub-Processors
+          </h2>
+          <p>
+            To keep our serialized ledgers fast, reliable, and spam-free, Serialized Ledger relies
+            on the following infrastructure providers:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-chocobo-light/90">
+            <li>
+              <strong className="text-chocobo-light">Vercel:</strong> Application hosting, edge
+              routing, privacy-focused Web Analytics, and Speed Insights.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Neon Postgres:</strong> Managed relational
+              database storing verified serial records, moderation submissions, and audit logs.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Upstash Redis:</strong> Sliding-window
+              submission rate limiting (salted SHA-256 IP hashes only) and low-latency domain
+              routing cache.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Cloudflare R2:</strong> Private quarantine and
+              public object storage for EXIF-stripped card images.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Cloudflare Turnstile:</strong>{' '}
+              Privacy-preserving anti-bot verification on public submission forms.
+            </li>
+            <li>
+              <strong className="text-chocobo-light">Discord Webhooks:</strong> Optional moderation
+              queue alerts and public verified-milestone announcements (never includes submitter IPs
+              or internal moderation notes).
+            </li>
+          </ul>
+        </section>
+
+        <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
+          <h2 className="font-display text-lg font-bold text-chocobo-gold">
+            7. Unofficial Fan Project &amp; Intellectual Property Notices
           </h2>
           <p>
             Serialized Ledger—including Golden Chocobo Tracker, The One Ring Poster Tracker, and

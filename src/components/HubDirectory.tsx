@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { TrackerSummary } from '@/lib/multi-tracker';
-import { resolveTrackerPalette } from '@/lib/theme';
+import { mixRgb, parseHexColor, resolveTrackerPalette, rgbToHex } from '@/lib/theme';
 
 type HubSortMode = 'featured' | 'pct_found' | 'largest_run';
 
@@ -74,7 +74,7 @@ export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirect
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search trackers by card, set, or game..."
-            className="w-full min-h-[38px] rounded-md bg-chocobo-recessed border border-chocobo-gold/25 focus:border-chocobo-gold text-sm text-chocobo-light placeholder:text-chocobo-muted/80 px-3 py-1.5 pr-16 focus:outline-none transition-colors"
+            className="w-full min-h-[38px] rounded-md bg-chocobo-recessed border border-chocobo-gold/25 focus:border-chocobo-gold text-base sm:text-sm text-chocobo-light placeholder:text-chocobo-muted/80 px-3 py-1.5 pr-16 focus:outline-none transition-colors"
           />
           {query && (
             <button
@@ -108,7 +108,7 @@ export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirect
                   type="button"
                   onClick={() => setSortBy(opt.value)}
                   aria-pressed={active}
-                  className={`min-h-[32px] px-2.5 py-1 rounded font-medium transition-colors ${
+                  className={`min-h-[36px] px-2.5 py-1 rounded font-medium transition-colors ${
                     active
                       ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
                       : 'text-chocobo-muted hover:text-chocobo-light'
@@ -150,9 +150,14 @@ export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirect
               tracker.slug === defaultTrackerSlug ? '/stats' : `/t/${tracker.slug}/stats`;
             const pct =
               tracker.totalSerials > 0 ? (tracker.foundCount / tracker.totalSerials) * 100 : 0;
+            const bgRgb = parseHexColor(tracker.bgHex);
+            const liftedSurfaceHex = bgRgb
+              ? rgbToHex(mixRgb(bgRgb, { r: 255, g: 255, b: 255 }, 0.085))
+              : undefined;
             const palette = resolveTrackerPalette({
               bgHex: tracker.bgHex,
               accentHex: tracker.accentHex,
+              surfaceHex: liftedSurfaceHex,
             });
 
             return (

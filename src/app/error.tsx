@@ -24,7 +24,7 @@ export default function AppError({ error, reset }: ErrorPageProps) {
         className="w-full max-w-lg bg-chocobo-surface border border-chocobo-gold/35 rounded-lg p-6 sm:p-8 text-center space-y-5"
       >
         <div className="space-y-1.5">
-          <p className="text-xs uppercase tracking-widest font-semibold text-amber-300">
+          <p className="text-xs uppercase tracking-widest font-semibold text-chocobo-gold-bright">
             Temporary Ledger Interruption
           </p>
           <h1
@@ -44,7 +44,7 @@ export default function AppError({ error, reset }: ErrorPageProps) {
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
+        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2.5 pt-1">
           <button
             type="button"
             onClick={reset}
@@ -57,6 +57,12 @@ export default function AppError({ error, reset }: ErrorPageProps) {
             className="inline-flex items-center justify-center min-h-[42px] px-4 py-2 rounded-md border border-chocobo-gold/45 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-gold text-sm font-semibold transition-colors"
           >
             Return to Tracker
+          </Link>
+          <Link
+            href="/hub"
+            className="inline-flex items-center justify-center min-h-[42px] px-4 py-2 rounded-md border border-chocobo-gold/30 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-light/90 hover:text-chocobo-gold text-sm font-semibold transition-colors"
+          >
+            All Trackers
           </Link>
         </div>
       </section>

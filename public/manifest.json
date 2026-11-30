@@ -1,23 +1,17 @@
 {
-  "name": "Golden Chocobo Tracker",
-  "short_name": "Chocobo Tracker",
-  "description": "Track all 77 serialized Golden Chocobo cards from Magic: The Gathering's Final Fantasy collaboration",
-  "start_url": "/",
+  "name": "Serialized Ledger",
+  "short_name": "Serialized Ledger",
+  "description": "Community-verified serialized collectible card trackers, pull progress, official grading census comparisons, and realized sale ledgers.",
+  "start_url": "/hub",
   "display": "standalone",
-  "background_color": "#201A15",
-  "theme_color": "#D6A73D",
+  "background_color": "#111014",
+  "theme_color": "#111014",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
+      "src": "/icons/ledger-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ],

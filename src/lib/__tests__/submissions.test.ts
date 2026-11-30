@@ -363,17 +363,38 @@ describe('community submission validation & anti-bot checks', () => {
       gradeLabel: 'Wrong Label',
       certNumber: '123456',
       platform: 'eBay',
+      verificationTier: 'community_claim',
     };
     const draft = createModerationDraftFromPayload(original);
     draft.foundBy = '';
     draft.gradeLabel = '';
     draft.platform = 'Goldin';
+    draft.verificationTier = 'masked_op_confirmed';
+    draft.soldRaw = true;
     const overrides = buildModerationOverridesPayload(draft, original);
     expect(overrides.foundBy).toBeNull();
     expect(overrides.gradeLabel).toBeNull();
     expect(overrides.platform).toBe('Goldin');
+    expect(overrides.verificationTier).toBe('masked_op_confirmed');
+    expect(overrides.gradeAtSale).toBeNull();
     expect(overrides.region).toBeUndefined();
     expect(overrides.certNumber).toBeUndefined();
+
+    // Clearing verificationTier sends explicit null
+    draft.verificationTier = '';
+    expect(buildModerationOverridesPayload(draft, original).verificationTier).toBeNull();
+    expect(
+      reviewSubmissionSchema.safeParse({
+        decision: 'approve',
+        overrides: { verificationTier: 'slab_cert_verified' },
+      }).success
+    ).toBe(true);
+    expect(
+      reviewSubmissionSchema.safeParse({
+        decision: 'approve',
+        overrides: { verificationTier: 'invalid_tier' },
+      }).success
+    ).toBe(false);
   });
 });
 
@@ -498,6 +519,77 @@ describe('POST /api/submissions validation order & smart URL classification', ()
     expect(payload.price).toBe(18500);
     expect(payload.saleDate).toBe('2026-03-01');
     expect(payload.subgrades).toEqual({ centering: 9.5, corners: 10, edges: 9, surface: 10 });
+  });
+
+  it('auto-classifies Goldin and Fanatics Collect URLs into marketplaceUrl + crisp marketplaceLabel', async () => {
+    const cases = [
+      {
+        url: 'https://goldin.co/item/the-one-ring-poster-016',
+        expectedLabel: 'Goldin',
+        serial: 16,
+      },
+      {
+        url: 'https://www.fanaticscollect.com/weekly/987654',
+        expectedLabel: 'Fanatics Collect',
+        serial: 22,
+      },
+    ];
+
+    for (const testCase of cases) {
+      mockGetTrackerContextBySlug.mockResolvedValueOnce({
+        tracker: { id: 'tr-1', slug: 'one-ring-poster', name: 'The One Ring Poster Tracker' },
+        seriesList: [
+          {
+            id: 'ser-1',
+            slug: 'one-ring-poster',
+            name: 'The One Ring (Poster)',
+            serialMin: 1,
+            serialMax: 100,
+          },
+        ],
+      });
+
+      const insertedValues: Array<Record<string, unknown>> = [];
+      mockGetDb.mockReturnValueOnce({
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: async () => [],
+            }),
+          }),
+        }),
+        insert: () => ({
+          values: async (val: Record<string, unknown>) => {
+            insertedValues.push(val);
+          },
+        }),
+      });
+
+      const req = new NextRequest('http://localhost:3000/api/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trackerSlug: 'one-ring-poster',
+          seriesSlug: 'one-ring-poster',
+          serialNumber: testCase.serial,
+          submissionType: 'new_find',
+          discoveryKind: 'completed_sale',
+          proofUrl: testCase.url,
+          price: 15000,
+          priceDate: '2026-04-01',
+        }),
+      });
+
+      const res = await publicSubmitRoute(req);
+      expect(res.status).toBe(201);
+      expect(insertedValues).toHaveLength(1);
+
+      const payload = insertedValues[0].payloadJson as Record<string, unknown>;
+      expect(payload.marketplaceUrl).toBe(testCase.url);
+      expect(payload.marketplaceLabel).toBe(testCase.expectedLabel);
+      expect(payload.platform).toBe(testCase.expectedLabel);
+      expect(payload.sourceUrl).toBeUndefined();
+    }
   });
 });
 
@@ -842,11 +934,224 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
       platform: 'Goldin',
       gradeAtSale: null,
     });
+    expect(patchArg.verificationTier).toBeUndefined();
+  });
+
+  it('auto-defaults verificationTier (cert -> slab_cert_verified, photo -> photo_stamp_verified), honors explicit overrides, and forwards accentHex + discoveryKind to Discord', async () => {
+    process.env.DISCORD_PUBLIC_ANNOUNCEMENTS_WEBHOOK_URL = 'https://discord.com/api/webhooks/test';
+
+    const seriesRow = {
+      id: 'series-one-ring-uuid',
+      trackerId: 'tracker-one-ring-uuid',
+      slug: 'one-ring-poster',
+      name: 'The One Ring (Poster)',
+      serialMin: 1,
+      serialMax: 100,
+      imagePlaceholderUrl: null,
+      registryCensus: null,
+      sortOrder: 0,
+      createdAt: new Date(),
+    };
+
+    const runApproval = async (opts: {
+      id: string;
+      payloadJson: Record<string, unknown>;
+      proofImageKey: string | null;
+      overrides?: Record<string, unknown>;
+    }) => {
+      mockRequireAdmin.mockResolvedValueOnce({
+        ok: true,
+        session: { user: { githubId: 'gh-1', githubLogin: 'mod-dan', name: 'Dan' } },
+      });
+
+      const subRow = {
+        id: opts.id,
+        trackerId: 'tracker-one-ring-uuid',
+        seriesId: 'series-one-ring-uuid',
+        serialNumber: 63,
+        submissionType: 'new_find' as const,
+        payloadJson: opts.payloadJson,
+        proofUrl: 'https://www.ebay.com/itm/123456',
+        proofImageKey: opts.proofImageKey,
+        submitterHandle: 'collector',
+        submitterIpHash: 'hash',
+        status: 'pending' as const,
+        reviewedBy: null,
+        reviewNote: null,
+        createdAt: new Date(),
+        reviewedAt: null,
+      };
+
+      mockGetDb.mockReturnValueOnce({
+        select: () => ({
+          from: () => ({
+            innerJoin: () => ({
+              innerJoin: () => ({
+                where: () => ({
+                  limit: async () => [
+                    {
+                      submission: subRow,
+                      trackerSlug: 'the-one-ring-poster',
+                      trackerName: 'The One Ring Poster Tracker',
+                      trackerThemeConfig: { accentHex: '#E07A2F', bgHex: '#131015', fgHex: '#F7EFE6' },
+                      seriesRow,
+                    },
+                  ],
+                }),
+              }),
+            }),
+          }),
+        }),
+        update: () => ({
+          set: () => ({
+            where: () => ({
+              returning: async () => [{ ...subRow, status: 'approved' }],
+            }),
+          }),
+        }),
+        insert: () => ({
+          values: async () => undefined,
+        }),
+      });
+
+      if (opts.proofImageKey) {
+        mockPromoteQuarantinedImage.mockResolvedValueOnce(
+          'https://cdn.example.com/public/trackers/the-one-ring-poster/serial-063.webp'
+        );
+      }
+
+      mockApplyCardPatch.mockResolvedValueOnce({
+        id: 63,
+        name: 'The One Ring (Poster) #063',
+        found: true,
+        priceHistory: [],
+        resolvedImage: null,
+      });
+
+      mockReadSeriesCardsFromPostgres.mockResolvedValueOnce(
+        Array.from({ length: 100 }, (_, i) => ({
+          id: i + 1,
+          name: `The One Ring (Poster) #${String(i + 1).padStart(3, '0')}`,
+          found: i < 10,
+          priceHistory: [],
+          resolvedImage: null,
+        }))
+      );
+
+      const req = new NextRequest(`http://localhost:3000/api/admin/submissions/${opts.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: 'approve', overrides: opts.overrides }),
+      });
+
+      const res = await adminReviewSubmission(req, { params: Promise.resolve({ id: opts.id }) });
+      expect(res.status).toBe(200);
+    };
+
+    // 1. Cert present, no tier set -> auto-defaults to slab_cert_verified & forwards accentHex + first_sighting
+    await runApproval({
+      id: 'sub-cert-auto',
+      payloadJson: {
+        discoveryKind: 'first_sighting',
+        gradingService: 'PSA',
+        grade: 10,
+        certNumber: '86071731',
+      },
+      proofImageKey: null,
+    });
+    expect(mockApplyCardPatch.mock.calls[0][1].verificationTier).toBe('slab_cert_verified');
+    expect(mockNotifyDiscordPublicMilestone.mock.calls[0][0]).toMatchObject({
+      accentHex: '#E07A2F',
+      discoveryKind: 'first_sighting',
+    });
+
+    // 2. Photo present without cert -> auto-defaults to photo_stamp_verified
+    await runApproval({
+      id: 'sub-photo-auto',
+      payloadJson: {
+        discoveryKind: 'original_pull',
+        foundBy: 'LocalLGS',
+        dateFound: '2026-03-10',
+      },
+      proofImageKey: 'quarantine/submissions/sub-photo-auto.webp',
+    });
+    expect(mockApplyCardPatch.mock.calls[1][1].verificationTier).toBe('photo_stamp_verified');
+
+    // 3. Explicit moderator override takes precedence over auto-default
+    await runApproval({
+      id: 'sub-explicit-override',
+      payloadJson: {
+        discoveryKind: 'original_pull',
+        foundBy: 'RedditOP',
+        dateFound: '2026-03-11',
+      },
+      proofImageKey: 'quarantine/submissions/sub-explicit-override.webp',
+      overrides: {
+        verificationTier: 'masked_op_confirmed',
+      },
+    });
+    expect(mockApplyCardPatch.mock.calls[2][1].verificationTier).toBe('masked_op_confirmed');
+  });
+});
+
+describe('notifyDiscordPublicMilestone tracker-colored embeds', () => {
+  it('converts tracker accentHex to embed color and labels first_sighting / completed_sale accurately', async () => {
+    const actualDiscord = await vi.importActual<typeof import('@/lib/discord')>('@/lib/discord');
+    process.env.DISCORD_PUBLIC_ANNOUNCEMENTS_WEBHOOK_URL = 'https://discord.com/api/webhooks/test';
+
+    const capturedBodies: Array<{ embeds: Array<{ title: string; color: number; description: string }> }> = [];
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedBodies.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    try {
+      const okSighting = await actualDiscord.notifyDiscordPublicMilestone({
+        trackerSlug: 'the-one-ring-poster',
+        trackerName: 'The One Ring Poster Tracker',
+        serialNumber: 63,
+        serialMax: 100,
+        totalCards: 100,
+        padWidth: 3,
+        foundCount: 9,
+        submissionType: 'new_find',
+        discoveryKind: 'first_sighting',
+        accentHex: '#E07A2F',
+        foundBy: 'TCGBeastV (eBay)',
+        gradeLabel: 'PSA Gem Mint 10',
+      });
+      expect(okSighting).toBe(true);
+      expect(capturedBodies[0].embeds[0].color).toBe(0xe07a2f);
+      expect(capturedBodies[0].embeds[0].title).toContain('New Sighting: #063/100');
+      expect(capturedBodies[0].embeds[0].title).not.toContain('New Pull');
+      expect(capturedBodies[0].embeds[0].description).toContain('Sighted via **TCGBeastV (eBay)**');
+
+      const okSale = await actualDiscord.notifyDiscordPublicMilestone({
+        trackerSlug: 'the-one-ring-poster',
+        trackerName: 'The One Ring Poster Tracker',
+        serialNumber: 16,
+        serialMax: 100,
+        totalCards: 100,
+        padWidth: 3,
+        foundCount: 10,
+        submissionType: 'new_find',
+        discoveryKind: 'completed_sale',
+        accentHex: 'invalid-hex',
+        price: 19149,
+      });
+      expect(okSale).toBe(true);
+      expect(capturedBodies[1].embeds[0].color).toBe(0xd6a73d);
+      expect(capturedBodies[1].embeds[0].title).toContain('Reported Sale: #016/100');
+      expect(capturedBodies[1].embeds[0].title).not.toContain('New Pull');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
 describe('GET /api/tracker-card read-only card context endpoint', () => {
-  it('validates params and returns zero-PII card state with pending flag and Cache-Control: no-store', async () => {
+  it('validates params and returns zero-PII card state with discoveryKind, subgrades, pending flag, and Cache-Control: no-store', async () => {
     const badReq = new NextRequest(
       'http://localhost:3000/api/tracker-card?tracker=one-ring-poster&serial=abc'
     );
@@ -875,6 +1180,7 @@ describe('GET /api/tracker-card read-only card context endpoint', () => {
               found: true,
               foundBy: 'Collector67',
               dateFound: '2025-11-10',
+              discoveryKind: 'original_pull',
               price: 42000,
               priceDate: '2025-12-01',
               priceHistory: [],
@@ -915,6 +1221,7 @@ describe('GET /api/tracker-card read-only card context endpoint', () => {
       paddedId: '067',
       foundBy: 'Collector67',
       dateFound: '2025-11-10',
+      discoveryKind: 'original_pull',
       price: 42000,
       priceDate: '2025-12-01',
       grading: {
@@ -925,6 +1232,7 @@ describe('GET /api/tracker-card read-only card context endpoint', () => {
         dateGraded: null,
         subgrades: { centering: 10, corners: 10, edges: 10, surface: 10 },
       },
+      subgrades: { centering: 10, corners: 10, edges: 10, surface: 10 },
       hasPhoto: true,
       hasPendingSubmission: true,
     });

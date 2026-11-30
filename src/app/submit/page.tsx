@@ -40,6 +40,9 @@ export default async function SubmitPage({ searchParams }: SubmitPageProps) {
   const submissionsReady = hasDatabaseEnv();
   const uploadsEnabled = submissionsReady && hasR2Env();
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || undefined;
+  const turnstileMissingInProd =
+    process.env.NODE_ENV === 'production' &&
+    !(turnstileSiteKey && process.env.TURNSTILE_SECRET_KEY?.trim());
 
   return (
     <main className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 flex flex-col items-center">
@@ -62,6 +65,7 @@ export default async function SubmitPage({ searchParams }: SubmitPageProps) {
         initialSerial={initialSerial}
         initialType={initialType}
         turnstileSiteKey={turnstileSiteKey}
+        turnstileMissingInProd={turnstileMissingInProd}
         uploadsEnabled={uploadsEnabled}
         submissionsReady={submissionsReady}
       />

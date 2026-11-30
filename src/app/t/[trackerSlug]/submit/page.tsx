@@ -5,6 +5,7 @@ import SubmissionForm from '@/components/SubmissionForm';
 import { hasDatabaseEnv, type SubmissionType } from '@/db';
 import { getHydratedTracker } from '@/lib/multi-tracker';
 import { hasR2Env } from '@/lib/r2';
+import { getSiteUrl } from '@/lib/site-config';
 
 interface TrackerSubmitPageProps {
   params: Promise<{ trackerSlug: string }>;
@@ -22,13 +23,41 @@ const VALID_TYPES = new Set<SubmissionType>([
 export async function generateMetadata({ params }: TrackerSubmitPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
   const tracker = await getHydratedTracker(trackerSlug);
-  if (!tracker) return { title: 'Submit Update' };
+  if (!tracker) {
+    return {
+      title: {
+        absolute: 'Submit Update | Serialized Ledger',
+      },
+    };
+  }
+
+  const title = `Submit Update — ${tracker.name}`;
+  const description = `Report a serialized card discovery, sale price, grading update, or photo for ${tracker.name}.`;
+  const ogImageUrl = `/api/og?tracker=${encodeURIComponent(tracker.slug)}&view=home`;
+  const pageUrl = `${getSiteUrl()}/t/${tracker.slug}/submit`;
 
   return {
     title: {
-      absolute: `Submit Update — ${tracker.name}`,
+      absolute: title,
     },
-    description: `Report a serialized card discovery, sale price, grading update, or photo for ${tracker.name}.`,
+    description,
+    alternates: {
+      canonical: `/t/${tracker.slug}/submit`,
+    },
+    openGraph: {
+      type: 'website',
+      title,
+      description,
+      url: pageUrl,
+      siteName: tracker.name,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: title }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [ogImageUrl],
+    },
   };
 }
 
@@ -58,6 +87,11 @@ export default async function DynamicTrackerSubmitPage({
 
   const hasExplicitType = Boolean(query.type && VALID_TYPES.has(query.type as SubmissionType));
   const initialType = hasExplicitType ? (query.type as SubmissionType) : 'new_find';
+
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || undefined;
+  const turnstileMissingInProd =
+    process.env.NODE_ENV === 'production' &&
+    !(turnstileSiteKey && process.env.TURNSTILE_SECRET_KEY?.trim());
 
   return (
     <main className="flex flex-1 flex-col items-center px-4 sm:px-6 pt-5 pb-10">
@@ -108,7 +142,8 @@ export default async function DynamicTrackerSubmitPage({
         initialType={initialType}
         hasExplicitType={hasExplicitType}
         cardHrefPrefix={`/t/${tracker.slug}/card`}
-        turnstileSiteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || undefined}
+        turnstileSiteKey={turnstileSiteKey}
+        turnstileMissingInProd={turnstileMissingInProd}
         uploadsEnabled={hasDatabaseEnv() && hasR2Env()}
         submissionsReady={hasDatabaseEnv()}
       />

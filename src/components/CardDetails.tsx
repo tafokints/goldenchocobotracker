@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { MagnifyingGlassPlusIcon } from '@heroicons/react/24/outline';
-import { isAffiliateUrl, resolveCardLinks } from '@/lib/affiliate';
+import { isAffiliateUrl, isSafeHttpUrl, resolveCardLinks } from '@/lib/affiliate';
 import { formatGradingDisplay, SUBGRADE_LABELS } from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { getIconicLabel } from '@/lib/iconic-numbers';
@@ -15,6 +15,7 @@ import {
   type VerificationTier,
 } from '@/lib/types';
 import { useDialogAccessibility } from '@/lib/useDialogAccessibility';
+import { CopyCertButton } from './CardImageZoom';
 import CardPhoto from './CardPhoto';
 import CopyLinkButton from './CopyLinkButton';
 
@@ -138,6 +139,9 @@ export default function CardDetails({
       : 'View Discovery Post';
   const basicInfoHeading = isFirstSighting ? 'Sighting Information' : 'Basic Information';
   const hasSummaryStrip = Boolean(card.grading || typeof card.price === 'number');
+  const isBlackLabel = Boolean(
+    card.grading?.gradeLabel?.toLowerCase().includes('black label')
+  );
 
   return (
     <div
@@ -321,21 +325,34 @@ export default function CardDetails({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               {card.grading && (
                 <div
-                  className={`bg-chocobo-recessed/90 border border-sky-400/30 p-3.5 rounded-md space-y-2 ${
-                    typeof card.price !== 'number' ? 'sm:col-span-2' : ''
-                  }`}
+                  className={`p-3.5 rounded-md space-y-2 border ${
+                    isBlackLabel
+                      ? 'bg-chocobo-dark border-chocobo-gold/65 shadow-inner shadow-chocobo-gold/10'
+                      : 'bg-chocobo-recessed/90 border-sky-400/30'
+                  } ${typeof card.price !== 'number' ? 'sm:col-span-2' : ''}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold">
-                      Grading &amp; Slab
-                    </h3>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold">
+                        Grading &amp; Slab
+                      </h3>
+                      {isBlackLabel && (
+                        <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-chocobo-gold/15 border border-chocobo-gold/55 text-chocobo-gold-bright">
+                          Black Label
+                        </span>
+                      )}
+                    </div>
                     {card.grading.dateGraded && (
                       <span className="text-[11px] text-chocobo-muted tabular-nums">
                         {card.grading.dateGraded}
                       </span>
                     )}
                   </div>
-                  <p className="text-sky-300 text-base sm:text-lg font-bold leading-snug">
+                  <p
+                    className={`text-base sm:text-lg font-bold leading-snug ${
+                      isBlackLabel ? 'text-chocobo-gold-bright' : 'text-sky-300'
+                    }`}
+                  >
                     {formatGradingDisplay(card.grading)}
                   </p>
                   {subgradeEntries.length > 0 && (
@@ -385,6 +402,7 @@ export default function CardDetails({
                       ) : (
                         <span className="font-medium">{card.grading.certNumber}</span>
                       )}
+                      <CopyCertButton certNumber={card.grading.certNumber} />
                     </p>
                   )}
                 </div>
@@ -513,9 +531,8 @@ export default function CardDetails({
               <div className="bg-chocobo-recessed/80 border border-chocobo-gold/15 p-3.5 sm:p-4 rounded-md max-h-64 overflow-y-auto">
                 <div className="space-y-3">
                   {card.priceHistory.map((entry, index) => {
-                    const entryIsAffiliate = entry.sourceUrl
-                      ? isAffiliateUrl(entry.sourceUrl)
-                      : false;
+                    const safeEntryUrl = isSafeHttpUrl(entry.sourceUrl) ? entry.sourceUrl : null;
+                    const entryIsAffiliate = safeEntryUrl ? isAffiliateUrl(safeEntryUrl) : false;
 
                     return (
                       <div
@@ -549,9 +566,9 @@ export default function CardDetails({
                           <div className="sm:text-right text-xs text-chocobo-muted space-y-0.5">
                             {entry.soldBy && <p>From: {entry.soldBy}</p>}
                             {entry.soldTo && <p>To: {entry.soldTo}</p>}
-                            {entry.sourceUrl && (
+                            {safeEntryUrl && (
                               <a
-                                href={entry.sourceUrl}
+                                href={safeEntryUrl}
                                 target="_blank"
                                 rel={
                                   entryIsAffiliate

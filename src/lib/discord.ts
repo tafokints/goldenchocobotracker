@@ -1,7 +1,24 @@
-import type { SubmissionPayload, SubmissionType } from '@/db/schema';
+import type { DiscoveryKind, SubmissionPayload, SubmissionType } from '@/db/schema';
 import { formatGradingDisplay, formatSubgrades } from '@/lib/grading';
 import { getSiteUrl } from '@/lib/site-config';
 import { DISCOVERY_KIND_LABELS, PULL_CHANNEL_LABELS } from '@/lib/types';
+
+const DEFAULT_EMBED_COLOR = 0xd6a73d;
+
+function parseHexColor(hex?: string | null, fallback = DEFAULT_EMBED_COLOR): number {
+  if (!hex) return fallback;
+  let clean = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    clean = clean
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return fallback;
+  }
+  return parseInt(clean, 16);
+}
 
 const TYPE_LABELS: Record<SubmissionType, string> = {
   new_find: 'New Pull / Discovery',
@@ -172,12 +189,25 @@ export interface PublicMilestoneNotification {
   padWidth?: number;
   foundCount: number;
   submissionType: SubmissionType;
+  discoveryKind?: DiscoveryKind;
+  accentHex?: string;
   cardUrl?: string;
   foundBy?: string;
   price?: number;
   gradeLabel?: string;
   /** @deprecated Prefer `gradeLabel`; kept for backward compatibility */
   gradingLabel?: string;
+}
+
+function resolvePublicMilestoneTypeLabel(
+  submissionType: SubmissionType,
+  discoveryKind?: DiscoveryKind
+): string {
+  if (submissionType === 'new_find') {
+    if (discoveryKind === 'first_sighting') return 'New Sighting';
+    if (discoveryKind === 'completed_sale') return 'Reported Sale';
+  }
+  return TYPE_LABELS[submissionType];
 }
 
 /**
@@ -204,9 +234,22 @@ export async function notifyDiscordPublicMilestone(
       : `${siteUrl}/t/${info.trackerSlug}/card/${padded}`);
 
   const resolvedGradeLabel = info.gradeLabel || info.gradingLabel;
+  const milestoneTypeLabel = resolvePublicMilestoneTypeLabel(
+    info.submissionType,
+    info.discoveryKind
+  );
+  const embedColor = parseHexColor(info.accentHex, DEFAULT_EMBED_COLOR);
 
   const details: string[] = [];
-  if (info.foundBy) details.push(`Found by **${info.foundBy}**`);
+  if (info.foundBy) {
+    const finderPrefix =
+      info.discoveryKind === 'first_sighting'
+        ? 'Sighted via'
+        : info.discoveryKind === 'completed_sale'
+          ? 'Seller / Source:'
+          : 'Found by';
+    details.push(`${finderPrefix} **${info.foundBy}**`);
+  }
   if (typeof info.price === 'number') {
     details.push(`Reported sale: **$${info.price.toLocaleString()}**`);
   }
@@ -220,10 +263,10 @@ export async function notifyDiscordPublicMilestone(
         username: info.trackerName,
         embeds: [
           {
-            title: `${info.trackerName} · ${TYPE_LABELS[info.submissionType]}: #${padded}/${serialMax}`,
+            title: `${info.trackerName} · ${milestoneTypeLabel}: #${padded}/${serialMax}`,
             url: cardUrl,
             description: details.join(' · ') || `Verified update published for #${padded}.`,
-            color: 0xd6a73d,
+            color: embedColor,
             footer: {
               text: `${info.trackerName} · ${info.foundCount}/${totalCards} Found (${((info.foundCount / Math.max(1, totalCards)) * 100).toFixed(1)}%)`,
             },

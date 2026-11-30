@@ -4,18 +4,43 @@ import type { Session } from 'next-auth';
 import { auth } from '@/auth';
 import HubDirectory from '@/components/HubDirectory';
 import { listPublishedTrackers } from '@/lib/multi-tracker';
+import { getSiteUrl } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 
 export const dynamic = 'force-dynamic';
 
+const HUB_TITLE = 'Serialized Ledger — Multi-Set Card Trackers';
+const HUB_DESCRIPTION =
+  'Browse live community trackers for Magic: The Gathering and serialized collectible card runs, including pull progress, official grading census comparisons, and realized sale ledgers.';
+
 export const metadata: Metadata = {
   title: {
-    absolute: 'Serialized Card Trackers Hub | Serialized Ledger',
+    absolute: HUB_TITLE,
   },
-  description:
-    'Browse live community trackers for Magic: The Gathering and serialized collectible card runs, including pull progress, reported sales, and grading analytics.',
+  description: HUB_DESCRIPTION,
   alternates: {
     canonical: '/hub',
+  },
+  openGraph: {
+    type: 'website',
+    url: `${getSiteUrl()}/hub`,
+    siteName: 'Serialized Ledger',
+    title: HUB_TITLE,
+    description: HUB_DESCRIPTION,
+    images: [
+      {
+        url: '/api/og?view=hub',
+        width: 1200,
+        height: 630,
+        alt: HUB_TITLE,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: HUB_TITLE,
+    description: HUB_DESCRIPTION,
+    images: ['/api/og?view=hub'],
   },
 };
 

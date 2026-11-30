@@ -55,6 +55,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       submission: submissions,
       trackerSlug: trackers.slug,
       trackerName: trackers.name,
+      trackerThemeConfig: trackers.themeConfig,
       seriesRow: series,
     })
     .from(submissions)
@@ -138,6 +139,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   }
 
+  const hasApprovedCert = Boolean(!explicitClears.has('certNumber') && merged.certNumber?.trim());
+  const hasApprovedPhoto = Boolean(promotedImageUrl);
+  const resolvedVerificationTier = explicitClears.has('verificationTier')
+    ? null
+    : merged.verificationTier !== undefined
+      ? merged.verificationTier
+      : hasApprovedCert
+        ? 'slab_cert_verified'
+        : hasApprovedPhoto
+          ? 'photo_stamp_verified'
+          : undefined;
+
   const patch: UpsertSerialPatch = {
     found: row.submission.submissionType === 'new_find' ? true : undefined,
     foundBy: merged.foundBy,
@@ -149,7 +162,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     marketplaceUrl: merged.marketplaceUrl,
     marketplaceLabel: merged.marketplaceLabel,
     imageUrl: promotedImageUrl,
-    verificationTier: merged.verificationTier,
+    verificationTier: resolvedVerificationTier,
     notes: merged.notes,
   };
 
@@ -254,6 +267,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
       foundCount,
       cardUrl,
       submissionType: row.submission.submissionType,
+      discoveryKind: explicitClears.has('discoveryKind') ? undefined : merged.discoveryKind,
+      accentHex: row.trackerThemeConfig?.accentHex,
       foundBy: merged.foundBy,
       price: merged.price,
       gradeLabel: formattedGrade,

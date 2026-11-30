@@ -288,6 +288,23 @@ function isPricedCardGradedAtSale(card: ResolvedCard): boolean {
   return Boolean(card.grading);
 }
 
+/**
+ * Returns the condition/grade display string for a card's latest realized sale without leaking
+ * post-sale slabbing into historical raw comps.
+ */
+export function getLatestSaleGradeDisplay(card: ResolvedCard): string | null {
+  const latestEntry = getLatestPriceEntry(card);
+  if (latestEntry && latestEntry.gradeAtSale !== undefined) {
+    return latestEntry.gradeAtSale
+      ? formatGradingDisplay(latestEntry.gradeAtSale)
+      : 'Raw (Ungraded)';
+  }
+  if (latestEntry === undefined && typeof card.price !== 'number') {
+    return null;
+  }
+  return card.grading ? formatGradingDisplay(card.grading) : 'Raw (Ungraded)';
+}
+
 function buildContinuousFindsByMonth(
   datedCards: ResolvedCard[],
   maxSpanMonths: number = 48
@@ -474,7 +491,7 @@ export function computeCardStats(
     }
   }
 
-  const findsByMonth = buildContinuousFindsByMonth(allDatedCards, 48);
+  const findsByMonth = buildContinuousFindsByMonth(velocityCards, 48);
 
   // Price history timeline (deduplicated per card by price + date, enriched with grade-at-sale & platform)
   const priceHistory = foundCards
@@ -634,16 +651,26 @@ export function computeCardStats(
       .sort((a, b) => b.count - a.count),
   };
 
-  const finderCounts = foundCards.reduce<Record<string, number>>((acc, card) => {
-    if (card.foundBy) {
-      acc[card.foundBy] = (acc[card.foundBy] || 0) + 1;
+  // Prefer pack pullers / LGS discoverers over resale/sighting listings when available
+  const pullFinders = foundCards.filter(
+    (card) =>
+      Boolean(card.foundBy?.trim()) &&
+      card.discoveryKind !== 'completed_sale' &&
+      card.discoveryKind !== 'first_sighting'
+  );
+  const finderSourceCards = pullFinders.length > 0 ? pullFinders : foundCards;
+
+  const finderCounts = finderSourceCards.reduce<Record<string, number>>((acc, card) => {
+    const finder = card.foundBy?.trim();
+    if (finder) {
+      acc[finder] = (acc[finder] || 0) + 1;
     }
     return acc;
   }, {});
 
   const topFinders = Object.entries(finderCounts)
     .map(([finder, count]) => ({ finder, count }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => b.count - a.count || a.finder.localeCompare(b.finder))
     .slice(0, 10);
 
   const recentDiscoveries = [...foundCards]

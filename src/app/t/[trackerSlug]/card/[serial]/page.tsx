@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
+import CardImageZoom, { CopyCertButton } from '@/components/CardImageZoom';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
-import { isAffiliateUrl, resolveCardLinks } from '@/lib/affiliate';
+import { isAffiliateUrl, isSafeHttpUrl, resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
 import {
   formatGradingDisplay,
@@ -19,6 +19,7 @@ import {
   DISCOVERY_KIND_LABELS,
   PULL_CHANNEL_LABELS,
   VERIFICATION_TIER_LABELS,
+  type GradingSubgrades,
   type VerificationTier,
 } from '@/lib/types';
 
@@ -36,6 +37,13 @@ const VERIFICATION_TIER_STYLES: Record<VerificationTier, string> = {
   community_claim: 'bg-white/5 border-white/15 text-chocobo-muted',
 };
 
+const MOBILE_SUBGRADE_LABELS: Record<keyof GradingSubgrades, string> = {
+  centering: 'Cent',
+  corners: 'Corn',
+  edges: 'Edge',
+  surface: 'Surf',
+};
+
 function parseStrictSerial(rawSerial: string, min: number, max: number): number | null {
   if (!/^\d+$/.test(rawSerial)) return null;
   const parsed = Number.parseInt(rawSerial, 10);
@@ -51,14 +59,14 @@ export async function generateMetadata({
   const query = await searchParams;
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker || !tracker.isPublished || tracker.series.length === 0) {
-    return { title: 'Card Not Found' };
+    return { title: { absolute: 'Serial Not Found | Serialized Ledger' } };
   }
 
   const activeSeries =
     (query.series && tracker.series.find((s) => s.slug === query.series)) || tracker.series[0];
   const serialNum = parseStrictSerial(serial, activeSeries.serialMin, activeSeries.serialMax);
   if (serialNum === null) {
-    return { title: 'Card Not Found' };
+    return { title: { absolute: 'Serial Not Found | Serialized Ledger' } };
   }
 
   const padWidth = Math.max(2, activeSeries.serialMax.toString().length);
@@ -226,6 +234,14 @@ export default async function DynamicTrackerCardPage({
   const currentIsUnpulledGrail =
     hasIconicNumbers && !card.found && isIconicNumber(card.id, iconicMap);
 
+  const isBlackLabel = Boolean(
+    card.grading?.gradeLabel?.toLowerCase().includes('black label')
+  );
+  const cardMetaParts = [
+    tracker.themeConfig.cardCode,
+    tracker.themeConfig.artistName ? `Art by ${tracker.themeConfig.artistName}` : null,
+  ].filter((part): part is string => Boolean(part));
+
   const siteUrl = getSiteUrl();
   const structuredData = {
     '@context': 'https://schema.org',
@@ -283,16 +299,12 @@ export default async function DynamicTrackerCardPage({
           <article className="bg-chocobo-surface border border-chocobo-gold/40 rounded-lg p-4 sm:p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 items-start">
             <div className="w-full max-w-[260px] sm:max-w-[320px] md:max-w-none mx-auto">
               {card.resolvedImage ? (
-                <div className="relative aspect-[3/4] w-full bg-black/35 rounded-lg overflow-hidden border border-chocobo-gold/35">
-                  <Image
-                    src={card.resolvedImage}
-                    alt={`${activeSeries.name} #${padded}/${activeSeries.serialMax}`}
-                    fill
-                    priority
-                    sizes="(max-width: 640px) 260px, (max-width: 768px) 320px, 400px"
-                    className="object-contain"
-                  />
-                </div>
+                <CardImageZoom
+                  src={card.resolvedImage}
+                  alt={`${activeSeries.name} #${padded}/${activeSeries.serialMax}`}
+                  priority
+                  sizes="(max-width: 640px) 260px, (max-width: 768px) 320px, 400px"
+                />
               ) : (
                 <div
                   className={`aspect-[3/4] w-full rounded-lg border flex flex-col items-center justify-center p-6 text-center select-none ${
@@ -347,6 +359,11 @@ export default async function DynamicTrackerCardPage({
                   )}
                 </div>
                 <p className="text-xs sm:text-sm text-chocobo-muted mt-1">{tracker.setName}</p>
+                {cardMetaParts.length > 0 && (
+                  <p className="text-xs text-chocobo-muted/85 mt-0.5">
+                    {cardMetaParts.join(' · ')}
+                  </p>
+                )}
                 <div className="pt-3 grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
                   <Link
                     href={`/t/${tracker.slug}/submit?series=${encodeURIComponent(activeSeries.slug)}&card=${padded}`}
@@ -366,24 +383,39 @@ export default async function DynamicTrackerCardPage({
               {card.grading && (
                 <section
                   aria-label="Grading details"
-                  className="bg-chocobo-recessed border border-sky-400/30 p-4 rounded-md space-y-2.5"
+                  className={`p-4 rounded-md space-y-2.5 border ${
+                    isBlackLabel
+                      ? 'bg-chocobo-dark border-chocobo-gold/65 shadow-inner shadow-chocobo-gold/10'
+                      : 'bg-chocobo-recessed border-sky-400/30'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-sans text-xs uppercase tracking-wider font-bold text-chocobo-gold">
-                      Grading &amp; Slab
-                    </h2>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-sans text-xs uppercase tracking-wider font-bold text-chocobo-gold">
+                        Grading &amp; Slab
+                      </h2>
+                      {isBlackLabel && (
+                        <span className="rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-chocobo-gold/15 border border-chocobo-gold/55 text-chocobo-gold-bright">
+                          Black Label
+                        </span>
+                      )}
+                    </div>
                     {card.grading.dateGraded && (
                       <span className="text-xs text-chocobo-muted tabular-nums">
                         Graded {card.grading.dateGraded}
                       </span>
                     )}
                   </div>
-                  <p className="text-xl font-bold text-sky-300 leading-snug">
+                  <p
+                    className={`text-xl font-bold leading-snug ${
+                      isBlackLabel ? 'text-chocobo-gold-bright' : 'text-sky-300'
+                    }`}
+                  >
                     {formatGradingDisplay(card.grading)}
                   </p>
                   {subgradeEntries.length > 0 && (
                     <div
-                      className="grid grid-cols-4 gap-2 pt-0.5"
+                      className="grid grid-cols-4 gap-1.5 sm:gap-2 pt-0.5"
                       aria-label="Grading subgrades"
                     >
                       {subgradeEntries.map((item) => {
@@ -392,14 +424,15 @@ export default async function DynamicTrackerCardPage({
                         return (
                           <div
                             key={item.key}
-                            className={`rounded-md border px-2 py-1.5 text-center ${
+                            className={`rounded-md border px-1.5 sm:px-2 py-1.5 text-center ${
                               isPerfect
                                 ? 'bg-chocobo-gold/10 border-chocobo-gold/45'
                                 : 'bg-chocobo-surface/85 border-chocobo-light/15'
                             }`}
                           >
-                            <span className="block text-[10px] uppercase tracking-wider text-chocobo-muted leading-none">
-                              {item.label}
+                            <span className="block text-[10px] uppercase tracking-normal sm:tracking-wider text-chocobo-muted leading-none">
+                              <span className="sm:hidden">{MOBILE_SUBGRADE_LABELS[item.key]}</span>
+                              <span className="hidden sm:inline">{item.label}</span>
                             </span>
                             <span
                               className={`block text-sm font-bold tabular-nums mt-1 ${
@@ -428,6 +461,7 @@ export default async function DynamicTrackerCardPage({
                       ) : (
                         <span className="font-medium">{card.grading.certNumber}</span>
                       )}
+                      <CopyCertButton certNumber={card.grading.certNumber} />
                     </p>
                   )}
                 </section>
@@ -557,9 +591,8 @@ export default async function DynamicTrackerCardPage({
                   </h2>
                   <div className="divide-y divide-chocobo-gold/15">
                     {card.priceHistory.map((entry, idx) => {
-                      const entryIsAffiliate = entry.sourceUrl
-                        ? isAffiliateUrl(entry.sourceUrl)
-                        : false;
+                      const safeEntryUrl = isSafeHttpUrl(entry.sourceUrl) ? entry.sourceUrl : null;
+                      const entryIsAffiliate = safeEntryUrl ? isAffiliateUrl(safeEntryUrl) : false;
 
                       return (
                         <div
@@ -592,9 +625,9 @@ export default async function DynamicTrackerCardPage({
                           <div className="sm:text-right text-xs text-chocobo-muted space-y-0.5">
                             {entry.soldBy && <p>From: {entry.soldBy}</p>}
                             {entry.soldTo && <p>To: {entry.soldTo}</p>}
-                            {entry.sourceUrl && (
+                            {safeEntryUrl && (
                               <a
-                                href={entry.sourceUrl}
+                                href={safeEntryUrl}
                                 target="_blank"
                                 rel={
                                   entryIsAffiliate
@@ -636,7 +669,7 @@ export default async function DynamicTrackerCardPage({
                   </Link>
                   {hasIconicNumbers && (
                     <Link
-                      href={`/t/${tracker.slug}?quick=unpulled-iconic${seriesQueryParam}`}
+                      href={`/t/${tracker.slug}?view=matrix&quick=unpulled-iconic${seriesQueryParam}`}
                       className="inline-flex items-center min-h-[34px] sm:min-h-0 px-2.5 py-1 sm:p-0 rounded border border-chocobo-gold/30 sm:border-0 bg-chocobo-recessed sm:bg-transparent text-chocobo-gold hover:text-chocobo-gold-bright font-medium transition-colors"
                     >
                       Unpulled Grails &rarr;

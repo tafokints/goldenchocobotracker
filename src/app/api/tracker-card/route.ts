@@ -69,6 +69,7 @@ export async function GET(request: NextRequest) {
           paddedId: serial.toString().padStart(padWidth, '0'),
           foundBy: card.foundBy ?? null,
           dateFound: card.dateFound ?? null,
+          discoveryKind: card.discoveryKind ?? null,
           price: card.price ?? null,
           priceDate: card.priceDate ?? null,
           grading: card.grading
@@ -81,6 +82,7 @@ export async function GET(request: NextRequest) {
                 subgrades: card.grading.subgrades ?? null,
               }
             : null,
+          subgrades: card.grading?.subgrades ?? null,
           hasPhoto: Boolean(card.resolvedImage || card.image),
           hasPendingSubmission: false,
         },
@@ -147,6 +149,7 @@ export async function GET(request: NextRequest) {
       paddedId,
       foundBy: card?.foundBy ?? null,
       dateFound: card?.dateFound ?? null,
+      discoveryKind: card?.discoveryKind ?? null,
       price: card?.price ?? null,
       priceDate: card?.priceDate ?? null,
       grading: card?.grading
@@ -159,6 +162,7 @@ export async function GET(request: NextRequest) {
             subgrades: card.grading.subgrades ?? null,
           }
         : null,
+      subgrades: card?.grading?.subgrades ?? null,
       hasPhoto: Boolean(card?.resolvedImage || card?.image),
       hasPendingSubmission,
     },

@@ -1,12 +1,40 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getSiteUrl } from '@/lib/site-config';
+import { VERIFICATION_TIER_LABELS } from '@/lib/types';
+
+const METHODOLOGY_TITLE = 'Verification & Grading Methodology | Serialized Ledger';
+const METHODOLOGY_DESCRIPTION =
+  'How Serialized Ledger verifies pulls across Golden Chocobo (/77), The One Ring Poster (/100), and future sets using tiered provenance, grade-at-sale comps, and official registry pop-gap audits.';
 
 export const metadata: Metadata = {
-  title: 'Verification & Data Methodology',
-  description:
-    'How our serialized card tracker platform verifies pulls across Golden Chocobo (/77), The One Ring Poster (/100), and future sets using tiered provenance, grade-at-sale comps, and official registry pop-gap audits.',
+  title: {
+    absolute: METHODOLOGY_TITLE,
+  },
+  description: METHODOLOGY_DESCRIPTION,
   alternates: {
     canonical: '/methodology',
+  },
+  openGraph: {
+    type: 'website',
+    title: METHODOLOGY_TITLE,
+    description: METHODOLOGY_DESCRIPTION,
+    url: `${getSiteUrl()}/methodology`,
+    siteName: 'Serialized Ledger',
+    images: [
+      {
+        url: '/api/og?view=hub',
+        width: 1200,
+        height: 630,
+        alt: METHODOLOGY_TITLE,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: METHODOLOGY_TITLE,
+    description: METHODOLOGY_DESCRIPTION,
+    images: ['/api/og?view=hub'],
   },
 };
 
@@ -53,7 +81,7 @@ export default function MethodologyPage() {
           <ul className="space-y-2.5 pl-1">
             <li className="bg-chocobo-recessed border border-chocobo-gold/20 rounded-md p-3">
               <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/35 text-emerald-300 mb-1">
-                Photo Stamp Verified
+                {VERIFICATION_TIER_LABELS.photo_stamp_verified}
               </span>
               <p className="text-xs sm:text-sm text-chocobo-light/90">
                 Primary-source photograph clearly showing the unobstructed foil serial stamp (for
@@ -64,7 +92,7 @@ export default function MethodologyPage() {
             </li>
             <li className="bg-chocobo-recessed border border-sky-400/25 rounded-md p-3">
               <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-950/80 border border-sky-400/35 text-sky-300 mb-1">
-                Slab Cert Verified
+                {VERIFICATION_TIER_LABELS.slab_cert_verified}
               </span>
               <p className="text-xs sm:text-sm text-chocobo-light/90">
                 Encapsulated slab photographed with a visible serial stamp and matching grading
@@ -74,12 +102,22 @@ export default function MethodologyPage() {
             </li>
             <li className="bg-chocobo-recessed border border-chocobo-gold/25 rounded-md p-3">
               <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-chocobo-gold/15 border border-chocobo-gold/45 text-chocobo-gold-bright mb-1">
-                Masked Photo · OP Confirmed
+                {VERIFICATION_TIER_LABELS.masked_op_confirmed}
               </span>
               <p className="text-xs sm:text-sm text-chocobo-light/90">
                 Original puller shared an authentic pull photo with the serial digits covered to
                 deter counterfeit listings, then explicitly confirmed the exact serial number in the
                 linked primary thread (such as a direct Reddit comment).
+              </p>
+            </li>
+            <li className="bg-chocobo-recessed border border-chocobo-light/15 rounded-md p-3">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-chocobo-surface border border-chocobo-light/25 text-chocobo-muted mb-1">
+                {VERIFICATION_TIER_LABELS.community_claim}
+              </span>
+              <p className="text-xs sm:text-sm text-chocobo-light/90">
+                Credible collector or store report logged pending a primary unobstructed serial
+                photo or official grading certification number, upgraded as soon as direct visual
+                or registry proof is submitted.
               </p>
             </li>
           </ul>

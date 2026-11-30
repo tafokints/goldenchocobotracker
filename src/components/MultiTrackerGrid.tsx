@@ -5,10 +5,14 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
-import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
+import { formatGradingDisplay, formatMatrixGradeShort, formatSubgradesCompact } from '@/lib/grading';
 import { getIconicLabel, isIconicNumber } from '@/lib/iconic-numbers';
 import type { SeriesWithCards } from '@/lib/multi-tracker';
-import { PULL_CHANNEL_LABELS, type ResolvedCard } from '@/lib/types';
+import {
+  PULL_CHANNEL_LABELS,
+  VERIFICATION_TIER_LABELS,
+  type ResolvedCard,
+} from '@/lib/types';
 import CardPhoto from './CardPhoto';
 import CompactMatrixView from './CompactMatrixView';
 import FilterControls from './FilterControls';
@@ -63,15 +67,24 @@ function matchesCardSearch(
 ): boolean {
   if (!rawQuery) return true;
 
+  const isExplicitSerialQuery = /^#\d+(?:\/\d+)?$/.test(rawQuery);
   const normalizedSerialQuery = rawQuery
     .replace(/^#+/, '')
     .replace(/\/\d+$/, '')
     .trim();
+  const isShortNumericQuery = /^\d{1,3}$/.test(normalizedSerialQuery);
   const numericSerial = /^\d+$/.test(normalizedSerialQuery)
     ? Number.parseInt(normalizedSerialQuery, 10)
     : null;
 
   const paddedId = card.id.toString().padStart(padWidth, '0');
+  if (isExplicitSerialQuery) {
+    return (
+      paddedId === normalizedSerialQuery ||
+      (numericSerial !== null && card.id === numericSerial)
+    );
+  }
+
   if (
     normalizedSerialQuery.length > 0 &&
     (paddedId.includes(normalizedSerialQuery) ||
@@ -85,7 +98,7 @@ function matchesCardSearch(
   if (iconicLabel?.includes(rawQuery)) return true;
   if (card.foundBy?.toLowerCase().includes(rawQuery)) return true;
   if (card.region?.toLowerCase().includes(rawQuery)) return true;
-  if (card.notes?.toLowerCase().includes(rawQuery)) return true;
+  if (!isShortNumericQuery && card.notes?.toLowerCase().includes(rawQuery)) return true;
 
   if (card.pullChannel) {
     if (
@@ -100,11 +113,15 @@ function matchesCardSearch(
     const cert = card.grading.certNumber?.toLowerCase();
     if (
       cert &&
-      (cert.includes(rawQuery) ||
-        (normalizedSerialQuery.length > 0 && cert.includes(normalizedSerialQuery)))
+      !rawQuery.startsWith('#') &&
+      normalizedSerialQuery.length >= 4 &&
+      (cert.includes(rawQuery) || cert.includes(normalizedSerialQuery))
     ) {
       return true;
     }
+    const serviceGrade = `${card.grading.service} ${card.grading.grade}`.toLowerCase();
+    if (serviceGrade.includes(rawQuery)) return true;
+    if (formatMatrixGradeShort(card.grading).toLowerCase().includes(rawQuery)) return true;
     if (card.grading.service.toLowerCase().includes(rawQuery)) return true;
     if (card.grading.gradeLabel?.toLowerCase().includes(rawQuery)) return true;
     if (formatGradingDisplay(card.grading).toLowerCase().includes(rawQuery)) return true;
@@ -117,12 +134,14 @@ interface MultiTrackerGridProps {
   trackerSlug: string;
   seriesList: SeriesWithCards[];
   iconicMap?: Record<number, string>;
+  hasCensusSlabs?: boolean;
 }
 
 export default function MultiTrackerGrid({
   trackerSlug,
   seriesList,
   iconicMap = {},
+  hasCensusSlabs = false,
 }: MultiTrackerGridProps) {
   const [activeSeriesSlug, setActiveSeriesSlug] = useState(seriesList[0]?.slug || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -135,6 +154,7 @@ export default function MultiTrackerGrid({
 
   const [jumpInput, setJumpInput] = useState('');
   const [jumpError, setJumpError] = useState<string | null>(null);
+  const [copiedFilterLink, setCopiedFilterLink] = useState(false);
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
@@ -502,6 +522,16 @@ export default function MultiTrackerGrid({
     [activeSeries, jumpInput]
   );
 
+  const handleCopyFilterLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedFilterLink(true);
+      setTimeout(() => setCopiedFilterLink(false), 2000);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
+  }, []);
+
   if (!activeSeries) {
     return null;
   }
@@ -639,7 +669,7 @@ export default function MultiTrackerGrid({
             )}
             {card.verificationTier === 'masked_op_confirmed' && (
               <span className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium bg-chocobo-gold/15 border border-chocobo-gold/45 text-chocobo-gold-bright max-w-full truncate">
-                Masked Photo · OP Confirmed
+                {VERIFICATION_TIER_LABELS[card.verificationTier]}
               </span>
             )}
           </div>
@@ -809,174 +839,190 @@ export default function MultiTrackerGrid({
           }}
         />
 
-        <div className="pt-2 sm:pt-2.5 border-t border-chocobo-gold/15 flex flex-col gap-2 sm:gap-2.5">
-          {/* Quick Filter Pills */}
-          <div
-            className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 px-0.5"
-            role="group"
-            aria-label="Quick filters"
-          >
-            {quickFilterOptions.map(([key, label]) => {
-              const isSelected = quickFilter === key;
-              const count = quickFilterCounts[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setQuickFilter(key);
-                    if (key === 'found' && statusFilter === 'not-found') {
-                      setStatusFilter('all');
-                    } else if (key === 'unpulled-iconic' && statusFilter === 'found') {
-                      setStatusFilter('all');
-                    }
-                    setPage(1);
-                  }}
-                  aria-pressed={isSelected}
-                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
-                    isSelected
-                      ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold font-semibold'
-                      : 'bg-chocobo-recessed/70 text-chocobo-muted border-chocobo-gold/20 hover:border-chocobo-gold/50 hover:text-chocobo-light'
-                  }`}
-                >
-                  {label}{' '}
-                  <span
-                    className={`tabular-nums ml-0.5 ${
-                      isSelected ? 'text-chocobo-dark/80' : 'text-chocobo-muted/75'
+        <div className="pt-2 sm:pt-2.5 border-t border-chocobo-gold/15">
+          {/* Quick Filter Pills with Mobile Right-Edge Fade Mask */}
+          <div className="relative">
+            <div
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 pl-0.5 pr-7 sm:pr-0.5"
+              role="group"
+              aria-label="Quick filters"
+            >
+              {quickFilterOptions.map(([key, label]) => {
+                const isSelected = quickFilter === key;
+                const count = quickFilterCounts[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setQuickFilter(key);
+                      if (key === 'found' && statusFilter === 'not-found') {
+                        setStatusFilter('all');
+                      } else if (key === 'unpulled-iconic' && statusFilter === 'found') {
+                        setStatusFilter('all');
+                      }
+                      setPage(1);
+                    }}
+                    aria-pressed={isSelected}
+                    className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium border transition-colors ${
+                      isSelected
+                        ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold font-semibold'
+                        : 'bg-chocobo-recessed/70 text-chocobo-muted border-chocobo-gold/20 hover:border-chocobo-gold/50 hover:text-chocobo-light'
                     }`}
                   >
-                    ({count})
-                  </span>
-                </button>
-              );
-            })}
+                    {label}{' '}
+                    <span
+                      className={`tabular-nums ml-0.5 ${
+                        isSelected ? 'text-chocobo-dark/80' : 'text-chocobo-muted/75'
+                      }`}
+                    >
+                      ({count})
+                    </span>
+                  </button>
+                );
+              })}
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold hover:text-chocobo-gold-bright underline underline-offset-2 transition-colors"
-              >
-                Reset
-              </button>
-            )}
-          </div>
-
-          {/* Bottom Toolbar Row: Quick-Jump #, Match Count, and View Mode Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {/* Compact Numeric # Quick-Jump */}
-              <form
-                onSubmit={handleQuickJump}
-                className="inline-flex items-center rounded-md border border-chocobo-gold/30 bg-chocobo-recessed focus-within:border-chocobo-gold focus-within:ring-1 focus-within:ring-chocobo-gold overflow-hidden"
-              >
-                <label
-                  htmlFor={`quick-jump-${activeSeries.slug}`}
-                  className="pl-2.5 pr-1 text-xs font-semibold text-chocobo-gold select-none"
-                >
-                  #
-                </label>
-                <input
-                  id={`quick-jump-${activeSeries.slug}`}
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  enterKeyHint="go"
-                  value={jumpInput}
-                  onChange={(e) => {
-                    setJumpInput(e.target.value);
-                    if (jumpError) setJumpError(null);
-                  }}
-                  placeholder={activeSeries.serialMax.toString().padStart(padWidth, '0')}
-                  aria-label={`Jump directly to serial number (${activeSeries.serialMin} to ${activeSeries.serialMax})`}
-                  className="w-14 sm:w-14 min-h-[36px] sm:min-h-0 py-1 bg-transparent text-base sm:text-xs text-chocobo-light placeholder:text-chocobo-muted/55 tabular-nums focus:outline-none"
-                />
+              {hasActiveFilters && (
                 <button
-                  type="submit"
-                  className="min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold bg-chocobo-gold/15 text-chocobo-gold-bright hover:bg-chocobo-gold hover:text-chocobo-dark border-l border-chocobo-gold/25 transition-colors"
+                  type="button"
+                  onClick={resetFilters}
+                  className="shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium text-chocobo-gold hover:text-chocobo-gold-bright underline underline-offset-2 transition-colors"
                 >
-                  Jump
+                  Reset
                 </button>
-              </form>
-
-              {jumpError ? (
-                <span role="alert" className="text-[11px] text-chocobo-gold-bright tabular-nums">
-                  {jumpError}
-                </span>
-              ) : (
-                <span
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  className="text-xs text-chocobo-muted tabular-nums"
-                >
-                  {effectiveViewMode === 'gallery' && !isGalleryShowingUnpulled
-                    ? `${galleryDisplayCards.length.toLocaleString()} verified of ${activeSeries.cards.length.toLocaleString()}`
-                    : `${filteredAndSortedCards.length.toLocaleString()} of ${activeSeries.cards.length.toLocaleString()}`}
-                  <span className="sr-only"> cards shown</span>
-                </span>
               )}
             </div>
-
-            {(supportsWallView || isSparse || defaultViewForActive === 'gallery') && (
-              <div
-                className="inline-flex rounded-md border border-chocobo-gold/30 overflow-hidden text-xs font-medium bg-chocobo-recessed ml-auto"
-                role="group"
-                aria-label="View mode"
-              >
-                {(isSparse || viewMode === 'gallery') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewMode('gallery');
-                      setPage(1);
-                    }}
-                    aria-pressed={effectiveViewMode === 'gallery'}
-                    className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
-                      effectiveViewMode === 'gallery'
-                        ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
-                        : 'text-chocobo-muted hover:text-chocobo-light'
-                    }`}
-                  >
-                    Found Gallery
-                  </button>
-                )}
-                {supportsWallView && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewMode('matrix');
-                      setPage(1);
-                    }}
-                    aria-pressed={effectiveViewMode === 'matrix'}
-                    className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
-                      effectiveViewMode === 'matrix'
-                        ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
-                        : 'text-chocobo-muted hover:text-chocobo-light'
-                    }`}
-                  >
-                    {activeSeries.serialMin}&ndash;{activeSeries.serialMax} Wall
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('grid');
-                    setPage(1);
-                  }}
-                  aria-pressed={effectiveViewMode === 'grid'}
-                  className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
-                    effectiveViewMode === 'grid'
-                      ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
-                      : 'text-chocobo-muted hover:text-chocobo-light'
-                  }`}
-                >
-                  {isSparse ? `All ${activeSeries.cards.length}` : 'Grid'}
-                </button>
-              </div>
-            )}
+            <div
+              aria-hidden="true"
+              className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-chocobo-surface to-transparent"
+            />
           </div>
         </div>
+      </div>
+
+      {/* Sticky Quick-Jump #, Match Count, Copy Filter Link, and View Mode Toggle */}
+      <div className="sticky top-0 z-20 w-full bg-chocobo-surface/95 backdrop-blur-sm border border-chocobo-gold/30 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2 shadow-md shadow-black/25 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+          {/* Compact Numeric # Quick-Jump */}
+          <form
+            noValidate
+            onSubmit={handleQuickJump}
+            className="inline-flex items-center rounded-md border border-chocobo-gold/30 bg-chocobo-recessed focus-within:border-chocobo-gold focus-within:ring-1 focus-within:ring-chocobo-gold overflow-hidden"
+          >
+            <label
+              htmlFor={`quick-jump-${activeSeries.slug}`}
+              className="pl-2.5 pr-1 text-xs font-semibold text-chocobo-gold select-none"
+            >
+              #
+            </label>
+            <input
+              id={`quick-jump-${activeSeries.slug}`}
+              type="text"
+              inputMode="numeric"
+              enterKeyHint="go"
+              value={jumpInput}
+              onChange={(e) => {
+                setJumpInput(e.target.value);
+                if (jumpError) setJumpError(null);
+              }}
+              placeholder={activeSeries.serialMax.toString().padStart(padWidth, '0')}
+              aria-label={`Jump directly to serial number (${activeSeries.serialMin} to ${activeSeries.serialMax})`}
+              className="w-16 sm:w-16 min-h-[36px] sm:min-h-0 py-1 bg-transparent text-base sm:text-xs text-chocobo-light placeholder:text-chocobo-muted/55 tabular-nums focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold bg-chocobo-gold/15 text-chocobo-gold-bright hover:bg-chocobo-gold hover:text-chocobo-dark border-l border-chocobo-gold/25 transition-colors"
+            >
+              Jump
+            </button>
+          </form>
+
+          {jumpError ? (
+            <span role="alert" className="text-[11px] text-chocobo-gold-bright tabular-nums">
+              {jumpError}
+            </span>
+          ) : (
+            <span
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="text-xs text-chocobo-muted tabular-nums"
+            >
+              {effectiveViewMode === 'gallery' && !isGalleryShowingUnpulled
+                ? `${galleryDisplayCards.length.toLocaleString()} verified of ${activeSeries.cards.length.toLocaleString()}`
+                : `${filteredAndSortedCards.length.toLocaleString()} of ${activeSeries.cards.length.toLocaleString()}`}
+              <span className="sr-only"> cards shown</span>
+            </span>
+          )}
+
+          {(hasActiveFilters || effectiveViewMode === 'matrix') && (
+            <button
+              type="button"
+              onClick={handleCopyFilterLink}
+              className="inline-flex items-center min-h-[32px] sm:min-h-0 px-2 py-1 rounded border border-chocobo-gold/30 bg-chocobo-recessed text-[11px] font-medium text-chocobo-muted hover:text-chocobo-gold hover:border-chocobo-gold/60 transition-colors whitespace-nowrap"
+            >
+              {copiedFilterLink ? 'Copied!' : 'Copy Filter Link'}
+            </button>
+          )}
+        </div>
+
+        {(supportsWallView || isSparse || defaultViewForActive === 'gallery') && (
+          <div
+            className="inline-flex rounded-md border border-chocobo-gold/30 overflow-hidden text-xs font-medium bg-chocobo-recessed ml-auto"
+            role="group"
+            aria-label="View mode"
+          >
+            {(isSparse || viewMode === 'gallery') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('gallery');
+                  setPage(1);
+                }}
+                aria-pressed={effectiveViewMode === 'gallery'}
+                className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
+                  effectiveViewMode === 'gallery'
+                    ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
+                    : 'text-chocobo-muted hover:text-chocobo-light'
+                }`}
+              >
+                Found Gallery
+              </button>
+            )}
+            {supportsWallView && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('matrix');
+                  setPage(1);
+                }}
+                aria-pressed={effectiveViewMode === 'matrix'}
+                className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
+                  effectiveViewMode === 'matrix'
+                    ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
+                    : 'text-chocobo-muted hover:text-chocobo-light'
+                }`}
+              >
+                {activeSeries.serialMin}&ndash;{activeSeries.serialMax} Wall
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('grid');
+                setPage(1);
+              }}
+              aria-pressed={effectiveViewMode === 'grid'}
+              className={`min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
+                effectiveViewMode === 'grid'
+                  ? 'bg-chocobo-gold text-chocobo-dark font-semibold'
+                  : 'text-chocobo-muted hover:text-chocobo-light'
+              }`}
+            >
+              {isSparse ? `All ${activeSeries.cards.length}` : 'Grid'}
+            </button>
+          </div>
+        )}
       </div>
 
       {usePagination && (
@@ -1075,7 +1121,13 @@ export default function MultiTrackerGrid({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                <div
+                  className={`grid gap-2.5 sm:gap-4 ${
+                    visibleCards.length <= 9 && visibleCards.length % 3 === 0
+                      ? 'grid-cols-2 md:grid-cols-3'
+                      : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+                  }`}
+                >
                   {visibleCards.map(renderCardTile)}
                 </div>
               )}
@@ -1090,7 +1142,8 @@ export default function MultiTrackerGrid({
                   </h2>
                   <p className="text-xs text-chocobo-muted tabular-nums">
                     {activeSeries.foundCount} verified &middot;{' '}
-                    {Math.max(0, activeSeries.cards.length - activeSeries.foundCount)} unpulled
+                    {Math.max(0, activeSeries.cards.length - activeSeries.foundCount)}{' '}
+                    {hasCensusSlabs ? 'untracked' : 'unpulled'}
                   </p>
                 </div>
                 <CompactMatrixView

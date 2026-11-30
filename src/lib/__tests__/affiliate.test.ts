@@ -4,6 +4,7 @@ import {
   AFFILIATE_DISCLOSURE_SHORT,
   COMMUNITY_RESOURCE_LINKS,
   FEATURED_AFFILIATE_LINKS,
+  inferMarketplaceLabel,
   isAffiliateUrl,
   isMarketplaceUrl,
   resolveCardLinks,
@@ -72,6 +73,41 @@ describe('affiliate compliance helpers', () => {
     expect(resolved.pullSourceUrl).toBe('https://www.instagram.com/p/DLJPL2WviUe/');
     expect(resolved.marketplaceUrl).toBeNull();
     expect(resolved.isMarketplaceAffiliate).toBe(false);
+  });
+
+  it('recognizes Goldin, Fanatics Collect/PWCC, Heritage, Whatnot, and international eBay as non-affiliate marketplaces', () => {
+    const cases: Array<{ url: string; label: string }> = [
+      { url: 'https://goldin.co/item/the-one-ring-poster-016', label: 'Goldin' },
+      { url: 'https://www.fanaticscollect.com/weekly/123456', label: 'Fanatics Collect' },
+      { url: 'https://www.pwccmarketplace.com/items/4123456', label: 'Fanatics Collect' },
+      { url: 'https://comics.ha.com/itm/trading-cards/the-one-ring/a/12345', label: 'Heritage' },
+      { url: 'https://www.ha.com/itm/999', label: 'Heritage' },
+      { url: 'https://www.whatnot.com/listing/abc123', label: 'Whatnot' },
+      { url: 'https://www.ebay.co.uk/itm/1234567890', label: 'eBay' },
+      { url: 'https://www.ebay.de/itm/1234567890', label: 'eBay' },
+      { url: 'https://www.ebay.ca/itm/1234567890', label: 'eBay' },
+      { url: 'https://www.ebay.com.au/itm/1234567890', label: 'eBay' },
+      { url: 'https://www.ebay.fr/itm/1234567890', label: 'eBay' },
+      { url: 'https://www.ebay.jp/itm/1234567890', label: 'eBay' },
+    ];
+
+    for (const { url, label } of cases) {
+      expect(isMarketplaceUrl(url)).toBe(true);
+      expect(isAffiliateUrl(url)).toBe(false);
+      expect(inferMarketplaceLabel(url)).toBe(label);
+
+      const resolved = resolveCardLinks({ link: url });
+      expect(resolved.pullSourceUrl).toBeNull();
+      expect(resolved.marketplaceUrl).toBe(url);
+      expect(resolved.marketplaceLabel).toBe(label);
+      expect(resolved.isMarketplaceAffiliate).toBe(false);
+    }
+
+    // International eBay with EPN tracking params still registers as affiliate
+    const trackedUk = 'https://www.ebay.co.uk/itm/1234567890?campid=5339113954';
+    expect(isMarketplaceUrl(trackedUk)).toBe(true);
+    expect(isAffiliateUrl(trackedUk)).toBe(true);
+    expect(inferMarketplaceLabel(trackedUk)).toBe('eBay');
   });
 
   it('strips unsafe javascript: links defensively', () => {

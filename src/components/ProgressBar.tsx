@@ -3,9 +3,14 @@
 interface ProgressBarProps {
   current: number;
   total: number;
+  remainingLabel?: string;
 }
 
-export default function ProgressBar({ current, total }: ProgressBarProps) {
+export default function ProgressBar({
+  current,
+  total,
+  remainingLabel = 'unpulled',
+}: ProgressBarProps) {
   const percentage = total > 0 ? (current / total) * 100 : 0;
 
   return (
@@ -15,7 +20,7 @@ export default function ProgressBar({ current, total }: ProgressBarProps) {
           {current} / {total} Found
         </span>
         <span className="text-xs font-semibold text-chocobo-muted tabular-nums">
-          {percentage.toFixed(1)}% &middot; {Math.max(0, total - current)} unpulled
+          {percentage.toFixed(1)}% &middot; {Math.max(0, total - current)} {remainingLabel}
         </span>
       </div>
       <div className="w-full bg-chocobo-recessed rounded-full h-2.5 border border-chocobo-gold/30 overflow-hidden">

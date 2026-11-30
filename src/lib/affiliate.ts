@@ -54,9 +54,31 @@ export const COMMUNITY_RESOURCE_LINKS: CommunityResourceLink[] = [
 const MARKETPLACE_HOST_PATTERNS = [
   /(^|\.)ebay\.com$/i,
   /(^|\.)ebay\.us$/i,
+  /(^|\.)ebay\.co\.uk$/i,
+  /(^|\.)ebay\.de$/i,
+  /(^|\.)ebay\.ca$/i,
+  /(^|\.)ebay\.com\.au$/i,
+  /(^|\.)ebay\.fr$/i,
+  /(^|\.)ebay\.jp$/i,
   /(^|\.)amzn\.to$/i,
   /(^|\.)amazon\./i,
   /(^|\.)tcgplayer\.com$/i,
+  /(^|\.)goldin\.co$/i,
+  /(^|\.)fanaticscollect\.com$/i,
+  /(^|\.)pwccmarketplace\.com$/i,
+  /(^|\.)ha\.com$/i,
+  /(^|\.)whatnot\.com$/i,
+];
+
+const MARKETPLACE_LABEL_RULES: ReadonlyArray<{ pattern: RegExp; label: string }> = [
+  { pattern: /(^|\.)goldin\.co$/i, label: 'Goldin' },
+  { pattern: /(^|\.)fanaticscollect\.com$/i, label: 'Fanatics Collect' },
+  { pattern: /(^|\.)pwccmarketplace\.com$/i, label: 'Fanatics Collect' },
+  { pattern: /(^|\.)ha\.com$/i, label: 'Heritage' },
+  { pattern: /(^|\.)whatnot\.com$/i, label: 'Whatnot' },
+  { pattern: /(^|\.)ebay\.(com|us|co\.uk|de|ca|com\.au|fr|jp)$/i, label: 'eBay' },
+  { pattern: /(^|\.)tcgplayer\.com$/i, label: 'TCGplayer' },
+  { pattern: /(^|\.)(amzn\.to|amazon\.)/i, label: 'Amazon' },
 ];
 
 const AFFILIATE_HOST_PATTERNS = [
@@ -66,6 +88,25 @@ const AFFILIATE_HOST_PATTERNS = [
 ];
 
 const AFFILIATE_PARAM_KEYS = ['campid', 'mkevt', 'mkcid', 'tag'];
+
+export function inferMarketplaceLabel(rawUrl?: string | null, fallback?: string): string {
+  const defaultLabel = fallback?.trim() || 'Marketplace';
+  if (!rawUrl) return defaultLabel;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return defaultLabel;
+    }
+    for (const rule of MARKETPLACE_LABEL_RULES) {
+      if (rule.pattern.test(parsed.hostname)) {
+        return rule.label;
+      }
+    }
+    return defaultLabel;
+  } catch {
+    return defaultLabel;
+  }
+}
 
 export function isAffiliateUrl(rawUrl?: string | null): boolean {
   if (!rawUrl) return false;
@@ -137,17 +178,9 @@ export function resolveCardLinks(card: Pick<ChocoboCard, 'link' | 'sourceUrl' | 
     }
   }
 
-  let marketplaceLabel = card.marketplaceLabel?.trim() || 'Marketplace';
-  if (!card.marketplaceLabel && marketplaceUrl) {
-    const lower = marketplaceUrl.toLowerCase();
-    if (lower.includes('ebay.com') || lower.includes('ebay.us')) {
-      marketplaceLabel = 'eBay';
-    } else if (lower.includes('tcgplayer.com')) {
-      marketplaceLabel = 'TCGplayer';
-    } else if (lower.includes('amazon.') || lower.includes('amzn.to')) {
-      marketplaceLabel = 'Amazon';
-    }
-  }
+  const marketplaceLabel =
+    card.marketplaceLabel?.trim() ||
+    (marketplaceUrl ? inferMarketplaceLabel(marketplaceUrl) : 'Marketplace');
 
   return {
     pullSourceUrl,

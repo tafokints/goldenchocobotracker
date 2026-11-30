@@ -1,12 +1,18 @@
+import fs from 'fs';
+import path from 'path';
 import { ImageResponse } from 'next/og';
-import { NextRequest } from 'next/server';
-import { formatGradingDisplay } from '@/lib/grading';
+import { NextRequest, NextResponse } from 'next/server';
+import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
 import {
   GOLDEN_CHOCOBO_ICONIC_NUMBERS,
   getIconicLabel,
   normalizeIconicMap,
 } from '@/lib/iconic-numbers';
-import { getHydratedTracker } from '@/lib/multi-tracker';
+import {
+  getHydratedTracker,
+  listPublishedTrackers,
+  type SeriesWithCards,
+} from '@/lib/multi-tracker';
 import { computeCardStats } from '@/lib/stats';
 import {
   DEFAULT_CHOCOBO_THEME,
@@ -18,10 +24,121 @@ import { PULL_CHANNEL_LABELS, type ResolvedCard } from '@/lib/types';
 
 export const runtime = 'nodejs';
 
+const OG_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+};
+
 function hexAlpha(hex: string, alpha: number, fallback: string): string {
   const rgb = parseHexColor(hex);
   if (!rgb) return fallback;
   return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
+function loadLocalImageDataUri(imgPath?: string | null): string | null {
+  if (!imgPath || typeof imgPath !== 'string') return null;
+  const trimmed = imgPath.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' ? trimmed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (!trimmed.startsWith('/images/')) return null;
+  if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('\0')) {
+    return null;
+  }
+
+  try {
+    const imagesRoot = path.resolve(process.cwd(), 'public', 'images');
+    const fullPath = path.resolve(process.cwd(), 'public', trimmed.slice(1));
+    if (!fullPath.startsWith(`${imagesRoot}${path.sep}`)) {
+      return null;
+    }
+    if (!fs.existsSync(fullPath)) {
+      return null;
+    }
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) {
+      return null;
+    }
+
+    const ext = path.extname(fullPath).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.jpg' || ext === '.jpeg'
+            ? 'image/jpeg'
+            : null;
+    if (!mime) return null;
+
+    const buffer = fs.readFileSync(fullPath);
+    return `data:${mime};base64,${buffer.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+function renderStarIcon(fill: string) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill={fill}>
+      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+    </svg>
+  );
+}
+
+function renderLteIcon(fill: string) {
+  return (
+    <svg width="18" height="22" viewBox="0 0 18 22" fill="none">
+      <path
+        d="M15 3.5L3 9.5L15 15.5M3 19H15"
+        stroke={fill}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function computeSupplyEstimate(primarySeries?: SeriesWithCards | null): {
+  unattributedSlabs: number;
+  maxEstSealed: number | null;
+} {
+  const registryCensus = primarySeries?.registryCensus;
+  if (!primarySeries || !registryCensus || registryCensus.entries.length === 0) {
+    return { unattributedSlabs: 0, maxEstSealed: null };
+  }
+
+  const auditedServices = new Set(
+    registryCensus.entries.map((entry) => entry.service.trim().toUpperCase())
+  );
+  const totalAuditedPop = registryCensus.entries.reduce(
+    (sum, entry) => sum + Math.max(0, entry.totalGraded),
+    0
+  );
+  const trackedInAuditedServices = primarySeries.cards.filter(
+    (card) =>
+      card.found &&
+      card.grading &&
+      auditedServices.has(card.grading.service.trim().toUpperCase())
+  ).length;
+  const unattributedSlabs = Math.max(0, totalAuditedPop - trackedInAuditedServices);
+  if (unattributedSlabs <= 0) {
+    return { unattributedSlabs: 0, maxEstSealed: null };
+  }
+
+  const maxEstSealed = Math.max(
+    0,
+    primarySeries.totalCount - primarySeries.foundCount - unattributedSlabs
+  );
+  return { unattributedSlabs, maxEstSealed };
 }
 
 export async function GET(request: NextRequest) {
@@ -30,6 +147,209 @@ export async function GET(request: NextRequest) {
   const cardParam = searchParams.get('card');
   const trackerParam = searchParams.get('tracker')?.trim().toLowerCase();
   const seriesParam = searchParams.get('series')?.trim().toLowerCase();
+
+  // Multi-Tracker Neutral Hub OG Image (?view=hub)
+  if (view === 'hub' && cardParam === null) {
+    const publishedTrackers = await listPublishedTrackers();
+    const featured = publishedTrackers.slice(0, 2);
+    const totalSerialsTracked = publishedTrackers.reduce((sum, t) => sum + t.totalSerials, 0);
+    const totalVerified = publishedTrackers.reduce((sum, t) => sum + t.foundCount, 0);
+    const summaryText = `${publishedTrackers.length} Published Trackers · ${totalVerified.toLocaleString()} / ${totalSerialsTracked.toLocaleString()} Verified Serials`;
+
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '46px 54px',
+            background: 'linear-gradient(135deg, #0D0C10 0%, #18161E 56%, #111014 100%)',
+            color: '#F5EFE6',
+            fontFamily: 'Georgia, serif',
+            border: '8px solid #D6A73D',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  fontSize: 20,
+                  color: '#D6A73D',
+                  fontWeight: 700,
+                  letterSpacing: 3,
+                }}
+              >
+                <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+                  <circle cx="32" cy="32" r="24" stroke="#D6A73D" strokeWidth="4" />
+                  <path
+                    d="M27 20L24 44M40 20L37 44M19 27H45M18 37H44"
+                    stroke="#E8C468"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div style={{ display: 'flex' }}>SERIALIZED LEDGER</div>
+              </div>
+              <div style={{ display: 'flex', fontSize: 48, fontWeight: 700, lineHeight: 1.08 }}>
+                Multi-Set Serialized Card Trackers
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 24, width: '100%' }}>
+            {featured.map((item) => {
+              const itemPalette = resolveTrackerPalette({
+                bgHex: item.bgHex,
+                accentHex: item.accentHex,
+              });
+              const pct = item.totalSerials > 0 ? (item.foundCount / item.totalSerials) * 100 : 0;
+              const imgPath =
+                item.referenceImageUrl ||
+                (item.slug === DEFAULT_TRACKER_SLUG ? '/images/chocobo-01.jpg' : null);
+              const thumbUri = loadLocalImageDataUri(imgPath);
+              const countLine = `${item.foundCount} / ${item.totalSerials} Found (${pct.toFixed(1)}%)`;
+
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 20,
+                    padding: '22px 24px',
+                    borderRadius: 16,
+                    background: itemPalette.surfaceHex,
+                    border: `2px solid ${hexAlpha(itemPalette.accentHex, 0.5, 'rgba(214, 167, 61, 0.5)')}`,
+                    borderTop: `5px solid ${itemPalette.accentHex}`,
+                  }}
+                >
+                  {thumbUri && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 112,
+                        height: 156,
+                        borderRadius: 10,
+                        background: itemPalette.recessedHex,
+                        border: `1px solid ${hexAlpha(itemPalette.accentHex, 0.45, 'rgba(214, 167, 61, 0.45)')}`,
+                        padding: 4,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={thumbUri}
+                        alt=""
+                        width={104}
+                        height={148}
+                        style={{ width: 104, height: 148, objectFit: 'contain' }}
+                      />
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        fontSize: 15,
+                        color: itemPalette.accentBrightHex,
+                        letterSpacing: 1.5,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {(item.motifLabel || item.game).toUpperCase()}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        fontSize: 28,
+                        fontWeight: 700,
+                        color: itemPalette.fgHex,
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      {item.name}
+                    </div>
+                    <div style={{ display: 'flex', fontSize: 17, color: itemPalette.mutedHex }}>
+                      {item.setName}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          fontSize: 20,
+                          fontWeight: 700,
+                          color: itemPalette.accentBrightHex,
+                        }}
+                      >
+                        {countLine}
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          width: '100%',
+                          height: 12,
+                          borderRadius: 6,
+                          background: itemPalette.recessedHex,
+                          border: `1px solid ${hexAlpha(itemPalette.accentHex, 0.45, 'rgba(214, 167, 61, 0.45)')}`,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            width: `${Math.min(100, Math.max(item.foundCount > 0 ? 4 : 0, pct))}%`,
+                            height: '100%',
+                            background: itemPalette.accentHex,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderTop: '2px solid rgba(214, 167, 61, 0.3)',
+              paddingTop: 18,
+              fontSize: 20,
+            }}
+          >
+            <div style={{ display: 'flex', color: '#E8C468', fontWeight: 700 }}>{summaryText}</div>
+            <div style={{ display: 'flex', color: '#B5A694' }}>
+              Verified Pulls · Grading Censuses · Realized Sales
+            </div>
+          </div>
+        </div>
+      ),
+      {
+        width: 1200,
+        height: 630,
+        headers: OG_CACHE_HEADERS,
+      }
+    );
+  }
 
   let cards: ResolvedCard[];
   let trackerName = 'Golden Chocobo Tracker';
@@ -40,28 +360,33 @@ export async function GET(request: NextRequest) {
   let defaultSerialMax = 77;
   let matchedSeriesSerialMax: number | null = null;
   let selectedCard: ResolvedCard | undefined;
+  let referenceImagePath: string | null = '/images/chocobo-01.jpg';
+  let primarySeries: SeriesWithCards | null = null;
 
   const isCustomTracker = Boolean(trackerParam && trackerParam !== DEFAULT_TRACKER_SLUG);
 
   if (isCustomTracker && trackerParam) {
     const tracker = await getHydratedTracker(trackerParam);
     if (!tracker || !tracker.isPublished) {
-      return new Response('Tracker not found', { status: 404 });
+      return NextResponse.json({ error: 'Tracker not found' }, { status: 404 });
     }
 
     cards = tracker.series.flatMap((s) => s.cards);
+    primarySeries = tracker.series[0] ?? null;
     trackerName = tracker.name;
     brandHeader = (tracker.themeConfig.brandTitle || tracker.name).toUpperCase();
     setLabel = tracker.setName;
     iconicMap = normalizeIconicMap(tracker.seoConfig.iconicNumbers, {});
     palette = resolveTrackerPalette(tracker.themeConfig);
+    referenceImagePath = tracker.themeConfig.referenceImageUrl ?? null;
     defaultSerialMax = tracker.series.reduce(
       (max, s) => Math.max(max, s.serialMax),
       cards.length || 100
     );
 
-    if (cardParam) {
-      const id = parseInt(cardParam, 10);
+    if (cardParam !== null) {
+      const cleanCardParam = cardParam.trim();
+      const id = /^\d+$/.test(cleanCardParam) ? Number.parseInt(cleanCardParam, 10) : NaN;
       if (Number.isInteger(id)) {
         const targetSeries =
           (seriesParam ? tracker.series.find((s) => s.slug === seriesParam) : undefined) ??
@@ -76,11 +401,17 @@ export async function GET(request: NextRequest) {
   } else {
     cards = await getCards();
     defaultSerialMax = cards.length || 77;
-    if (cardParam) {
-      const id = parseInt(cardParam, 10);
+    if (cardParam !== null) {
+      const cleanCardParam = cardParam.trim();
+      const id = /^\d+$/.test(cleanCardParam) ? Number.parseInt(cleanCardParam, 10) : NaN;
       selectedCard = Number.isInteger(id) ? cards.find((c) => c.id === id) : undefined;
       matchedSeriesSerialMax = defaultSerialMax;
     }
+  }
+
+  // Strictly return HTTP 404 when ?card= is supplied but invalid or out of bounds
+  if (cardParam !== null && !selectedCard) {
+    return NextResponse.json({ error: 'Card not found' }, { status: 404 });
   }
 
   const stats = computeCardStats(cards, { iconicMap });
@@ -88,7 +419,7 @@ export async function GET(request: NextRequest) {
   const dividerBorder = `2px solid ${hexAlpha(palette.accentHex, 0.35, 'rgba(214, 167, 61, 0.35)')}`;
   const mutedColor = palette.mutedHex;
 
-  if (cardParam && selectedCard) {
+  if (cardParam !== null && selectedCard) {
     const serialMax = matchedSeriesSerialMax ?? defaultSerialMax;
     const padWidth = Math.max(2, serialMax.toString().length);
     const padded = selectedCard.id.toString().padStart(padWidth, '0');
@@ -100,6 +431,15 @@ export async function GET(request: NextRequest) {
     if (selectedCard.region) {
       provenanceBits.push(selectedCard.region);
     }
+
+    const isSighting = selectedCard.found && selectedCard.discoveryKind === 'first_sighting';
+    const statusLabel = !selectedCard.found ? 'UNPULLED' : isSighting ? 'SIGHTED' : 'FOUND';
+    const statusBg = !selectedCard.found
+      ? 'rgba(55, 65, 81, 0.82)'
+      : isSighting
+        ? 'rgba(146, 64, 14, 0.85)'
+        : 'rgba(22, 101, 52, 0.85)';
+    const statusColor = !selectedCard.found ? '#D1D5DB' : isSighting ? '#FDE68A' : '#86EFAC';
 
     const discoveryLine = selectedCard.found
       ? `${
@@ -116,13 +456,24 @@ export async function GET(request: NextRequest) {
         : 'This serialized MTG × Final Fantasy copy has not been reported yet.';
 
     const serialHeading = `#${padded} / ${serialMax}`;
-    const iconicHeading = iconic ? `★ ${iconic}` : null;
     const saleText =
       typeof selectedCard.price === 'number'
         ? `Sale: $${selectedCard.price.toLocaleString()}`
         : null;
     const gradeText = selectedCard.grading ? formatGradingDisplay(selectedCard.grading) : null;
+    const isBlackLabel = Boolean(
+      selectedCard.grading?.gradeLabel?.toLowerCase().includes('black label')
+    );
+    const subgradesCompact = formatSubgradesCompact(selectedCard.grading?.subgrades);
+    const subgradesText = subgradesCompact ? `Subs: ${subgradesCompact}` : null;
+    const certText = selectedCard.grading?.certNumber
+      ? `Cert #${selectedCard.grading.certNumber}`
+      : null;
     const foundFooterText = `${stats.foundCount}/${stats.totalCards} Found (${stats.foundPercentage.toFixed(1)}%)`;
+
+    const cardImageUri =
+      loadLocalImageDataUri(selectedCard.resolvedImage) ??
+      loadLocalImageDataUri(referenceImagePath);
 
     return new ImageResponse(
       (
@@ -131,103 +482,233 @@ export async function GET(request: NextRequest) {
             width: '100%',
             height: '100%',
             display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            padding: '56px 64px',
+            alignItems: 'stretch',
+            gap: 36,
+            padding: '44px 52px',
             background: `linear-gradient(135deg, ${palette.recessedHex} 0%, ${palette.surfaceHex} 58%, ${palette.bgHex} 100%)`,
             color: palette.fgHex,
             fontFamily: 'Georgia, serif',
             border: `8px solid ${palette.accentHex}`,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {/* Left Ledger Column */}
+          <div
+            style={{
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    fontSize: 22,
+                    color: palette.accentHex,
+                    fontWeight: 700,
+                    letterSpacing: 2,
+                  }}
+                >
+                  {brandHeader}
+                </div>
+                {isCustomTracker && (
+                  <div style={{ display: 'flex', fontSize: 16, color: mutedColor }}>{setLabel}</div>
+                )}
+              </div>
               <div
                 style={{
                   display: 'flex',
-                  fontSize: 26,
-                  color: palette.accentHex,
+                  fontSize: 20,
                   fontWeight: 700,
-                  letterSpacing: 2,
+                  padding: '7px 16px',
+                  borderRadius: 10,
+                  background: statusBg,
+                  color: statusColor,
+                  flexShrink: 0,
                 }}
               >
-                {brandHeader}
+                {statusLabel}
               </div>
-              {isCustomTracker && (
-                <div style={{ display: 'flex', fontSize: 18, color: mutedColor }}>{setLabel}</div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  fontSize: 74,
+                  fontWeight: 700,
+                  color: palette.accentHex,
+                  lineHeight: 1,
+                }}
+              >
+                {serialHeading}
+              </div>
+
+              {iconic && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 26,
+                    color: palette.accentBrightHex,
+                    fontWeight: 700,
+                  }}
+                >
+                  {renderStarIcon(palette.accentBrightHex)}
+                  <div style={{ display: 'flex' }}>{iconic}</div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', fontSize: 24, color: palette.fgHex, opacity: 0.94 }}>
+                {discoveryLine}
+              </div>
+
+              {provenanceBits.length > 0 && (
+                <div style={{ display: 'flex', fontSize: 19, color: mutedColor }}>
+                  {provenanceBits.join(' · ')}
+                </div>
+              )}
+
+              {(gradeText || subgradesText || certText) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    marginTop: 4,
+                    padding: '12px 16px',
+                    borderRadius: 12,
+                    background: hexAlpha(palette.recessedHex, 0.78, 'rgba(17, 16, 20, 0.78)'),
+                    border: `1px solid ${
+                      isBlackLabel
+                        ? palette.accentHex
+                        : hexAlpha(palette.accentHex, 0.35, 'rgba(214, 167, 61, 0.35)')
+                    }`,
+                  }}
+                >
+                  {gradeText && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        fontSize: 24,
+                        fontWeight: 700,
+                        color: isBlackLabel ? palette.accentBrightHex : '#60A5FA',
+                      }}
+                    >
+                      {gradeText}
+                    </div>
+                  )}
+                  {(subgradesText || certText) && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 18,
+                        fontSize: 18,
+                      }}
+                    >
+                      {subgradesText && (
+                        <div style={{ display: 'flex', color: '#BAE6FD', fontWeight: 700 }}>
+                          {subgradesText}
+                        </div>
+                      )}
+                      {certText && (
+                        <div style={{ display: 'flex', color: mutedColor }}>{certText}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
+
             <div
               style={{
                 display: 'flex',
-                fontSize: 24,
-                fontWeight: 700,
-                padding: '8px 20px',
-                borderRadius: 10,
-                background: selectedCard.found
-                  ? 'rgba(22, 101, 52, 0.85)'
-                  : 'rgba(55, 65, 81, 0.8)',
-                color: selectedCard.found ? '#86EFAC' : '#D1D5DB',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderTop: dividerBorder,
+                paddingTop: 18,
+                fontSize: 22,
               }}
             >
-              {selectedCard.found ? 'FOUND' : 'UNPULLED'}
+              <div style={{ display: 'flex', color: '#4ADE80', fontWeight: 700 }}>
+                {saleText || (selectedCard.found ? 'Verified Ledger Entry' : 'Awaiting Discovery')}
+              </div>
+              <div style={{ display: 'flex', color: palette.accentHex, fontWeight: 700 }}>
+                {foundFooterText}
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div
-              style={{
-                display: 'flex',
-                fontSize: 82,
-                fontWeight: 700,
-                color: palette.accentHex,
-                lineHeight: 1,
-              }}
-            >
-              {serialHeading}
-            </div>
-            {iconicHeading && (
-              <div
-                style={{
-                  display: 'flex',
-                  fontSize: 30,
-                  color: palette.accentBrightHex,
-                  fontWeight: 700,
-                }}
-              >
-                {iconicHeading}
-              </div>
-            )}
-            <div style={{ display: 'flex', fontSize: 28, color: palette.fgHex, opacity: 0.94 }}>
-              {discoveryLine}
-            </div>
-            {provenanceBits.length > 0 && (
-              <div style={{ display: 'flex', fontSize: 22, color: mutedColor }}>
-                {provenanceBits.join(' · ')}
-              </div>
-            )}
-          </div>
-
+          {/* Right Beveled Plinth Artwork / Slab Frame */}
           <div
             style={{
               display: 'flex',
-              justifyContent: 'space-between',
               alignItems: 'center',
-              borderTop: dividerBorder,
-              paddingTop: 24,
-              fontSize: 26,
+              justifyContent: 'center',
+              width: 352,
+              height: '100%',
+              flexShrink: 0,
             }}
           >
-            <div style={{ display: 'flex', gap: 36 }}>
-              {saleText && (
-                <div style={{ display: 'flex', color: '#4ADE80', fontWeight: 700 }}>{saleText}</div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 348,
+                height: 478,
+                padding: 14,
+                borderRadius: 16,
+                background: hexAlpha(palette.recessedHex, 0.92, '#111014'),
+                border: `2px solid ${hexAlpha(palette.accentHex, 0.6, 'rgba(214, 167, 61, 0.6)')}`,
+                boxShadow: '0 18px 42px rgba(0, 0, 0, 0.55)',
+              }}
+            >
+              {cardImageUri ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={cardImageUri}
+                  alt=""
+                  width={320}
+                  height={450}
+                  style={{
+                    width: 320,
+                    height: 450,
+                    objectFit: 'contain',
+                    borderRadius: 8,
+                  }}
+                />
+              ) : (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 10,
+                    width: 320,
+                    height: 450,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      fontSize: 56,
+                      fontWeight: 700,
+                      color: palette.accentHex,
+                    }}
+                  >
+                    {`#${padded}`}
+                  </div>
+                  <div style={{ display: 'flex', fontSize: 18, color: mutedColor }}>
+                    {`Serialized / ${serialMax}`}
+                  </div>
+                </div>
               )}
-              {gradeText && (
-                <div style={{ display: 'flex', color: '#60A5FA', fontWeight: 700 }}>{gradeText}</div>
-              )}
-            </div>
-            <div style={{ display: 'flex', color: palette.accentHex, fontWeight: 700 }}>
-              {foundFooterText}
             </div>
           </div>
         </div>
@@ -235,9 +716,7 @@ export async function GET(request: NextRequest) {
       {
         width: 1200,
         height: 630,
-        headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        },
+        headers: OG_CACHE_HEADERS,
       }
     );
   }
@@ -248,11 +727,21 @@ export async function GET(request: NextRequest) {
   const foundPercentText = `${stats.foundPercentage.toFixed(1)}%`;
   const medianSaleText =
     stats.medianPrice > 0 ? `$${Math.round(stats.medianPrice).toLocaleString()}` : 'N/A';
-  const remainingText = `${stats.remainingCount} Cards`;
+
+  const { unattributedSlabs, maxEstSealed } = computeSupplyEstimate(primarySeries);
+  const hasSupplyCensus = unattributedSlabs > 0 && maxEstSealed !== null;
+  const remainingPrimaryText = hasSupplyCensus
+    ? `${maxEstSealed} Est. Sealed`
+    : `${stats.remainingCount} Cards`;
+  const remainingSubText = hasSupplyCensus ? `${stats.remainingCount} Untracked` : null;
+
   const gradedPopText = `${stats.gradingStats.totalGraded} Graded`;
   const latestFindText = latestPull
     ? `#${latestPull.id.toString().padStart(overviewPadWidth, '0')}`
     : '—';
+  const homeArtworkUri = loadLocalImageDataUri(referenceImagePath);
+  const kpiBoxBg = hexAlpha(palette.recessedHex, 0.72, 'rgba(17, 16, 20, 0.72)');
+  const kpiBoxBorder = `1px solid ${hexAlpha(palette.accentHex, 0.3, 'rgba(214, 167, 61, 0.3)')}`;
 
   return new ImageResponse(
     (
@@ -261,121 +750,239 @@ export async function GET(request: NextRequest) {
           width: '100%',
           height: '100%',
           display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          padding: '56px 64px',
+          alignItems: 'stretch',
+          gap: 36,
+          padding: '44px 52px',
           background: `linear-gradient(135deg, ${palette.recessedHex} 0%, ${palette.surfaceHex} 55%, ${palette.bgHex} 100%)`,
           color: palette.fgHex,
           fontFamily: 'Georgia, serif',
           border: `8px solid ${palette.accentHex}`,
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div
-            style={{
-              display: 'flex',
-              fontSize: 22,
-              color: palette.accentHex,
-              letterSpacing: 2.5,
-              fontWeight: 700,
-            }}
-          >
-            {headline}
+        {/* Left Stats & Progress Column */}
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                fontSize: 19,
+                color: palette.accentHex,
+                letterSpacing: 2.2,
+                fontWeight: 700,
+              }}
+            >
+              {headline}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                fontSize: 48,
+                fontWeight: 700,
+                color: palette.fgHex,
+                lineHeight: 1.08,
+              }}
+            >
+              {trackerName}
+            </div>
           </div>
+
+          {/* Live Progress Bar */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 30,
+                fontWeight: 700,
+              }}
+            >
+              <div style={{ display: 'flex', color: palette.accentHex }}>{foundProgressText}</div>
+              <div style={{ display: 'flex', color: palette.accentBrightHex }}>
+                {foundPercentText}
+              </div>
+            </div>
+            <div
+              style={{
+                width: '100%',
+                height: 24,
+                background: hexAlpha(palette.fgHex, 0.14, 'rgba(255, 248, 240, 0.14)'),
+                borderRadius: 12,
+                border: `2px solid ${palette.accentHex}`,
+                display: 'flex',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  width: `${Math.min(100, Math.max(stats.foundCount > 0 ? 3 : 0, stats.foundPercentage))}%`,
+                  height: '100%',
+                  background: palette.accentHex,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* 2x2 KPI Grid */}
           <div
             style={{
               display: 'flex',
-              fontSize: 60,
-              fontWeight: 700,
-              color: palette.fgHex,
-              lineHeight: 1.06,
+              flexDirection: 'column',
+              gap: 14,
+              borderTop: dividerBorder,
+              paddingTop: 20,
             }}
           >
-            {trackerName}
+            <div style={{ display: 'flex', gap: 14 }}>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: kpiBoxBg,
+                  border: kpiBoxBorder,
+                }}
+              >
+                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>MEDIAN SALE</div>
+                <div style={{ display: 'flex', fontSize: 30, fontWeight: 700, color: '#4ADE80' }}>
+                  {medianSaleText}
+                </div>
+              </div>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: kpiBoxBg,
+                  border: kpiBoxBorder,
+                }}
+              >
+                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>
+                  REMAINING UNPULLED
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: hasSupplyCensus ? 26 : 30,
+                    fontWeight: 700,
+                    color: palette.accentHex,
+                  }}
+                >
+                  {hasSupplyCensus && renderLteIcon(palette.accentHex)}
+                  <div style={{ display: 'flex' }}>{remainingPrimaryText}</div>
+                </div>
+                {remainingSubText && (
+                  <div style={{ display: 'flex', fontSize: 14, color: mutedColor }}>
+                    {remainingSubText}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 14 }}>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: kpiBoxBg,
+                  border: kpiBoxBorder,
+                }}
+              >
+                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>GRADED POP</div>
+                <div style={{ display: 'flex', fontSize: 30, fontWeight: 700, color: '#60A5FA' }}>
+                  {gradedPopText}
+                </div>
+              </div>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: kpiBoxBg,
+                  border: kpiBoxBorder,
+                }}
+              >
+                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>LATEST FIND</div>
+                <div
+                  style={{ display: 'flex', fontSize: 30, fontWeight: 700, color: palette.fgHex }}
+                >
+                  {latestFindText}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Live Progress Bar */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Right Reference Artwork Plinth */}
+        {homeArtworkUri && (
           <div
             style={{
               display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 34,
-              fontWeight: 700,
-            }}
-          >
-            <div style={{ display: 'flex', color: palette.accentHex }}>{foundProgressText}</div>
-            <div style={{ display: 'flex', color: palette.accentBrightHex }}>{foundPercentText}</div>
-          </div>
-          <div
-            style={{
-              width: '100%',
-              height: 28,
-              background: hexAlpha(palette.fgHex, 0.14, 'rgba(255, 248, 240, 0.14)'),
-              borderRadius: 14,
-              border: `2px solid ${palette.accentHex}`,
-              display: 'flex',
-              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 352,
+              height: '100%',
+              flexShrink: 0,
             }}
           >
             <div
               style={{
                 display: 'flex',
-                width: `${Math.min(100, Math.max(stats.foundCount > 0 ? 3 : 0, stats.foundPercentage))}%`,
-                height: '100%',
-                background: palette.accentHex,
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 348,
+                height: 478,
+                padding: 14,
+                borderRadius: 16,
+                background: hexAlpha(palette.recessedHex, 0.92, '#111014'),
+                border: `2px solid ${hexAlpha(palette.accentHex, 0.6, 'rgba(214, 167, 61, 0.6)')}`,
+                boxShadow: '0 18px 42px rgba(0, 0, 0, 0.55)',
               }}
-            />
-          </div>
-        </div>
-
-        {/* KPI Strip */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            borderTop: dividerBorder,
-            paddingTop: 26,
-          }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', fontSize: 19, color: mutedColor }}>MEDIAN SALE</div>
-            <div style={{ display: 'flex', fontSize: 36, fontWeight: 700, color: '#4ADE80' }}>
-              {medianSaleText}
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', fontSize: 19, color: mutedColor }}>
-              REMAINING UNPULLED
-            </div>
-            <div
-              style={{ display: 'flex', fontSize: 36, fontWeight: 700, color: palette.accentHex }}
             >
-              {remainingText}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={homeArtworkUri}
+                alt=""
+                width={320}
+                height={450}
+                style={{
+                  width: 320,
+                  height: 450,
+                  objectFit: 'contain',
+                  borderRadius: 8,
+                }}
+              />
             </div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', fontSize: 19, color: mutedColor }}>GRADED POP</div>
-            <div style={{ display: 'flex', fontSize: 36, fontWeight: 700, color: '#60A5FA' }}>
-              {gradedPopText}
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', fontSize: 19, color: mutedColor }}>LATEST FIND</div>
-            <div style={{ display: 'flex', fontSize: 36, fontWeight: 700, color: palette.fgHex }}>
-              {latestFindText}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
     ),
     {
       width: 1200,
       height: 630,
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-      },
+      headers: OG_CACHE_HEADERS,
     }
   );
 }

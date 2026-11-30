@@ -66,7 +66,7 @@ export default function SiteHeader({
   };
 
   return (
-    <header className="relative z-40 w-full border-b border-chocobo-gold/20 bg-chocobo-dark">
+    <header className="relative z-40 w-full border-b border-chocobo-gold/20 bg-chocobo-dark pt-[env(safe-area-inset-top)]">
       {/* Top Bar sits above the mobile backdrop (z-20 > z-10) so it never dims */}
       <div className="relative z-20 bg-chocobo-dark">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-12 sm:h-14 flex items-center justify-between gap-3 sm:gap-4">

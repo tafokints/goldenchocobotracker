@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GradingSubgrades } from '@/db/schema';
+import type { GradeSnapshot, GradingSubgrades } from '@/db/schema';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { isoDateSchema, optionalSafeHttpUrlSchema, safeHttpUrlSchema } from '@/lib/validation';
 
@@ -20,6 +20,13 @@ export const submissionTypeSchema = z.enum([
 ]);
 
 export const discoveryKindSchema = z.enum(['original_pull', 'first_sighting', 'completed_sale']);
+
+export const verificationTierSchema = z.enum([
+  'photo_stamp_verified',
+  'slab_cert_verified',
+  'masked_op_confirmed',
+  'community_claim',
+]);
 
 export const pullChannelValueSchema = z.enum([
   'lgs',
@@ -365,6 +372,10 @@ export const reviewSubmissionSchema = z.object({
         .union([z.null(), z.literal(''), discoveryKindSchema])
         .optional()
         .transform((v) => (v === null ? null : v ? v : undefined)),
+      verificationTier: z
+        .union([z.null(), z.literal(''), verificationTierSchema])
+        .optional()
+        .transform((v) => (v === null ? null : v ? v : undefined)),
       pullChannel: z
         .union([z.null(), z.literal(''), pullChannelValueSchema])
         .optional()
@@ -394,6 +405,7 @@ export interface ModerationOverrideDraft {
   foundBy: string;
   dateFound: string;
   discoveryKind: string;
+  verificationTier: string;
   pullChannel: string;
   region: string;
   sourceUrl: string;
@@ -404,6 +416,7 @@ export interface ModerationOverrideDraft {
   platform: string;
   soldBy: string;
   soldTo: string;
+  soldRaw: boolean;
   gradingService: string;
   grade: string;
   gradeLabel: string;
@@ -471,6 +484,7 @@ export function createModerationDraftFromPayload(
     foundBy?: string;
     dateFound?: string;
     discoveryKind?: string;
+    verificationTier?: string;
     pullChannel?: string;
     region?: string;
     sourceUrl?: string;
@@ -481,6 +495,7 @@ export function createModerationDraftFromPayload(
     platform?: string;
     soldBy?: string;
     soldTo?: string;
+    gradeAtSale?: GradeSnapshot | null;
     gradingService?: string;
     grade?: number;
     gradeLabel?: string;
@@ -494,6 +509,7 @@ export function createModerationDraftFromPayload(
     foundBy: p.foundBy || '',
     dateFound: p.dateFound || '',
     discoveryKind: p.discoveryKind || '',
+    verificationTier: p.verificationTier || '',
     pullChannel: p.pullChannel || '',
     region: p.region || '',
     sourceUrl: p.sourceUrl || '',
@@ -504,6 +520,7 @@ export function createModerationDraftFromPayload(
     platform: p.platform || '',
     soldBy: p.soldBy || '',
     soldTo: p.soldTo || '',
+    soldRaw: p.gradeAtSale === null,
     gradingService: p.gradingService || '',
     grade: p.grade !== undefined ? String(p.grade) : '',
     gradeLabel: p.gradeLabel || '',
@@ -528,6 +545,7 @@ export function buildModerationOverridesPayload(
     foundBy?: string;
     dateFound?: string;
     discoveryKind?: string;
+    verificationTier?: string;
     pullChannel?: string;
     region?: string;
     sourceUrl?: string;
@@ -538,6 +556,7 @@ export function buildModerationOverridesPayload(
     platform?: string;
     soldBy?: string;
     soldTo?: string;
+    gradeAtSale?: GradeSnapshot | null;
     gradingService?: string;
     grade?: number;
     gradeLabel?: string;
@@ -562,10 +581,27 @@ export function buildModerationOverridesPayload(
     }
   }
 
+  let gradeAtSaleOverride: GradeSnapshot | null | undefined = undefined;
+  if (draft.soldRaw) {
+    if (original.gradeAtSale !== null) {
+      gradeAtSaleOverride = null;
+    }
+  } else if (original.gradeAtSale === null) {
+    const parsedGrade = Number(draft.grade.trim());
+    if (draft.gradingService.trim() && draft.grade.trim() !== '' && Number.isFinite(parsedGrade)) {
+      gradeAtSaleOverride = {
+        service: draft.gradingService.trim(),
+        grade: parsedGrade,
+        gradeLabel: draft.gradeLabel.trim() || undefined,
+      };
+    }
+  }
+
   return {
     foundBy: diffStringField(draft.foundBy, original.foundBy),
     dateFound: diffStringField(draft.dateFound, original.dateFound),
     discoveryKind: diffStringField(draft.discoveryKind, original.discoveryKind),
+    verificationTier: diffStringField(draft.verificationTier, original.verificationTier),
     pullChannel: diffStringField(draft.pullChannel, original.pullChannel),
     region: diffStringField(draft.region, original.region),
     sourceUrl: diffStringField(draft.sourceUrl, original.sourceUrl),
@@ -576,6 +612,7 @@ export function buildModerationOverridesPayload(
     platform: diffStringField(draft.platform, original.platform),
     soldBy: diffStringField(draft.soldBy, original.soldBy),
     soldTo: diffStringField(draft.soldTo, original.soldTo),
+    gradeAtSale: gradeAtSaleOverride,
     gradingService: diffStringField(draft.gradingService, original.gradingService),
     grade: diffNumberField(draft.grade, original.grade),
     gradeLabel: diffStringField(draft.gradeLabel, original.gradeLabel),
