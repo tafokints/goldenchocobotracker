@@ -74,7 +74,7 @@ export default function DefaultSiteChrome({ children, slot }: DefaultSiteChromeP
     return (
       <div data-default-chrome="1" className="contents">
         <AffiliateDisclosure />
-        <SiteHeader />
+        <SiteHeader hasTopBanner={true} />
       </div>
     );
   }

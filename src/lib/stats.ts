@@ -446,13 +446,30 @@ export function computeCardStats(
   const highestPrice = prices.length > 0 ? Math.max(...prices) : 0;
   const lowestPrice = prices.length > 0 ? Math.min(...prices) : 0;
 
-  // Raw vs. Graded pricing comparison (respecting gradeAtSale when explicitly recorded)
-  const rawPrices = pricedCards
-    .filter((c) => !isPricedCardGradedAtSale(c))
-    .map((c) => c.price);
-  const gradedPrices = pricedCards
-    .filter((c) => isPricedCardGradedAtSale(c))
-    .map((c) => c.price);
+  // Raw vs. Graded pricing comparison across all deduplicated realized sales
+  // (falling back to latest card price for cards without dated priceHistory entries)
+  const rawPrices: number[] = [];
+  const gradedPrices: number[] = [];
+  for (const card of pricedCards) {
+    const dedupedSales = dedupeCardPriceHistory(card.priceHistory);
+    if (dedupedSales.length > 0) {
+      for (const entry of dedupedSales) {
+        const entryGraded =
+          entry.gradeAtSale !== undefined
+            ? Boolean(entry.gradeAtSale)
+            : Boolean(card.grading);
+        if (entryGraded) {
+          gradedPrices.push(entry.price);
+        } else {
+          rawPrices.push(entry.price);
+        }
+      }
+    } else if (isPricedCardGradedAtSale(card)) {
+      gradedPrices.push(card.price);
+    } else {
+      rawPrices.push(card.price);
+    }
+  }
   const rawMedian = computeMedian(rawPrices);
   const gradedMedian = computeMedian(gradedPrices);
   const rawAverage =

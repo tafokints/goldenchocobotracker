@@ -3,14 +3,17 @@ import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import AffiliateLinks from '@/components/AffiliateLinks';
 import CardImageZoom, { CopyCertButton } from '@/components/CardImageZoom';
+import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
 import CopyLinkButton from '@/components/CopyLinkButton';
+import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
 import { resolveCardLinks } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
 import { formatGradingDisplay } from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { getIconicLabel, isIconicNumber } from '@/lib/iconic-numbers';
+import { getHydratedTracker } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
-import { getCardById, getCards } from '@/lib/tracker-store';
+import { DEFAULT_TRACKER_SLUG, getCardById, getCards } from '@/lib/tracker-store';
 import { PULL_CHANNEL_LABELS } from '@/lib/types';
 import { TOTAL_CHOCOBO_CARDS } from '@/lib/validation';
 
@@ -88,11 +91,17 @@ export default async function CardPage({ params }: CardPageProps) {
     permanentRedirect(`/card/${parsed.padded}`);
   }
 
-  const allCards = await getCards();
+  const [allCards, tracker] = await Promise.all([
+    getCards(),
+    getHydratedTracker(DEFAULT_TRACKER_SLUG).catch(() => null),
+  ]);
   const card = allCards.find((item) => item.id === parsed.id) ?? null;
   if (!card) {
     notFound();
   }
+  const useDbAffiliates = Boolean(
+    tracker && tracker.affiliateConfig && tracker.affiliateConfig.length > 0
+  );
 
   const { pullSourceUrl, marketplaceUrl, marketplaceLabel, isMarketplaceAffiliate } =
     resolveCardLinks(card);
@@ -242,6 +251,27 @@ export default async function CardPage({ params }: CardPageProps) {
                     path={`/card/${parsed.padded}`}
                     label="Copy Share Link"
                     className="inline-flex items-center justify-center min-h-[40px] sm:min-h-0 border border-chocobo-gold/60 hover:bg-chocobo-gold/15 text-chocobo-light text-xs font-semibold py-2 sm:py-1.5 px-3.5 sm:px-3 rounded transition-colors"
+                  />
+                  <ConsignmentQuoteButton
+                    trackerSlug={DEFAULT_TRACKER_SLUG}
+                    trackerName="Golden Chocobo"
+                    serialNumber={card.id}
+                    padWidth={2}
+                    defaultCondition={
+                      card.grading ? formatGradingDisplay(card.grading) : 'Ungraded / Raw'
+                    }
+                    defaultValueBand={
+                      card.grading || (card.price && card.price >= 100_000)
+                        ? '$150,000+'
+                        : '$50,000 – $150,000'
+                    }
+                    defaultInquiryType="sell_consign"
+                    buttonLabel={
+                      card.found
+                        ? 'Sell / Consign Quotes →'
+                        : `Pulled #${parsed.padded}? Get Quotes →`
+                    }
+                    buttonClassName="inline-flex items-center justify-center min-h-[40px] sm:min-h-0 border border-chocobo-light/20 bg-chocobo-recessed hover:border-chocobo-gold/60 hover:text-chocobo-gold text-chocobo-light text-xs font-semibold py-2 sm:py-1.5 px-3.5 sm:px-3 rounded transition-colors"
                   />
                 </div>
               </div>
@@ -524,7 +554,16 @@ export default async function CardPage({ params }: CardPageProps) {
           )}
         </div>
 
-        <AffiliateLinks />
+        {useDbAffiliates && tracker ? (
+          <TrackerAffiliateSection
+            setName={tracker.setName}
+            affiliateLinksEnabled={tracker.affiliateLinksEnabled}
+            affiliateLinks={tracker.affiliateConfig}
+            communityLinks={tracker.communityLinks}
+          />
+        ) : (
+          <AffiliateLinks />
+        )}
       </main>
     </>
   );

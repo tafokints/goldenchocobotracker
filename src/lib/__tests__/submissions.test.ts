@@ -677,7 +677,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
     };
 
     const pendingSubmissionRow = {
-      id: 'sub-ring-063',
+      id: '11111111-1111-4111-8111-111111111163',
       trackerId: 'tracker-one-ring-uuid',
       seriesId: 'series-one-ring-uuid',
       serialNumber: 63,
@@ -761,20 +761,23 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
       }))
     );
 
-    const req = new NextRequest('http://localhost:3000/api/admin/submissions/sub-ring-063', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        decision: 'approve',
-        overrides: {
-          foundBy: null,
-          gradeLabel: null,
-        },
-      }),
-    });
+    const req = new NextRequest(
+      'http://localhost:3000/api/admin/submissions/11111111-1111-4111-8111-111111111163',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision: 'approve',
+          overrides: {
+            foundBy: null,
+            gradeLabel: null,
+          },
+        }),
+      }
+    );
 
     const res = await adminReviewSubmission(req, {
-      params: Promise.resolve({ id: 'sub-ring-063' }),
+      params: Promise.resolve({ id: '11111111-1111-4111-8111-111111111163' }),
     });
     expect(res.status).toBe(200);
 
@@ -855,7 +858,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
     };
 
     const saleSubmissionRow = {
-      id: 'sub-sale-059',
+      id: '11111111-1111-4111-8111-111111111159',
       trackerId: 'tracker-one-ring-uuid',
       seriesId: 'series-one-ring-uuid',
       serialNumber: 59,
@@ -917,14 +920,17 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
       resolvedImage: null,
     });
 
-    const req = new NextRequest('http://localhost:3000/api/admin/submissions/sub-sale-059', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision: 'approve' }),
-    });
+    const req = new NextRequest(
+      'http://localhost:3000/api/admin/submissions/11111111-1111-4111-8111-111111111159',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: 'approve' }),
+      }
+    );
 
     const res = await adminReviewSubmission(req, {
-      params: Promise.resolve({ id: 'sub-sale-059' }),
+      params: Promise.resolve({ id: '11111111-1111-4111-8111-111111111159' }),
     });
     expect(res.status).toBe(200);
     const [, patchArg] = mockApplyCardPatch.mock.calls[0];
@@ -1050,7 +1056,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
 
     // 1. Cert present, no tier set -> auto-defaults to slab_cert_verified & forwards accentHex + first_sighting
     await runApproval({
-      id: 'sub-cert-auto',
+      id: '22222222-2222-4222-8222-222222222201',
       payloadJson: {
         discoveryKind: 'first_sighting',
         gradingService: 'PSA',
@@ -1067,7 +1073,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
 
     // 2. Photo present without cert -> auto-defaults to photo_stamp_verified
     await runApproval({
-      id: 'sub-photo-auto',
+      id: '22222222-2222-4222-8222-222222222202',
       payloadJson: {
         discoveryKind: 'original_pull',
         foundBy: 'LocalLGS',
@@ -1079,7 +1085,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
 
     // 3. Explicit moderator override takes precedence over auto-default
     await runApproval({
-      id: 'sub-explicit-override',
+      id: '22222222-2222-4222-8222-222222222203',
       payloadJson: {
         discoveryKind: 'original_pull',
         foundBy: 'RedditOP',
@@ -1091,6 +1097,21 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
       },
     });
     expect(mockApplyCardPatch.mock.calls[2][1].verificationTier).toBe('masked_op_confirmed');
+
+    // 4. Rejects malformed non-UUID IDs cleanly with 400 before hitting Postgres
+    mockRequireAdmin.mockResolvedValueOnce({
+      ok: true,
+      session: { user: { githubId: 'admin-1', githubLogin: 'tafokints', isAdmin: true } },
+    });
+    const badIdReq = new NextRequest('http://localhost:3000/api/admin/submissions/not-a-uuid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve' }),
+    });
+    const badIdRes = await adminReviewSubmission(badIdReq, {
+      params: Promise.resolve({ id: 'not-a-uuid' }),
+    });
+    expect(badIdRes.status).toBe(400);
   });
 });
 

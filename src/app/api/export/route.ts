@@ -125,6 +125,7 @@ export async function GET(request: NextRequest) {
         },
         {
           headers: {
+            'Content-Disposition': `attachment; filename="${trackerSlug}-export.json"`,
             'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
           },
         }

@@ -1,11 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import AffiliateLinks from '@/components/AffiliateLinks';
+import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
 import LazyStatsCharts from '@/components/LazyStatsCharts';
+import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
+import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { formatCompactUsd } from '@/lib/format';
+import { getHydratedTracker } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
-import { buildPopulationReport, computeCardStats } from '@/lib/stats';
-import { getCards } from '@/lib/tracker-store';
+import {
+  buildPopulationReport,
+  computeCardStats,
+  getLatestSaleGradeDisplay,
+} from '@/lib/stats';
+import { DEFAULT_TRACKER_SLUG, getCards } from '@/lib/tracker-store';
 
 export const revalidate = 300;
 
@@ -29,9 +37,15 @@ export const metadata: Metadata = {
 };
 
 export default async function StatsPage() {
-  const cards = await getCards();
+  const [cards, tracker] = await Promise.all([
+    getCards(),
+    getHydratedTracker(DEFAULT_TRACKER_SLUG).catch(() => null),
+  ]);
   const stats = computeCardStats(cards);
   const popReport = buildPopulationReport(cards);
+  const useDbAffiliates = Boolean(
+    tracker && tracker.affiliateConfig && tracker.affiliateConfig.length > 0
+  );
 
   const firstMonth = stats.findsByMonth[0]?.month ?? '2025-06';
   const latestMonth =
@@ -70,21 +84,35 @@ export default async function StatsPage() {
               Verified pull velocity, reported sale medians, raw vs. graded premiums, and iconic serials.
             </p>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3 text-xs w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
             <a
               href="/api/export?format=csv"
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/60 hover:bg-chocobo-gold hover:text-chocobo-dark text-chocobo-gold font-semibold py-2 sm:py-1.5 px-3 rounded transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/60 hover:bg-chocobo-gold hover:text-chocobo-dark text-chocobo-gold font-semibold py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
             >
               Download CSV
             </a>
             <a
+              href="/api/export?format=events-csv"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
+            >
+              Sales CSV
+            </a>
+            <a
+              href="/api/export?format=json"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
+            >
+              Download JSON
+            </a>
+            <a
               href="/feed.xml"
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-muted hover:text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-muted hover:text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
             >
               RSS Feed
             </a>
           </div>
         </div>
+
+        <TrackerSponsorBanner sponsor={tracker?.sponsorConfig} />
 
         {stats.foundCount === 0 ? (
           <div className="text-center text-chocobo-muted py-12">
@@ -96,7 +124,7 @@ export default async function StatsPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
               <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
                 <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Cards Found</p>
-                <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+                <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
                   {stats.foundCount}/{stats.totalCards}
                 </p>
                 <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
@@ -106,7 +134,7 @@ export default async function StatsPage() {
 
               <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
                 <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Median Sale</p>
-                <p className="font-display text-xl sm:text-3xl font-bold text-emerald-400 mt-1 sm:mt-1.5 tabular-nums">
+                <p className="font-sans text-xl sm:text-3xl font-bold text-emerald-400 mt-1 sm:mt-1.5 tabular-nums">
                   ${Math.round(stats.medianPrice).toLocaleString()}
                 </p>
                 <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1">
@@ -116,7 +144,7 @@ export default async function StatsPage() {
 
               <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
                 <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Average Sale</p>
-                <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+                <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
                   ${Math.round(stats.averagePrice).toLocaleString()}
                 </p>
                 <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
@@ -125,8 +153,8 @@ export default async function StatsPage() {
               </div>
 
               <div className="bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
-                <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Graded Pop</p>
-                <p className="font-display text-xl sm:text-3xl font-bold text-sky-400 mt-1 sm:mt-1.5 tabular-nums">
+                <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Tracked Slabs</p>
+                <p className="font-sans text-xl sm:text-3xl font-bold text-sky-400 mt-1 sm:mt-1.5 tabular-nums">
                   {stats.gradingStats.totalGraded}
                 </p>
                 <p className="text-[11px] sm:text-xs text-chocobo-muted mt-1 tabular-nums">
@@ -136,7 +164,7 @@ export default async function StatsPage() {
 
               <div className="col-span-2 sm:col-span-1 bg-chocobo-surface p-3.5 sm:p-4 rounded-lg border border-chocobo-gold/30">
                 <p className="text-[11px] sm:text-xs font-medium text-chocobo-muted">Pull Pace</p>
-                <p className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
+                <p className="font-sans text-xl sm:text-3xl font-bold text-chocobo-gold mt-1 sm:mt-1.5 tabular-nums">
                   {stats.discoveryVelocity.avgDaysBetweenPulls !== null
                     ? `${stats.discoveryVelocity.avgDaysBetweenPulls.toFixed(1)}d`
                     : '—'}
@@ -178,7 +206,7 @@ export default async function StatsPage() {
                     <p className="text-xs font-medium text-chocobo-muted">
                       Ungraded (Raw) &middot; {stats.rawVsGraded.rawCount} priced sales
                     </p>
-                    <p className="font-display text-2xl font-bold text-chocobo-gold mt-1 tabular-nums">
+                    <p className="font-sans text-2xl font-bold text-chocobo-gold mt-1 tabular-nums">
                       Median: ${Math.round(stats.rawVsGraded.rawMedian).toLocaleString()}
                     </p>
                     <p className="text-xs text-chocobo-muted mt-0.5 tabular-nums">
@@ -187,15 +215,30 @@ export default async function StatsPage() {
                   </div>
                   <div className="bg-chocobo-recessed border border-sky-400/25 rounded-md p-4">
                     <p className="text-xs font-medium text-sky-300">
-                      Graded (PSA / BGS / CGC / TAG) &middot; {stats.rawVsGraded.gradedCount} priced sales
+                      Graded (PSA / BGS / CGC / TAG / SGC) &middot; {stats.rawVsGraded.gradedCount} priced sales
                     </p>
-                    <p className="font-display text-2xl font-bold text-sky-400 mt-1 tabular-nums">
+                    <p className="font-sans text-2xl font-bold text-sky-400 mt-1 tabular-nums">
                       Median: ${Math.round(stats.rawVsGraded.gradedMedian).toLocaleString()}
                     </p>
                     <p className="text-xs text-chocobo-muted mt-0.5 tabular-nums">
                       Average: ${Math.round(stats.rawVsGraded.gradedAverage).toLocaleString()}
                     </p>
                   </div>
+                </div>
+                <div className="mt-3 pt-3 border-t border-chocobo-gold/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <p className="text-chocobo-muted">
+                    Own a raw or slabbed Golden Chocobo? Compare confidential grading prep, vault,
+                    or multi-house auction consignment quotes.
+                  </p>
+                  <ConsignmentQuoteButton
+                    trackerSlug={DEFAULT_TRACKER_SLUG}
+                    trackerName="Golden Chocobo"
+                    padWidth={2}
+                    defaultValueBand="$50,000 – $150,000"
+                    defaultInquiryType="sell_consign"
+                    buttonLabel="Get Confidential Quotes →"
+                    buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[36px] text-xs font-semibold px-3 py-1.5 rounded border border-chocobo-gold/50 bg-chocobo-recessed text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
+                  />
                 </div>
               </section>
             )}
@@ -444,7 +487,7 @@ export default async function StatsPage() {
                         className={`inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
                           item.found
                             ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-amber-950/70 text-amber-200 border border-chocobo-gold/30'
+                            : 'bg-chocobo-gold/15 text-chocobo-gold-bright border border-chocobo-gold/40'
                         }`}
                       >
                         {item.found ? 'Found' : 'Unpulled'}
@@ -599,6 +642,7 @@ export default async function StatsPage() {
                   <div className="divide-y divide-chocobo-gold/10 text-sm">
                     {stats.highestPriced.map((card) => {
                       const paddedId = card.id.toString().padStart(2, '0');
+                      const gradeLabel = getLatestSaleGradeDisplay(card);
                       return (
                         <div key={card.id} className="flex justify-between items-center gap-2 py-2">
                           <Link
@@ -608,7 +652,12 @@ export default async function StatsPage() {
                             <span className="font-display font-bold text-chocobo-gold mr-1.5">
                               #{paddedId}
                             </span>
-                            {card.foundBy || 'Unknown'}
+                            <span className="text-chocobo-light/90">{gradeLabel}</span>
+                            {card.priceDate && (
+                              <span className="text-xs text-chocobo-muted ml-1.5 tabular-nums">
+                                &middot; {card.priceDate}
+                              </span>
+                            )}
                           </Link>
                           <span className="text-emerald-400 font-semibold tabular-nums shrink-0">
                             ${card.price?.toLocaleString()}
@@ -626,6 +675,7 @@ export default async function StatsPage() {
                   <div className="divide-y divide-chocobo-gold/10 text-sm">
                     {stats.lowestPriced.map((card) => {
                       const paddedId = card.id.toString().padStart(2, '0');
+                      const gradeLabel = getLatestSaleGradeDisplay(card);
                       return (
                         <div key={card.id} className="flex justify-between items-center gap-2 py-2">
                           <Link
@@ -635,7 +685,12 @@ export default async function StatsPage() {
                             <span className="font-display font-bold text-chocobo-gold mr-1.5">
                               #{paddedId}
                             </span>
-                            {card.foundBy || 'Unknown'}
+                            <span className="text-chocobo-light/90">{gradeLabel}</span>
+                            {card.priceDate && (
+                              <span className="text-xs text-chocobo-muted ml-1.5 tabular-nums">
+                                &middot; {card.priceDate}
+                              </span>
+                            )}
                           </Link>
                           <span className="text-chocobo-gold font-semibold tabular-nums shrink-0">
                             ${card.price?.toLocaleString()}
@@ -650,7 +705,16 @@ export default async function StatsPage() {
           </div>
         )}
 
-        <AffiliateLinks />
+        {useDbAffiliates && tracker ? (
+          <TrackerAffiliateSection
+            setName={tracker.setName}
+            affiliateLinksEnabled={tracker.affiliateLinksEnabled}
+            affiliateLinks={tracker.affiliateConfig}
+            communityLinks={tracker.communityLinks}
+          />
+        ) : (
+          <AffiliateLinks />
+        )}
       </main>
     </>
   );

@@ -86,6 +86,10 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
   const rootStyle = buildRootPaletteStyle(tracker.themeConfig);
   const brandTitle = tracker.themeConfig.brandTitle || tracker.name;
   const baseHref = `/t/${tracker.slug}`;
+  const activeMerchants = Array.from(
+    new Set(tracker.affiliateConfig.map((link) => link.merchant))
+  );
+  const showAffiliateBanner = tracker.affiliateLinksEnabled && activeMerchants.length > 0;
 
   return (
     <div
@@ -93,10 +97,11 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
       className="min-h-screen flex flex-col bg-chocobo-dark text-chocobo-light"
     >
       <style dangerouslySetInnerHTML={{ __html: rootStyle }} />
-      {tracker.affiliateLinksEnabled && <AffiliateDisclosure />}
+      {showAffiliateBanner && <AffiliateDisclosure merchants={activeMerchants} />}
       <SiteHeader
         brandName={brandTitle}
         brandHref={baseHref}
+        hasTopBanner={showAffiliateBanner}
         navItems={[
           { href: baseHref, label: 'Tracker', matchExact: true },
           { href: `${baseHref}/stats`, label: 'Stats' },

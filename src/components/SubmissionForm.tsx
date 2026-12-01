@@ -119,7 +119,7 @@ const INPUT_CLASS =
   'w-full bg-chocobo-recessed text-chocobo-light placeholder:text-chocobo-muted/65 border border-chocobo-gold/30 focus:outline-none focus:border-chocobo-gold rounded py-2.5 px-3';
 
 const COMPACT_INPUT_CLASS =
-  'w-full bg-chocobo-recessed text-chocobo-light placeholder:text-chocobo-muted/65 border border-chocobo-gold/30 focus:outline-none focus:border-chocobo-gold rounded py-2 px-3 text-sm';
+  'w-full bg-chocobo-recessed text-chocobo-light placeholder:text-chocobo-muted/65 border border-chocobo-gold/30 focus:outline-none focus:border-chocobo-gold rounded py-2 px-3 text-base sm:text-sm';
 
 function filterGradeLabelsForNumericGrade(gradeStr: string): string[] {
   const numeric = parseFloat(gradeStr);
@@ -825,6 +825,8 @@ export default function SubmissionForm({
             trackerName={seriesName}
             seriesSlug={seriesSlug}
             serialNumber={receipt.serialNumber}
+            padWidth={padWidth}
+            turnstileSiteKey={turnstileSiteKey}
             buttonLabel="Request Quotes →"
             buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[38px] text-xs font-semibold px-3.5 py-2 rounded border border-chocobo-gold/50 bg-chocobo-surface text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
           />
@@ -1023,7 +1025,7 @@ export default function SubmissionForm({
                     onClick={() => handleSubmissionTypeChange('price_sale')}
                     className="inline-flex items-center px-2.5 py-1 rounded bg-chocobo-gold/20 hover:bg-chocobo-gold/30 border border-chocobo-gold/55 text-chocobo-gold-bright font-semibold transition-colors"
                   >
-                    Switch to Report Sale / Grading
+                    Switch to Report Sale
                   </button>
                   <button
                     type="button"

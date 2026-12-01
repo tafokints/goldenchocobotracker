@@ -1,19 +1,28 @@
 import AffiliateLinks from '@/components/AffiliateLinks';
 import LatestActivityStrip from '@/components/LatestActivityStrip';
 import ProgressBar from '@/components/ProgressBar';
+import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
 import TrackerGrid from '@/components/TrackerGrid';
+import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { buildRecentActivity } from '@/lib/activity';
+import { getHydratedTracker } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
-import { getCards } from '@/lib/tracker-store';
+import { DEFAULT_TRACKER_SLUG, getCards } from '@/lib/tracker-store';
 
 export const revalidate = 300;
 
 export default async function HomePage() {
-  const cards = await getCards();
+  const [cards, tracker] = await Promise.all([
+    getCards(),
+    getHydratedTracker(DEFAULT_TRACKER_SLUG).catch(() => null),
+  ]);
   const recentActivity = buildRecentActivity(cards, { limit: 6 });
 
   const foundCount = cards.filter((card) => card.found).length;
   const totalCount = cards.length;
+  const useDbAffiliates = Boolean(
+    tracker && tracker.affiliateConfig && tracker.affiliateConfig.length > 0
+  );
 
   const structuredData = {
     '@context': 'https://schema.org',
@@ -59,10 +68,21 @@ export default async function HomePage() {
         {/* Collapsible Single-Row Latest Activity Ticker */}
         <LatestActivityStrip events={recentActivity} />
 
+        <TrackerSponsorBanner sponsor={tracker?.sponsorConfig} />
+
         {/* Unified Dark Toolbar + Grid / 1-77 Wall */}
         <TrackerGrid initialCards={cards} />
 
-        <AffiliateLinks />
+        {useDbAffiliates && tracker ? (
+          <TrackerAffiliateSection
+            setName={tracker.setName}
+            affiliateLinksEnabled={tracker.affiliateLinksEnabled}
+            affiliateLinks={tracker.affiliateConfig}
+            communityLinks={tracker.communityLinks}
+          />
+        ) : (
+          <AffiliateLinks />
+        )}
       </main>
     </>
   );

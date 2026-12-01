@@ -67,7 +67,7 @@ function matchesCardSearch(
 ): boolean {
   if (!rawQuery) return true;
 
-  const isExplicitSerialQuery = /^#\d+(?:\/\d+)?$/.test(rawQuery);
+  const isExplicitSerialQuery = /^(?:#\d+(?:\/\d+)?|\d+\/\d+)$/.test(rawQuery);
   const normalizedSerialQuery = rawQuery
     .replace(/^#+/, '')
     .replace(/\/\d+$/, '')
@@ -119,12 +119,25 @@ function matchesCardSearch(
     ) {
       return true;
     }
+    const normalizedGradeQuery = rawQuery.replace(/\bbeckett\b/g, 'bgs');
+    const compactGradeQuery = normalizedGradeQuery.replace(/\s+/g, '');
     const serviceGrade = `${card.grading.service} ${card.grading.grade}`.toLowerCase();
-    if (serviceGrade.includes(rawQuery)) return true;
-    if (formatMatrixGradeShort(card.grading).toLowerCase().includes(rawQuery)) return true;
-    if (card.grading.service.toLowerCase().includes(rawQuery)) return true;
-    if (card.grading.gradeLabel?.toLowerCase().includes(rawQuery)) return true;
-    if (formatGradingDisplay(card.grading).toLowerCase().includes(rawQuery)) return true;
+    const matrixShort = formatMatrixGradeShort(card.grading).toLowerCase();
+    const displayGrade = formatGradingDisplay(card.grading).toLowerCase();
+    const serviceLower = card.grading.service.toLowerCase();
+
+    if (
+      serviceGrade.includes(normalizedGradeQuery) ||
+      serviceGrade.replace(/\s+/g, '').includes(compactGradeQuery) ||
+      matrixShort.includes(normalizedGradeQuery) ||
+      matrixShort.replace(/\s+/g, '').includes(compactGradeQuery) ||
+      serviceLower.includes(normalizedGradeQuery) ||
+      (card.grading.gradeLabel?.toLowerCase().includes(normalizedGradeQuery) ?? false) ||
+      displayGrade.includes(normalizedGradeQuery) ||
+      displayGrade.replace(/\s+/g, '').includes(compactGradeQuery)
+    ) {
+      return true;
+    }
   }
 
   return false;
@@ -386,13 +399,18 @@ export default function MultiTrackerGrid({
     [filteredAndSortedCards]
   );
 
-  // In Found Gallery mode, showcase verified cards upfront unless the user specifically filtered for unpulled cards
+  // In Found Gallery mode, showcase verified cards upfront unless the user specifically filtered for
+  // unpulled/iconic grails or searched an explicit serial (e.g., #003, 3/100) or unpulled match.
   const galleryDisplayCards = useMemo(() => {
+    const trimmedSearch = searchQuery.trim();
+    const isExplicitSearch = /^(?:#\d+(?:\/\d+)?|\d+\/\d+)$/.test(trimmedSearch);
     const foundFiltered = filteredAndSortedCards.filter((card) => card.found);
     if (
       statusFilter === 'not-found' ||
+      quickFilter === 'iconic' ||
       quickFilter === 'unpulled-iconic' ||
-      (searchQuery.trim().length > 0 && foundFiltered.length === 0)
+      isExplicitSearch ||
+      (trimmedSearch.length > 0 && foundFiltered.length === 0)
     ) {
       return filteredAndSortedCards;
     }
@@ -402,7 +420,9 @@ export default function MultiTrackerGrid({
   const isGalleryShowingUnpulled =
     effectiveViewMode === 'gallery' &&
     (statusFilter === 'not-found' ||
+      quickFilter === 'iconic' ||
       quickFilter === 'unpulled-iconic' ||
+      /^(?:#\d+(?:\/\d+)?|\d+\/\d+)$/.test(searchQuery.trim()) ||
       (searchQuery.trim().length > 0 &&
         filteredAndSortedCards.length > 0 &&
         !filteredAndSortedCards.some((card) => card.found)));
@@ -589,22 +609,24 @@ export default function MultiTrackerGrid({
         {card.resolvedImage && slideIndex !== undefined ? (
           <button
             type="button"
-            className="relative aspect-[3/4] w-full mb-2 sm:mb-3 bg-black/35 rounded-md overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+            className="group relative aspect-[3/4] w-full mb-2 sm:mb-3 bg-black/35 rounded-md overflow-hidden cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
             onClick={() => {
               setLightboxIndex(slideIndex);
               setLightboxOpen(true);
             }}
             aria-label={`View larger image of ${activeSeries.name} #${paddedId}`}
           >
-            <CardPhoto
-              src={card.resolvedImage}
-              alt={`${activeSeries.name} #${paddedId}`}
-              quality={75}
-              priority={imgRank < 2}
-              loading={imgRank < 4 ? 'eager' : 'lazy'}
-              sizes="(max-width: 640px) 46vw, (max-width: 768px) 44vw, (max-width: 1024px) 28vw, 220px"
-              fallbackSerial={paddedId}
-            />
+            <div className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]">
+              <CardPhoto
+                src={card.resolvedImage}
+                alt={`${activeSeries.name} #${paddedId}`}
+                quality={75}
+                priority={imgRank < 2}
+                loading={imgRank < 4 ? 'eager' : 'lazy'}
+                sizes="(max-width: 640px) 46vw, (max-width: 768px) 44vw, (max-width: 1024px) 28vw, 220px"
+                fallbackSerial={paddedId}
+              />
+            </div>
           </button>
         ) : (
           <div
@@ -901,8 +923,8 @@ export default function MultiTrackerGrid({
       </div>
 
       {/* Sticky Quick-Jump #, Match Count, Copy Filter Link, and View Mode Toggle */}
-      <div className="sticky top-0 z-20 w-full bg-chocobo-surface/95 backdrop-blur-sm border border-chocobo-gold/30 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2 shadow-md shadow-black/25 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+      <div className="sticky top-0 z-20 w-full bg-chocobo-surface/95 backdrop-blur-sm border border-chocobo-gold/30 rounded-lg px-2 py-1.5 sm:px-3 sm:py-2 shadow-md shadow-black/25 flex flex-wrap items-center justify-between gap-1.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap">
           {/* Compact Numeric # Quick-Jump */}
           <form
             noValidate
@@ -911,7 +933,7 @@ export default function MultiTrackerGrid({
           >
             <label
               htmlFor={`quick-jump-${activeSeries.slug}`}
-              className="pl-2.5 pr-1 text-xs font-semibold text-chocobo-gold select-none"
+              className="pl-2 pr-0.5 text-xs font-semibold text-chocobo-gold select-none"
             >
               #
             </label>
@@ -927,11 +949,11 @@ export default function MultiTrackerGrid({
               }}
               placeholder={activeSeries.serialMax.toString().padStart(padWidth, '0')}
               aria-label={`Jump directly to serial number (${activeSeries.serialMin} to ${activeSeries.serialMax})`}
-              className="w-16 sm:w-16 min-h-[36px] sm:min-h-0 py-1 bg-transparent text-base sm:text-xs text-chocobo-light placeholder:text-chocobo-muted/55 tabular-nums focus:outline-none"
+              className="w-12 sm:w-16 min-h-[34px] sm:min-h-0 py-0.5 sm:py-1 bg-transparent text-base sm:text-xs text-chocobo-light placeholder:text-chocobo-muted/55 tabular-nums focus:outline-none"
             />
             <button
               type="submit"
-              className="min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold bg-chocobo-gold/15 text-chocobo-gold-bright hover:bg-chocobo-gold hover:text-chocobo-dark border-l border-chocobo-gold/25 transition-colors"
+              className="min-h-[34px] sm:min-h-0 px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs font-semibold bg-chocobo-gold/15 text-chocobo-gold-bright hover:bg-chocobo-gold hover:text-chocobo-dark border-l border-chocobo-gold/25 transition-colors"
             >
               Jump
             </button>
@@ -946,7 +968,7 @@ export default function MultiTrackerGrid({
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              className="text-xs text-chocobo-muted tabular-nums"
+              className="hidden sm:inline text-xs text-chocobo-muted tabular-nums"
             >
               {effectiveViewMode === 'gallery' && !isGalleryShowingUnpulled
                 ? `${galleryDisplayCards.length.toLocaleString()} verified of ${activeSeries.cards.length.toLocaleString()}`
@@ -961,7 +983,14 @@ export default function MultiTrackerGrid({
               onClick={handleCopyFilterLink}
               className="inline-flex items-center min-h-[32px] sm:min-h-0 px-2 py-1 rounded border border-chocobo-gold/30 bg-chocobo-recessed text-[11px] font-medium text-chocobo-muted hover:text-chocobo-gold hover:border-chocobo-gold/60 transition-colors whitespace-nowrap"
             >
-              {copiedFilterLink ? 'Copied!' : 'Copy Filter Link'}
+              {copiedFilterLink ? (
+                'Copied!'
+              ) : (
+                <>
+                  <span className="sm:hidden">Copy Link</span>
+                  <span className="hidden sm:inline">Copy Filter Link</span>
+                </>
+              )}
             </button>
           )}
         </div>

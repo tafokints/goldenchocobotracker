@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { consignmentInquiries, getDb, hasDatabaseEnv, trackers } from '@/db';
 import { notifyDiscordConsignmentInquiry } from '@/lib/discord';
@@ -46,19 +46,24 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const rateLimit = await checkConsignmentRateLimit(ipHash);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { error: rateLimit.reason || 'Too many requests. Please try again later.' },
-      { status: 429 }
-    );
+  try {
+    const rateLimit = await checkConsignmentRateLimit(ipHash);
+    if (!rateLimit.allowed) {
+      const retryAfterSec = Math.max(1, Math.ceil((rateLimit.resetAt - Date.now()) / 1000));
+      return NextResponse.json(
+        { error: rateLimit.reason || 'Too many requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(retryAfterSec) } }
+      );
+    }
+  } catch (err) {
+    console.warn('Consignment rate-limit check failed, continuing safely:', err);
   }
 
   const db = getDb();
   const [tracker] = await db
     .select({ id: trackers.id, name: trackers.name, slug: trackers.slug })
     .from(trackers)
-    .where(eq(trackers.slug, data.trackerSlug))
+    .where(and(eq(trackers.slug, data.trackerSlug), eq(trackers.isPublished, true)))
     .limit(1);
 
   if (!tracker) {

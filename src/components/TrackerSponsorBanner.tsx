@@ -10,7 +10,12 @@ export default function TrackerSponsorBanner({ sponsor }: TrackerSponsorBannerPr
     return null;
   }
 
-  const badge = sponsor.badgeLabel?.trim() || 'Sponsor · No editorial control';
+  const rawBadge = sponsor.badgeLabel?.trim();
+  const badge = rawBadge
+    ? /sponsor/i.test(rawBadge)
+      ? rawBadge
+      : `Sponsor · ${rawBadge}`
+    : 'Sponsor · No editorial control';
 
   return (
     <aside

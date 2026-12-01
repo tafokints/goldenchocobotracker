@@ -12,6 +12,7 @@ import { findPrimaryAffiliateLink } from '@/lib/affiliate';
 import { normalizeIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
+import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -34,14 +35,16 @@ export async function generateMetadata({ params }: TrackerPageProps): Promise<Me
 
   const pageTitle = `${tracker.name} | Serialized Card Ledger`;
   const ogImage = `/api/og?tracker=${encodeURIComponent(tracker.slug)}&view=home`;
+  const isDefaultTrackerAlias = tracker.slug === DEFAULT_TRACKER_SLUG;
 
   return {
     title: {
       absolute: pageTitle,
     },
     description: tracker.description,
+    robots: isDefaultTrackerAlias ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: `/t/${tracker.slug}`,
+      canonical: isDefaultTrackerAlias ? '/' : `/t/${tracker.slug}`,
       types: {
         'application/rss+xml': `/feed.xml?tracker=${encodeURIComponent(tracker.slug)}`,
       },

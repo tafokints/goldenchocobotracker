@@ -49,7 +49,7 @@ function parseDateTimestamp(dateStr?: string): number | null {
 function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
   if (!rawQuery) return true;
 
-  const isExplicitSerialQuery = /^#\d+(?:\/\d+)?$/.test(rawQuery);
+  const isExplicitSerialQuery = /^(?:#\d+(?:\/\d+)?|\d+\/\d+)$/.test(rawQuery);
   const normalizedSerialQuery = rawQuery
     .replace(/^#+/, '')
     .replace(/\/\d+$/, '')
@@ -101,12 +101,25 @@ function matchesChocoboSearch(card: ResolvedCard, rawQuery: string): boolean {
     ) {
       return true;
     }
+    const normalizedGradeQuery = rawQuery.replace(/\bbeckett\b/g, 'bgs');
+    const compactGradeQuery = normalizedGradeQuery.replace(/\s+/g, '');
     const serviceGrade = `${card.grading.service} ${card.grading.grade}`.toLowerCase();
-    if (serviceGrade.includes(rawQuery)) return true;
-    if (formatMatrixGradeShort(card.grading).toLowerCase().includes(rawQuery)) return true;
-    if (card.grading.service.toLowerCase().includes(rawQuery)) return true;
-    if (card.grading.gradeLabel?.toLowerCase().includes(rawQuery)) return true;
-    if (formatGradingDisplay(card.grading).toLowerCase().includes(rawQuery)) return true;
+    const matrixShort = formatMatrixGradeShort(card.grading).toLowerCase();
+    const displayGrade = formatGradingDisplay(card.grading).toLowerCase();
+    const serviceLower = card.grading.service.toLowerCase();
+
+    if (
+      serviceGrade.includes(normalizedGradeQuery) ||
+      serviceGrade.replace(/\s+/g, '').includes(compactGradeQuery) ||
+      matrixShort.includes(normalizedGradeQuery) ||
+      matrixShort.replace(/\s+/g, '').includes(compactGradeQuery) ||
+      serviceLower.includes(normalizedGradeQuery) ||
+      (card.grading.gradeLabel?.toLowerCase().includes(normalizedGradeQuery) ?? false) ||
+      displayGrade.includes(normalizedGradeQuery) ||
+      displayGrade.replace(/\s+/g, '').includes(compactGradeQuery)
+    ) {
+      return true;
+    }
   }
 
   return false;

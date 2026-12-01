@@ -28,6 +28,9 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function POST(request: NextRequest, context: RouteContext) {
   const adminCheck = await requireAdmin();
   if (!adminCheck.ok) {
@@ -39,6 +42,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const { id } = await context.params;
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json({ error: 'Invalid submission ID.' }, { status: 400 });
+  }
   const body = await request.json().catch(() => null);
   const parsed = reviewSubmissionSchema.safeParse(body);
 

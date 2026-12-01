@@ -75,9 +75,13 @@ export default function PrivacyPage() {
             <code className="text-chocobo-gold text-xs">amzn.to</code>, and tracked TCGplayer
             partner URLs) are explicitly labeled{' '}
             <strong className="text-chocobo-light">(Paid Link)</strong> and carry{' '}
-            <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>. Any
-            optional per-tracker sponsor placement is clearly badged{' '}
-            <strong className="text-chocobo-light">Sponsor &middot; No editorial control</strong>.
+            <code className="text-chocobo-gold text-xs">rel=&quot;sponsored&quot;</code>, and each
+            tracker&rsquo;s disclosure reflects its active merchants. Optional per-tracker sponsor
+            placements are clearly badged{' '}
+            <strong className="text-chocobo-light">Sponsor &middot; No editorial control</strong>,
+            and optional owner-initiated consignment quote introductions may earn a standard partner
+            referral fee only if an owner elects to transact with an introduced house (at no added
+            cost to the owner).
           </p>
           <p>
             Trackers with affiliate links disabled hide commercial affiliate disclosure banners
@@ -124,7 +128,10 @@ export default function PrivacyPage() {
               <strong className="text-chocobo-light">Private Consignment Inquiries:</strong>{' '}
               Optional owner quote requests store your contact email privately in Postgres solely to
               coordinate introductions you request; your email is never published on the public
-              ledger or shared with ad networks.
+              ledger, never sent to Discord webhooks, and never shared with ad networks. Optional
+              handle/notes fields may be forwarded to our private admin Discord queue so maintainers
+              can respond quickly, and you may request deletion of your inquiry at any time via the
+              removal contacts below.
             </li>
             <li>
               <strong className="text-chocobo-light">EXIF &amp; GPS Stripping:</strong> Every

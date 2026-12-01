@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import type { Session } from 'next-auth';
-import { auth } from '@/auth';
+import HubAdminLink from '@/components/HubAdminLink';
 import HubDirectory from '@/components/HubDirectory';
 import { listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 const HUB_TITLE = 'Serialized Ledger — Multi-Set Card Trackers';
 const HUB_DESCRIPTION =
@@ -44,16 +42,8 @@ export const metadata: Metadata = {
   },
 };
 
-function isAdminSession(session: Session | null): boolean {
-  return Boolean(session?.user?.isAdmin);
-}
-
 export default async function HubPage() {
-  const [trackerList, session] = await Promise.all([
-    listPublishedTrackers(),
-    auth().catch(() => null),
-  ]);
-  const showAdminManage = isAdminSession(session);
+  const trackerList = await listPublishedTrackers();
 
   return (
     <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-8 space-y-5 sm:space-y-6">
@@ -67,14 +57,7 @@ export default async function HubPage() {
             sale ledgers across flagship serialized runs.
           </p>
         </div>
-        {showAdminManage && (
-          <Link
-            href="/admin/trackers"
-            className="inline-flex items-center justify-center min-h-[38px] sm:min-h-0 text-xs border border-chocobo-gold/50 hover:border-chocobo-gold hover:bg-chocobo-gold/10 text-chocobo-gold font-semibold px-3 py-2 sm:py-1.5 rounded transition-colors"
-          >
-            Manage Trackers
-          </Link>
-        )}
+        <HubAdminLink />
       </div>
 
       <HubDirectory trackers={trackerList} defaultTrackerSlug={DEFAULT_TRACKER_SLUG} />

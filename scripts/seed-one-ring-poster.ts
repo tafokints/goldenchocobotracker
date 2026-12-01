@@ -27,26 +27,37 @@ export const ONE_RING_TRACKER_SLUG = 'the-one-ring-poster';
 
 const ONE_RING_AFFILIATE_LINKS: AffiliateProductLink[] = [
   {
-    name: 'The One Ring Poster /100 — Active eBay Listings',
-    merchant: 'eBay',
-    url: buildEbayAffiliateSearchUrl('MTG "The One Ring" poster serialized 100', {
-      customId: 'one-ring-poster-active',
-    }),
-  },
-  {
-    name: 'LOTR Holiday Collector Booster Boxes',
+    name: 'The One Ring Poster (#0748) — Active eBay Listings',
     merchant: 'eBay',
     url: buildEbayAffiliateSearchUrl(
-      'MTG Lord of the Rings Holiday Release Collector Booster Box',
-      { customId: 'one-ring-holiday-box' }
+      'MTG "The One Ring" Poster 748 -proxy -custom -art -playmat',
+      {
+        customId: 'one-ring-poster-active',
+        categoryId: '183454',
+      }
     ),
   },
   {
-    name: 'LOTR Borderless Poster Foil Singles (#0748)',
+    name: 'LOTR Special Edition Collector Booster Boxes',
     merchant: 'eBay',
-    url: buildEbayAffiliateSearchUrl('MTG Lord of the Rings Borderless Poster Foil', {
-      customId: 'one-ring-poster-singles',
-    }),
+    url: buildEbayAffiliateSearchUrl(
+      'MTG Lord of the Rings Special Edition Collector Booster Box -empty -pack',
+      {
+        customId: 'one-ring-holiday-box',
+        categoryId: '183454',
+      }
+    ),
+  },
+  {
+    name: 'LOTR Borderless Poster Foil Singles (All 20)',
+    merchant: 'eBay',
+    url: buildEbayAffiliateSearchUrl(
+      'MTG Lord of the Rings Borderless Poster Foil -proxy -custom -art',
+      {
+        customId: 'one-ring-poster-singles',
+        categoryId: '183454',
+      }
+    ),
   },
 ];
 export const ONE_RING_SERIES_SLUG = 'one-ring-poster-100';

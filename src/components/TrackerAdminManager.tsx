@@ -68,12 +68,13 @@ function slugify(value: string): string {
 }
 
 function createMonetizationDraft(tracker: AdminTrackerRecord): MonetizationDraft {
+  const cleanCardTitle = tracker.name.replace(/\btracker\b/gi, '').trim() || tracker.name;
   return {
     affiliateLinks: Array.isArray(tracker.affiliateConfig)
       ? tracker.affiliateConfig.map((link) => ({ ...link }))
       : [],
-    epnQuery: `${tracker.game} ${tracker.name}`,
-    epnLabel: `${tracker.name} — Active eBay Listings`,
+    epnQuery: `${tracker.game.toUpperCase()} ${cleanCardTitle} -proxy -custom`,
+    epnLabel: `${cleanCardTitle} — Active eBay Listings`,
     sponsorEnabled: Boolean(tracker.sponsorConfig?.enabled),
     sponsorName: tracker.sponsorConfig?.sponsorName || '',
     sponsorTagline: tracker.sponsorConfig?.tagline || '',
@@ -101,6 +102,8 @@ export default function TrackerAdminManager() {
   const [monetizationDrafts, setMonetizationDrafts] = useState<Record<string, MonetizationDraft>>(
     {}
   );
+  const [leadNotesById, setLeadNotesById] = useState<Record<string, string>>({});
+  const [savingLeadId, setSavingLeadId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
   // Create form state
@@ -128,11 +131,31 @@ export default function TrackerAdminManager() {
       if (trackersRes.ok) {
         const data = await trackersRes.json();
         setDbConfigured(Boolean(data.databaseConfigured));
-        setRecords(data.trackers || []);
+        const nextTrackers: AdminTrackerRecord[] = data.trackers || [];
+        setRecords(nextTrackers);
+        setMonetizationDrafts((prev) => {
+          const synced: Record<string, MonetizationDraft> = {};
+          for (const tracker of nextTrackers) {
+            if (prev[tracker.id]) {
+              synced[tracker.id] = createMonetizationDraft(tracker);
+            }
+          }
+          return synced;
+        });
       }
       if (inquiriesRes.ok) {
         const leadData = await inquiriesRes.json();
-        setInquiries(leadData.inquiries || []);
+        const nextLeads: ConsignmentInquiryRecord[] = leadData.inquiries || [];
+        setInquiries(nextLeads);
+        setLeadNotesById((prev) => {
+          const next = { ...prev };
+          for (const lead of nextLeads) {
+            if (next[lead.id] === undefined) {
+              next[lead.id] = lead.adminNote || '';
+            }
+          }
+          return next;
+        });
       }
     } finally {
       setLoading(false);
@@ -178,9 +201,24 @@ export default function TrackerAdminManager() {
       }))
       .filter((link) => link.name.length > 0 && link.url.length > 0);
 
-    const hasSponsorFields =
-      draft.sponsorName.trim().length > 0 && draft.sponsorUrl.trim().length > 0;
-    const sponsorConfig: TrackerSponsorConfig | null = hasSponsorFields
+    const anySponsorFieldSet =
+      draft.sponsorEnabled ||
+      draft.sponsorName.trim().length > 0 ||
+      draft.sponsorUrl.trim().length > 0 ||
+      draft.sponsorTagline.trim().length > 0;
+    const hasRequiredSponsorFields =
+      draft.sponsorName.trim().length >= 2 && draft.sponsorUrl.trim().length > 0;
+
+    if (anySponsorFieldSet && !hasRequiredSponsorFields) {
+      setSavingTrackerId(null);
+      setFeedback({
+        text: 'Sponsor requires both Sponsor Name (2+ chars) and a valid Sponsor URL—or click "Clear Sponsor" to remove it.',
+        isError: true,
+      });
+      return;
+    }
+
+    const sponsorConfig: TrackerSponsorConfig | null = hasRequiredSponsorFields
       ? {
           enabled: draft.sponsorEnabled,
           sponsorName: draft.sponsorName.trim(),
@@ -200,10 +238,20 @@ export default function TrackerAdminManager() {
           sponsorConfig,
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        details?: Record<string, string[] | undefined>;
+      };
       if (!res.ok) {
+        const detailText = data.details
+          ? Object.entries(data.details)
+              .flatMap(([k, v]) => (v && v.length > 0 ? [`${k}: ${v.join(', ')}`] : []))
+              .join(' · ')
+          : '';
         setFeedback({
-          text: data.error || 'Failed to save monetization settings.',
+          text: detailText
+            ? `${data.error || 'Validation failed'}: ${detailText}`
+            : data.error || 'Failed to save monetization settings.',
           isError: true,
         });
         return;
@@ -294,20 +342,45 @@ export default function TrackerAdminManager() {
     }
   };
 
-  const updateInquiryStatus = async (inquiryId: string, status: ConsignmentInquiryStatus) => {
+  const updateInquiry = async (
+    inquiryId: string,
+    patch: { status?: ConsignmentInquiryStatus; adminNote?: string | null }
+  ) => {
     setFeedback(null);
-    const res = await fetch(`/api/admin/consignment-inquiries/${inquiryId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) {
-      setInquiries((prev) =>
-        prev.map((row) => (row.id === inquiryId ? { ...row, status } : row))
-      );
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setFeedback({ text: data.error || 'Failed to update inquiry status.', isError: true });
+    setSavingLeadId(inquiryId);
+    try {
+      const res = await fetch(`/api/admin/consignment-inquiries/${inquiryId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setInquiries((prev) =>
+          prev.map((row) =>
+            row.id === inquiryId
+              ? {
+                  ...row,
+                  status: data.inquiry?.status ?? patch.status ?? row.status,
+                  adminNote:
+                    data.inquiry?.adminNote !== undefined
+                      ? data.inquiry.adminNote
+                      : patch.adminNote !== undefined
+                        ? patch.adminNote
+                        : row.adminNote,
+                }
+              : row
+          )
+        );
+        if (patch.adminNote !== undefined) {
+          setFeedback({ text: 'Saved internal lead note.', isError: false });
+        }
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setFeedback({ text: data.error || 'Failed to update inquiry.', isError: true });
+      }
+    } finally {
+      setSavingLeadId(null);
     }
   };
 
@@ -593,23 +666,42 @@ export default function TrackerAdminManager() {
 
                       {/* Sponsor Banner Config */}
                       <div className="border-t border-chocobo-gold/20 pt-4 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                           <h3 className="text-sm font-bold text-chocobo-gold uppercase tracking-wide">
                             Per-Tracker Title Sponsor Slot
                           </h3>
-                          <label className="inline-flex items-center gap-2 text-xs text-chocobo-light cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={draft.sponsorEnabled}
-                              onChange={(e) =>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
                                 updateDraft(t.id, (prev) => ({
                                   ...prev,
-                                  sponsorEnabled: e.target.checked,
+                                  sponsorEnabled: false,
+                                  sponsorName: '',
+                                  sponsorTagline: '',
+                                  sponsorCtaLabel: 'Learn More',
+                                  sponsorUrl: '',
+                                  sponsorBadgeLabel: 'Sponsor · No editorial control',
                                 }))
                               }
-                            />
-                            Show sponsor banner live
-                          </label>
+                              className="text-[11px] text-red-300 hover:underline"
+                            >
+                              Clear Sponsor
+                            </button>
+                            <label className="inline-flex items-center gap-2 text-xs text-chocobo-light cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draft.sponsorEnabled}
+                                onChange={(e) =>
+                                  updateDraft(t.id, (prev) => ({
+                                    ...prev,
+                                    sponsorEnabled: e.target.checked,
+                                  }))
+                                }
+                              />
+                              Show sponsor banner live
+                            </label>
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -731,7 +823,7 @@ export default function TrackerAdminManager() {
                 key={lead.id}
                 className="bg-chocobo-surface border border-chocobo-gold/25 rounded-md p-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs"
               >
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-chocobo-gold">
                       {lead.trackerSlug}
@@ -749,6 +841,15 @@ export default function TrackerAdminManager() {
                         {lead.estimatedValueBand}
                       </span>
                     )}
+                    {lead.createdAt && (
+                      <span className="text-chocobo-muted tabular-nums">
+                        &middot; {new Date(lead.createdAt).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </span>
+                    )}
                   </div>
                   <p className="text-chocobo-light">
                     Email:{' '}
@@ -761,6 +862,30 @@ export default function TrackerAdminManager() {
                     {lead.contactHandle ? ` · Handle: ${lead.contactHandle}` : ''}
                   </p>
                   {lead.notes && <p className="text-chocobo-muted">{lead.notes}</p>}
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      aria-label={`Internal note for inquiry ${lead.id}`}
+                      value={leadNotesById[lead.id] ?? lead.adminNote ?? ''}
+                      onChange={(e) =>
+                        setLeadNotesById((prev) => ({ ...prev, [lead.id]: e.target.value }))
+                      }
+                      placeholder="Internal broker / follow-up note..."
+                      className="flex-1 bg-chocobo-recessed border border-chocobo-gold/30 text-chocobo-light rounded px-2.5 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingLeadId === lead.id}
+                      onClick={() =>
+                        updateInquiry(lead.id, {
+                          adminNote: (leadNotesById[lead.id] ?? '').trim() || null,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded border border-chocobo-gold/50 text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark disabled:opacity-50 font-semibold"
+                    >
+                      Save Note
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -768,7 +893,9 @@ export default function TrackerAdminManager() {
                     aria-label={`Status for inquiry ${lead.id}`}
                     value={lead.status}
                     onChange={(e) =>
-                      updateInquiryStatus(lead.id, e.target.value as ConsignmentInquiryStatus)
+                      updateInquiry(lead.id, {
+                        status: e.target.value as ConsignmentInquiryStatus,
+                      })
                     }
                     className="bg-chocobo-recessed border border-chocobo-gold/40 text-chocobo-light rounded px-2 py-1 text-xs"
                   >

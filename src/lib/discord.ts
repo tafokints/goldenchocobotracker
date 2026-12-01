@@ -311,6 +311,14 @@ const INQUIRY_TYPE_LABELS: Record<ConsignmentInquiryType, string> = {
   insurance_dossier: 'Provenance & Comps Dossier',
 };
 
+function sanitizeDiscordFieldText(raw: string, maxLen: number): string {
+  return raw
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/gi, '$1 ($2)')
+    .replace(/@(everyone|here)/gi, '@\u200b$1')
+    .trim()
+    .slice(0, maxLen);
+}
+
 /**
  * Fires a private admin Discord alert when a collector requests consignment or grading options.
  * Intentionally omits raw email from Discord — view full contact inside `/admin/trackers`.
@@ -332,17 +340,25 @@ export async function notifyDiscordConsignmentInquiry(
       inline: true,
     },
     { name: 'Request Type', value: INQUIRY_TYPE_LABELS[info.inquiryType], inline: true },
-    { name: 'Condition', value: info.cardCondition, inline: true },
+    { name: 'Condition', value: sanitizeDiscordFieldText(info.cardCondition, 100), inline: true },
   ];
 
   if (info.estimatedValueBand) {
     fields.push({ name: 'Est. Value Band', value: info.estimatedValueBand, inline: true });
   }
   if (info.contactHandle) {
-    fields.push({ name: 'Handle', value: info.contactHandle, inline: true });
+    fields.push({
+      name: 'Handle',
+      value: sanitizeDiscordFieldText(info.contactHandle, 80),
+      inline: true,
+    });
   }
   if (info.notes) {
-    fields.push({ name: 'Notes', value: info.notes.slice(0, 400), inline: false });
+    fields.push({
+      name: 'Notes',
+      value: sanitizeDiscordFieldText(info.notes, 400),
+      inline: false,
+    });
   }
   fields.push({
     name: 'Admin Inbox',

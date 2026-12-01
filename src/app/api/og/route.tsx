@@ -110,10 +110,11 @@ function renderLteIcon(fill: string) {
 function computeSupplyEstimate(primarySeries?: SeriesWithCards | null): {
   unattributedSlabs: number;
   maxEstSealed: number | null;
+  totalAuditedPop: number;
 } {
   const registryCensus = primarySeries?.registryCensus;
   if (!primarySeries || !registryCensus || registryCensus.entries.length === 0) {
-    return { unattributedSlabs: 0, maxEstSealed: null };
+    return { unattributedSlabs: 0, maxEstSealed: null, totalAuditedPop: 0 };
   }
 
   const auditedServices = new Set(
@@ -131,14 +132,14 @@ function computeSupplyEstimate(primarySeries?: SeriesWithCards | null): {
   ).length;
   const unattributedSlabs = Math.max(0, totalAuditedPop - trackedInAuditedServices);
   if (unattributedSlabs <= 0) {
-    return { unattributedSlabs: 0, maxEstSealed: null };
+    return { unattributedSlabs: 0, maxEstSealed: null, totalAuditedPop };
   }
 
   const maxEstSealed = Math.max(
     0,
     primarySeries.totalCount - primarySeries.foundCount - unattributedSlabs
   );
-  return { unattributedSlabs, maxEstSealed };
+  return { unattributedSlabs, maxEstSealed, totalAuditedPop };
 }
 
 export async function GET(request: NextRequest) {
@@ -611,7 +612,13 @@ export async function GET(request: NextRequest) {
                       }}
                     >
                       {subgradesText && (
-                        <div style={{ display: 'flex', color: '#BAE6FD', fontWeight: 700 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            color: isBlackLabel ? palette.accentBrightHex : '#BAE6FD',
+                            fontWeight: 700,
+                          }}
+                        >
                           {subgradesText}
                         </div>
                       )}
@@ -728,14 +735,20 @@ export async function GET(request: NextRequest) {
   const medianSaleText =
     stats.medianPrice > 0 ? `$${Math.round(stats.medianPrice).toLocaleString()}` : 'N/A';
 
-  const { unattributedSlabs, maxEstSealed } = computeSupplyEstimate(primarySeries);
+  const { unattributedSlabs, maxEstSealed, totalAuditedPop } =
+    computeSupplyEstimate(primarySeries);
   const hasSupplyCensus = unattributedSlabs > 0 && maxEstSealed !== null;
   const remainingPrimaryText = hasSupplyCensus
     ? `${maxEstSealed} Est. Sealed`
     : `${stats.remainingCount} Cards`;
   const remainingSubText = hasSupplyCensus ? `${stats.remainingCount} Untracked` : null;
 
-  const gradedPopText = `${stats.gradingStats.totalGraded} Graded`;
+  const gradedPopLabel = hasSupplyCensus ? 'TRACKED SLABS' : 'GRADED POP';
+  const gradedPopText = hasSupplyCensus
+    ? `${stats.gradingStats.totalGraded} Tracked`
+    : `${stats.gradingStats.totalGraded} Graded`;
+  const gradedPopSubText =
+    hasSupplyCensus && totalAuditedPop > 0 ? `Registry: ${totalAuditedPop}+ PSA/CGC` : null;
   const latestFindText = latestPull
     ? `#${latestPull.id.toString().padStart(overviewPadWidth, '0')}`
     : '—';
@@ -871,7 +884,7 @@ export async function GET(request: NextRequest) {
                 }}
               >
                 <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>
-                  REMAINING UNPULLED
+                  {hasSupplyCensus ? 'EST. REMAINING' : 'REMAINING UNPULLED'}
                 </div>
                 <div
                   style={{
@@ -907,10 +920,17 @@ export async function GET(request: NextRequest) {
                   border: kpiBoxBorder,
                 }}
               >
-                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>GRADED POP</div>
+                <div style={{ display: 'flex', fontSize: 15, color: mutedColor }}>
+                  {gradedPopLabel}
+                </div>
                 <div style={{ display: 'flex', fontSize: 30, fontWeight: 700, color: '#60A5FA' }}>
                   {gradedPopText}
                 </div>
+                {gradedPopSubText && (
+                  <div style={{ display: 'flex', fontSize: 14, color: mutedColor }}>
+                    {gradedPopSubText}
+                  </div>
+                )}
               </div>
               <div
                 style={{

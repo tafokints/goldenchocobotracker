@@ -74,7 +74,9 @@ export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirect
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search trackers by card, set, or game..."
-            className="w-full min-h-[38px] rounded-md bg-chocobo-recessed border border-chocobo-gold/25 focus:border-chocobo-gold text-base sm:text-sm text-chocobo-light placeholder:text-chocobo-muted/80 px-3 py-1.5 pr-16 focus:outline-none transition-colors"
+            className={`w-full min-h-[38px] rounded-md bg-chocobo-recessed border border-chocobo-gold/25 focus:border-chocobo-gold text-base sm:text-sm text-chocobo-light placeholder:text-chocobo-muted/80 px-3 py-1.5 focus:outline-none transition-colors ${
+              query ? 'pr-16' : 'pr-3'
+            }`}
           />
           {query && (
             <button

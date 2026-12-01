@@ -10,9 +10,72 @@ export const AFFILIATE_DISCLOSURE_BANNER =
 export const AFFILIATE_DISCLOSURE_SHORT =
   'Disclosure: As an Amazon Associate I earn from qualifying purchases. Links below are paid affiliate links (Amazon, TCGplayer, eBay Partner Network) and we may earn a commission on qualifying purchases at no extra cost to you.';
 
+export type AffiliateMerchant = 'Amazon' | 'TCGplayer' | 'eBay';
+
+export function getAffiliateDisclosureBanner(merchants?: AffiliateMerchant[]): string {
+  const unique = Array.from(new Set(merchants ?? []));
+  if (unique.length === 0) {
+    return AFFILIATE_DISCLOSURE_BANNER;
+  }
+
+  const hasAmazon = unique.includes('Amazon');
+  const hasEbay = unique.includes('eBay');
+  const hasTcg = unique.includes('TCGplayer');
+
+  if (hasAmazon && hasEbay && hasTcg) {
+    return AFFILIATE_DISCLOSURE_BANNER;
+  }
+
+  const parts: string[] = [];
+  if (hasAmazon) {
+    parts.push('As an Amazon Associate I earn from qualifying purchases.');
+  }
+
+  const otherPrograms: string[] = [];
+  if (hasEbay) otherPrograms.push('the eBay Partner Network');
+  if (hasTcg) otherPrograms.push('the TCGplayer Affiliate Program');
+
+  if (otherPrograms.length > 0) {
+    const joined =
+      otherPrograms.length === 2
+        ? `${otherPrograms[0]} and ${otherPrograms[1]}`
+        : otherPrograms[0];
+    parts.push(
+      `${hasAmazon ? 'We also participate' : 'We participate'} in ${joined} and may earn commissions from qualifying purchases made through paid links on this tracker at no extra cost to you.`
+    );
+  }
+
+  return parts.join(' ');
+}
+
+export function getAffiliateDisclosureShort(merchants?: AffiliateMerchant[]): string {
+  const unique = Array.from(new Set(merchants ?? []));
+  if (unique.length === 0) {
+    return AFFILIATE_DISCLOSURE_SHORT;
+  }
+
+  const hasAmazon = unique.includes('Amazon');
+  const hasEbay = unique.includes('eBay');
+  const hasTcg = unique.includes('TCGplayer');
+
+  if (hasAmazon && hasEbay && hasTcg) {
+    return AFFILIATE_DISCLOSURE_SHORT;
+  }
+
+  const labels: string[] = [];
+  if (hasAmazon) labels.push('Amazon');
+  if (hasTcg) labels.push('TCGplayer');
+  if (hasEbay) labels.push('eBay Partner Network');
+
+  const prefix = hasAmazon
+    ? 'Disclosure: As an Amazon Associate I earn from qualifying purchases. '
+    : 'Disclosure: ';
+  return `${prefix}Links below are paid affiliate links (${labels.join(', ')}) and we may earn a commission on qualifying purchases at no extra cost to you.`;
+}
+
 export interface AffiliateProductLink {
   name: string;
-  merchant: 'Amazon' | 'TCGplayer' | 'eBay';
+  merchant: AffiliateMerchant;
   url: string;
 }
 
@@ -38,7 +101,23 @@ export interface EbayAffiliateUrlOptions {
   campid?: string;
   customId?: string;
   soldOnly?: boolean;
+  categoryId?: string;
 }
+
+const EBAY_REGIONAL_EPN_PARAMS: ReadonlyArray<{
+  pattern: RegExp;
+  mkrid: string;
+  siteid: string;
+}> = [
+  { pattern: /(^|\.)ebay\.co\.uk$/i, mkrid: '710-53481-19255-0', siteid: '3' },
+  { pattern: /(^|\.)ebay\.de$/i, mkrid: '707-53477-19255-0', siteid: '77' },
+  { pattern: /(^|\.)ebay\.ca$/i, mkrid: '706-53473-19255-0', siteid: '2' },
+  { pattern: /(^|\.)ebay\.com\.au$/i, mkrid: '705-53470-19255-0', siteid: '15' },
+  { pattern: /(^|\.)ebay\.fr$/i, mkrid: '709-53476-19255-0', siteid: '71' },
+  { pattern: /(^|\.)ebay\.it$/i, mkrid: '724-53478-19255-0', siteid: '101' },
+  { pattern: /(^|\.)ebay\.es$/i, mkrid: '1185-53479-19255-0', siteid: '186' },
+  { pattern: /(^|\.)ebay\.com$/i, mkrid: '711-53200-19255-0', siteid: '0' },
+];
 
 /**
  * Builds an FTC-disclosed eBay Partner Network (EPN) search URL using the configured campaign ID.
@@ -52,6 +131,9 @@ export function buildEbayAffiliateSearchUrl(
   const campid = (options.campid || DEFAULT_EPN_CAMPAIGN_ID).trim();
   const url = new URL('https://www.ebay.com/sch/i.html');
   url.searchParams.set('_nkw', cleanQuery);
+  if (options.categoryId?.trim()) {
+    url.searchParams.set('_sacat', options.categoryId.trim());
+  }
   if (options.soldOnly) {
     url.searchParams.set('LH_Sold', '1');
     url.searchParams.set('LH_Complete', '1');
@@ -69,25 +151,28 @@ export function buildEbayAffiliateSearchUrl(
 }
 
 /**
- * Wraps an active eBay item listing URL with eBay Partner Network parameters.
+ * Wraps an active eBay item listing URL with regional eBay Partner Network parameters.
  * Historical completed-sale proof links should NOT be wrapped so comp provenance remains organic.
  */
 export function buildEbayAffiliateItemUrl(
   rawUrl: string,
-  options: Omit<EbayAffiliateUrlOptions, 'soldOnly'> = {}
+  options: Omit<EbayAffiliateUrlOptions, 'soldOnly' | 'categoryId'> = {}
 ): string | null {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
-    if (!/(^|\.)ebay\.(com|co\.uk|de|ca|com\.au|fr)$/i.test(parsed.hostname)) {
+    const regional = EBAY_REGIONAL_EPN_PARAMS.find((entry) =>
+      entry.pattern.test(parsed.hostname)
+    );
+    if (!regional) {
       return null;
     }
     const campid = (options.campid || DEFAULT_EPN_CAMPAIGN_ID).trim();
     parsed.searchParams.set('mkcid', '1');
-    parsed.searchParams.set('mkrid', '711-53200-19255-0');
-    parsed.searchParams.set('siteid', '0');
+    parsed.searchParams.set('mkrid', regional.mkrid);
+    parsed.searchParams.set('siteid', regional.siteid);
     parsed.searchParams.set('campid', campid);
     if (options.customId?.trim()) {
       parsed.searchParams.set('customid', options.customId.trim().slice(0, 64));
@@ -149,10 +234,18 @@ const MARKETPLACE_HOST_PATTERNS = [
   /(^|\.)ebay\.ca$/i,
   /(^|\.)ebay\.com\.au$/i,
   /(^|\.)ebay\.fr$/i,
+  /(^|\.)ebay\.it$/i,
+  /(^|\.)ebay\.es$/i,
   /(^|\.)ebay\.jp$/i,
   /(^|\.)amzn\.to$/i,
   /(^|\.)amazon\./i,
   /(^|\.)tcgplayer\.com$/i,
+  /(^|\.)cardmarket\.com$/i,
+  /(^|\.)alt\.xyz$/i,
+  /(^|\.)myslabs\.com$/i,
+  /(^|\.)hareruyamtg\.com$/i,
+  /(^|\.)auctions\.yahoo\.co\.jp$/i,
+  /(^|\.)mercari\.com$/i,
   /(^|\.)goldin\.co$/i,
   /(^|\.)fanaticscollect\.com$/i,
   /(^|\.)pwccmarketplace\.com$/i,
@@ -166,7 +259,13 @@ const MARKETPLACE_LABEL_RULES: ReadonlyArray<{ pattern: RegExp; label: string }>
   { pattern: /(^|\.)pwccmarketplace\.com$/i, label: 'Fanatics Collect' },
   { pattern: /(^|\.)ha\.com$/i, label: 'Heritage' },
   { pattern: /(^|\.)whatnot\.com$/i, label: 'Whatnot' },
-  { pattern: /(^|\.)ebay\.(com|us|co\.uk|de|ca|com\.au|fr|jp)$/i, label: 'eBay' },
+  { pattern: /(^|\.)cardmarket\.com$/i, label: 'Cardmarket' },
+  { pattern: /(^|\.)alt\.xyz$/i, label: 'Alt' },
+  { pattern: /(^|\.)myslabs\.com$/i, label: 'MySlabs' },
+  { pattern: /(^|\.)hareruyamtg\.com$/i, label: 'Hareruya' },
+  { pattern: /(^|\.)auctions\.yahoo\.co\.jp$/i, label: 'Yahoo! Japan' },
+  { pattern: /(^|\.)mercari\.com$/i, label: 'Mercari' },
+  { pattern: /(^|\.)ebay\.(com|us|co\.uk|de|ca|com\.au|fr|it|es|jp)$/i, label: 'eBay' },
   { pattern: /(^|\.)tcgplayer\.com$/i, label: 'TCGplayer' },
   { pattern: /(^|\.)(amzn\.to|amazon\.)/i, label: 'Amazon' },
 ];

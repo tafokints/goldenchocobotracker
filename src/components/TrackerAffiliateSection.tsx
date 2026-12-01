@@ -1,6 +1,7 @@
 import React from 'react';
 import {
-  AFFILIATE_DISCLOSURE_SHORT,
+  getAffiliateDisclosureShort,
+  isSafeHttpUrl,
   type AffiliateProductLink,
   type CommunityResourceLink,
 } from '@/lib/affiliate';
@@ -18,12 +19,16 @@ export default function TrackerAffiliateSection({
   affiliateLinks,
   communityLinks,
 }: TrackerAffiliateSectionProps) {
-  const showAffiliateSection = affiliateLinksEnabled && affiliateLinks.length > 0;
-  const showCommunitySection = communityLinks.length > 0;
+  const safeAffiliateLinks = affiliateLinks.filter((link) => isSafeHttpUrl(link.url));
+  const safeCommunityLinks = communityLinks.filter((link) => isSafeHttpUrl(link.url));
+  const showAffiliateSection = affiliateLinksEnabled && safeAffiliateLinks.length > 0;
+  const showCommunitySection = safeCommunityLinks.length > 0;
 
   if (!showAffiliateSection && !showCommunitySection) {
     return null;
   }
+
+  const activeMerchants = Array.from(new Set(safeAffiliateLinks.map((link) => link.merchant)));
 
   return (
     <div className="w-full pt-8 space-y-8">
@@ -32,24 +37,31 @@ export default function TrackerAffiliateSection({
           aria-labelledby="tracker-shop-heading"
           className="bg-chocobo-surface border border-chocobo-gold/25 rounded-lg p-5 sm:p-6 space-y-4"
         >
-          <div className="text-center space-y-1">
+          <div className="text-center space-y-1.5">
             <h2
               id="tracker-shop-heading"
               className="font-display text-xl sm:text-2xl font-bold text-chocobo-gold"
             >
-              Shop {setName} Sealed &amp; Singles
+              Shop Sealed &amp; Singles
             </h2>
+            <p className="text-xs text-chocobo-muted">{setName}</p>
             <p
               role="note"
               className="max-w-3xl mx-auto text-xs text-chocobo-muted border border-chocobo-gold/30 rounded px-3.5 py-2"
               style={{ backgroundColor: 'var(--theme-disclosure-bg, #2A2013)' }}
             >
-              {AFFILIATE_DISCLOSURE_SHORT}
+              {getAffiliateDisclosureShort(activeMerchants)}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {affiliateLinks.map((link) => (
+          <div
+            className={
+              safeAffiliateLinks.length >= 3
+                ? 'grid grid-cols-1 md:grid-cols-3 gap-3'
+                : 'grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto'
+            }
+          >
+            {safeAffiliateLinks.map((link) => (
               <a
                 key={`${link.merchant}-${link.name}`}
                 href={link.url}
@@ -77,19 +89,19 @@ export default function TrackerAffiliateSection({
           </h2>
           <div
             className={
-              communityLinks.length >= 3
+              safeCommunityLinks.length >= 3
                 ? 'grid grid-cols-1 md:grid-cols-3 gap-4'
                 : 'flex flex-wrap justify-center gap-4'
             }
           >
-            {communityLinks.map((resource) => (
+            {safeCommunityLinks.map((resource) => (
               <a
                 key={resource.name}
                 href={resource.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`${
-                  communityLinks.length >= 3 ? 'w-full' : 'w-full max-w-sm'
+                  safeCommunityLinks.length >= 3 ? 'w-full' : 'w-full max-w-sm'
                 } flex flex-col items-center justify-center gap-1 bg-chocobo-surface border border-chocobo-gold/25 hover:border-chocobo-gold/60 text-chocobo-light py-3 px-5 rounded-md text-center transition-colors`}
               >
                 <span className="text-sm font-semibold text-chocobo-gold">{resource.name}</span>

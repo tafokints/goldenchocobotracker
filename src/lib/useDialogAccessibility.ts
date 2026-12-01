@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -39,6 +39,11 @@ export function useDialogAccessibility({
   lockBodyScroll = true,
   restoreFocusRef,
 }: UseDialogAccessibilityOptions) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -88,7 +93,7 @@ export function useDialogAccessibility({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -137,5 +142,5 @@ export function useDialogAccessibility({
         previouslyFocused.focus({ preventScroll: true });
       }
     };
-  }, [isOpen, containerRef, onClose, lockBodyScroll, restoreFocusRef]);
+  }, [isOpen, containerRef, lockBodyScroll, restoreFocusRef]);
 }

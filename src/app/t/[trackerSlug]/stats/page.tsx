@@ -10,6 +10,7 @@ import { formatCompactUsd } from '@/lib/format';
 import { normalizeIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
+import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 import {
   buildPopulationReport,
   computeCardStats,
@@ -51,15 +52,17 @@ export async function generateMetadata({ params }: TrackerStatsPageProps): Promi
   const title = `${tracker.name} Statistics & Market Analytics`;
   const description = `Live pull progress, realized sale comps, raw vs. graded spreads, and grading population report for ${tracker.name} (${tracker.setName}).`;
   const ogImageUrl = `/api/og?tracker=${tracker.slug}&view=stats`;
-  const pageUrl = `${getSiteUrl()}/t/${tracker.slug}/stats`;
+  const isDefaultTrackerAlias = tracker.slug === DEFAULT_TRACKER_SLUG;
+  const pageUrl = `${getSiteUrl()}${isDefaultTrackerAlias ? '/stats' : `/t/${tracker.slug}/stats`}`;
 
   return {
     title: {
       absolute: title,
     },
     description,
+    robots: isDefaultTrackerAlias ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: `/t/${tracker.slug}/stats`,
+      canonical: isDefaultTrackerAlias ? '/stats' : `/t/${tracker.slug}/stats`,
       types: {
         'application/rss+xml': `/feed.xml?tracker=${tracker.slug}`,
       },
@@ -380,12 +383,13 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
           </div>
           <div className="mt-3 pt-3 border-t border-chocobo-gold/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
             <p className="text-chocobo-muted">
-              Own a raw or slabbed copy of {tracker.name}? Compare confidential grading prep, vault,
-              or multi-house auction consignment options.
+              Own a raw or slabbed copy of {tracker.series[0]?.name || tracker.name}? Compare
+              confidential grading prep, vault, or multi-house auction consignment options.
             </p>
             <ConsignmentQuoteButton
               trackerSlug={tracker.slug}
-              trackerName={tracker.name}
+              trackerName={tracker.series[0]?.name || tracker.name}
+              padWidth={padWidth}
               defaultInquiryType="grading_concierge"
               buttonLabel="Get Confidential Quotes →"
               buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[36px] text-xs font-semibold px-3 py-1.5 rounded border border-chocobo-gold/50 bg-chocobo-recessed text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"

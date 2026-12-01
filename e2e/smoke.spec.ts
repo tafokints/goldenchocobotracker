@@ -187,11 +187,24 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     const errors = attachConsoleErrorTrap(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    // /hub uses neutral Serialized Ledger branding and hides admin Manage Trackers from anonymous visitors
-    await page.goto('/hub', { waitUntil: 'load' });
+    // /hub uses neutral Serialized Ledger branding, ISR caching, and hides admin Manage Trackers from anonymous visitors
+    const hubRes = await page.goto('/hub', { waitUntil: 'load' });
+    const hubCacheControl = hubRes?.headers()['cache-control'] || '';
+    expect(hubCacheControl).not.toContain('private');
+    expect(hubCacheControl).not.toContain('no-store');
     await expect(page.getByRole('heading', { name: /Serialized Card Trackers/i })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Serialized Ledger' }).first()).toBeVisible();
     await expect(page.getByText(/Manage Trackers/i)).toHaveCount(0);
+
+    // Golden Chocobo /card/01 and /stats expose concierge quotes, lowercase Pull Pace & JSON/Sales exports
+    await page.goto('/card/01', { waitUntil: 'load' });
+    await expect(
+      page.getByRole('button', { name: /(Sell \/ Consign Quotes|Pulled #01\? Get Quotes)/i })
+    ).toBeVisible();
+    await page.goto('/stats', { waitUntil: 'load' });
+    await expect(page.getByRole('link', { name: 'Download JSON' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sales CSV' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Get Confidential Quotes/i })).toBeVisible();
 
     const oneRingRes = await page.goto('/t/the-one-ring-poster', { waitUntil: 'networkidle' });
     if (oneRingRes?.status() === 200) {
@@ -216,8 +229,11 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       expect(oneRingCacheControl).not.toContain('private');
       expect(oneRingCacheControl).not.toContain('no-store');
 
-      // Per-tracker EPN monetization active: FTC disclosure banner + rel="sponsored" Paid Link CTA rendered
-      await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(1);
+      // Per-tracker EPN monetization active: merchant-accurate eBay disclosure + rel="sponsored" Paid Link CTA
+      const oneRingDisclosure = page.locator('aside[aria-label="Affiliate disclosure"]');
+      await expect(oneRingDisclosure).toHaveCount(1);
+      await expect(oneRingDisclosure).toContainText(/eBay Partner Network/i);
+      await expect(oneRingDisclosure).not.toContainText(/Amazon Associate/i);
       const heroShopLink = page.getByRole('link', { name: /Shop eBay \(Paid Link\)/i }).first();
       await expect(heroShopLink).toBeVisible();
       await expect(heroShopLink).toHaveAttribute('rel', /sponsored/);
@@ -273,8 +289,23 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         page.locator('article').first().getByRole('link', { name: '#067', exact: true })
       ).toBeVisible();
 
+      // Slash serial search (1/100) and Beckett alias work cleanly
+      await searchInput.fill('1/100');
+      await expect(page.locator('article')).toHaveCount(1);
+      await expect(
+        page.locator('article').first().getByRole('link', { name: '#001', exact: true })
+      ).toBeVisible();
+
+      await searchInput.fill('Beckett');
+      await expect(page.locator('article')).toHaveCount(3);
+
       await page.getByRole('button', { name: 'Reset' }).click();
       await expect(searchInput).toHaveValue('');
+
+      // ★ Grails (12) quick filter displays all 12 grails (found + unpulled) in Found Gallery
+      await page.getByRole('button', { name: /★ Grails \(12\)/i }).click();
+      await expect(page.locator('article')).toHaveCount(12);
+      await page.getByRole('button', { name: /All \(100\)/i }).click();
 
       // Quick-Jump accepts '#' prefix (#067) via noValidate and opens Quick View on Enter
       const quickJumpInput = page.getByLabel(/Jump directly to serial number/i);
@@ -342,24 +373,38 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await page.keyboard.press('Escape');
       await expect(lightbox).toBeHidden();
 
-      // Opt-in Consignment / Quotes concierge modal opens cleanly and closes on Escape
+      // Opt-in Consignment / Quotes concierge modal opens cleanly, supports uninterrupted multi-key typing & Spacebar in notes (no focus hijack!)
       const quoteBtn = page.getByRole('button', { name: /Sell \/ Consign Quotes/i });
       await expect(quoteBtn).toBeVisible();
       await quoteBtn.click();
-      const quoteDialog = page.getByRole('dialog', { name: /The One Ring Poster Tracker #67/i });
+      const quoteDialog = page.getByRole('dialog', { name: /The One Ring \(Poster\) #067/i });
       await expect(quoteDialog).toBeVisible();
-      await expect(quoteDialog.getByLabel(/Private Email/i)).toBeVisible();
+      const emailField = quoteDialog.getByLabel(/Private Email/i);
+      await expect(emailField).toBeVisible();
+      await emailField.click();
+      await emailField.pressSequentially('collector@example.com');
+      await expect(emailField).toHaveValue('collector@example.com');
+      const notesField = quoteDialog.getByLabel(/Notes \/ Timeline/i);
+      await notesField.click();
+      await notesField.pressSequentially('a b c');
+      await expect(quoteDialog).toBeVisible();
+      await expect(notesField).toHaveValue('a b c');
       await page.keyboard.press('Escape');
       await expect(quoteDialog).toBeHidden();
 
-      // Out-of-range serial returns 404 without Golden Chocobo leakage
-      const missingOneRingRes = await page.goto('/t/the-one-ring-poster/card/999', {
-        waitUntil: 'load',
-      });
-      expect(missingOneRingRes?.status()).toBe(404);
-      const notFoundBody = await page.locator('body').innerText();
-      expect(notFoundBody).not.toContain('Golden Chocobo');
-      expect(notFoundBody).not.toContain('#?? of 77');
+      // Out-of-range serial AND unknown subroute under /t/the-one-ring-poster return 404 without Golden Chocobo leakage or React hydration errors
+      for (const badPath of [
+        '/t/the-one-ring-poster/card/999',
+        '/t/the-one-ring-poster/nope-404',
+      ]) {
+        const missingOneRingRes = await page.goto(badPath, {
+          waitUntil: 'load',
+        });
+        expect(missingOneRingRes?.status(), `Expected 404 for ${badPath}`).toBe(404);
+        const notFoundBody = await page.locator('body').innerText();
+        expect(notFoundBody).not.toContain('Golden Chocobo');
+        expect(notFoundBody).not.toContain('#?? of 77');
+      }
 
       // Stats page: Pop-Gap Bounty Board (PSA/CGC), Stale-Comp banner, Comp Ledger, Tracked Slabs, lowercase 54.3d & export/RSS links
       await page.goto('/t/the-one-ring-poster/stats', { waitUntil: 'load' });
@@ -398,6 +443,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         '/api/export?tracker=the-one-ring-poster&format=json'
       );
       expect(exportJsonRes.status()).toBe(200);
+      expect(exportJsonRes.headers()['content-disposition']).toContain('attachment');
       const exportJson = (await exportJsonRes.json()) as {
         tracker: string;
         totalCards: number;

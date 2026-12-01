@@ -77,10 +77,12 @@ describe('computeCardStats', () => {
     expect(stats.averagePrice).toBe(75000);
     expect(stats.medianPrice).toBe(75000);
 
-    // Raw vs Graded premium: Graded ($100k) vs Raw ($50k) => +100%
+    // Raw vs Graded across all realized sales: Graded ([$50k, $100k] -> median $75k) vs Raw ($50k) => +50%
+    expect(stats.rawVsGraded.rawCount).toBe(1);
     expect(stats.rawVsGraded.rawMedian).toBe(50000);
-    expect(stats.rawVsGraded.gradedMedian).toBe(100000);
-    expect(stats.rawVsGraded.gradedPremiumPct).toBe(100);
+    expect(stats.rawVsGraded.gradedCount).toBe(2);
+    expect(stats.rawVsGraded.gradedMedian).toBe(75000);
+    expect(stats.rawVsGraded.gradedPremiumPct).toBe(50);
 
     // Cumulative discovery curve
     expect(stats.findsByMonth).toEqual([

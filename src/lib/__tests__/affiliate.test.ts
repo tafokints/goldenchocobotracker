@@ -7,6 +7,8 @@ import {
   COMMUNITY_RESOURCE_LINKS,
   FEATURED_AFFILIATE_LINKS,
   findPrimaryAffiliateLink,
+  getAffiliateDisclosureBanner,
+  getAffiliateDisclosureShort,
   inferMarketplaceLabel,
   isAffiliateUrl,
   isMarketplaceUrl,
@@ -154,5 +156,26 @@ describe('affiliate compliance helpers', () => {
     );
     expect(primary?.merchant).toBe('eBay');
     expect(primary?.url).toBe(searchUrl);
+
+    // Merchant-accurate disclosures omit Amazon boilerplate on eBay-only trackers
+    const ebayOnlyBanner = getAffiliateDisclosureBanner(['eBay']);
+    expect(ebayOnlyBanner).toContain('eBay Partner Network');
+    expect(ebayOnlyBanner).not.toContain('Amazon Associate');
+
+    const ebayOnlyShort = getAffiliateDisclosureShort(['eBay']);
+    expect(ebayOnlyShort).toContain('eBay Partner Network');
+    expect(ebayOnlyShort).not.toContain('Amazon');
+
+    // Regional EPN mapping for UK eBay
+    const ukWrapped = buildEbayAffiliateItemUrl('https://www.ebay.co.uk/itm/123456', {
+      campid: '5339113954',
+    });
+    expect(ukWrapped).toContain('mkrid=710-53481-19255-0');
+    expect(ukWrapped).toContain('siteid=3');
+
+    // EU/JP/high-end venue recognition
+    expect(inferMarketplaceLabel('https://www.cardmarket.com/en/Magic/Cards/123')).toBe('Cardmarket');
+    expect(inferMarketplaceLabel('https://alt.xyz/item/abc')).toBe('Alt');
+    expect(inferMarketplaceLabel('https://www.myslabs.com/slab/view/123')).toBe('MySlabs');
   });
 });

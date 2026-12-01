@@ -9,6 +9,7 @@ import type {
   SubmissionType,
   VerificationTier,
 } from '@/db/schema';
+import { isSafeHttpUrl } from '@/lib/affiliate';
 import { COMMON_GRADE_LABELS, formatGradingDisplay, formatSubgrades } from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import {
@@ -77,23 +78,12 @@ const TYPE_BADGES: Record<SubmissionType, string> = {
   correction: 'Correction',
 };
 
-function suggestVerificationTier(
-  item: Pick<EnrichedSubmission, 'payloadJson' | 'proofImageKey' | 'previewImageUrl'>
-): VerificationTier | '' {
-  if (item.payloadJson.verificationTier) return item.payloadJson.verificationTier;
-  if (item.payloadJson.certNumber?.trim()) return 'slab_cert_verified';
-  if (item.proofImageKey || item.previewImageUrl) return 'photo_stamp_verified';
-  return '';
-}
-
 function createDraftFromSubmission(
   item: Pick<EnrichedSubmission, 'payloadJson' | 'proofImageKey' | 'previewImageUrl'>
 ): EditOverrideDraft {
-  const base = createModerationDraftFromPayload(item.payloadJson);
-  if (!base.verificationTier) {
-    base.verificationTier = suggestVerificationTier(item);
-  }
-  return base;
+  // Leave verificationTier as '' (Auto) unless explicitly present on the payload so clearing a bad
+  // cert in Edit never accidentally stamps 'slab_cert_verified'; the server computes the final default.
+  return createModerationDraftFromPayload(item.payloadJson);
 }
 
 function buildOverridesPayload(
@@ -200,6 +190,11 @@ export default function ModerationQueue() {
   const toggleEdit = (item: EnrichedSubmission) => {
     if (editingId === item.id) {
       setEditingId(null);
+      setDraftsById((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
       return;
     }
     setDraftsById((prev) => ({
@@ -528,41 +523,59 @@ export default function ModerationQueue() {
                     {p.sourceUrl && p.sourceUrl !== item.proofUrl && (
                       <p>
                         Source URL:{' '}
-                        <a
-                          href={p.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-chocobo-gold underline break-all"
-                        >
-                          {p.sourceUrl}
-                        </a>
+                        {isSafeHttpUrl(p.sourceUrl) ? (
+                          <a
+                            href={p.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-chocobo-gold underline break-all"
+                          >
+                            {p.sourceUrl}
+                          </a>
+                        ) : (
+                          <span className="text-red-300 break-all">
+                            [Blocked non-HTTP URL: {p.sourceUrl}]
+                          </span>
+                        )}
                       </p>
                     )}
                     {p.marketplaceUrl && p.marketplaceUrl !== item.proofUrl && (
                       <p>
                         Marketplace ({p.marketplaceLabel || 'Listing'}):{' '}
-                        <a
-                          href={p.marketplaceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-chocobo-gold underline break-all"
-                        >
-                          {p.marketplaceUrl}
-                        </a>
+                        {isSafeHttpUrl(p.marketplaceUrl) ? (
+                          <a
+                            href={p.marketplaceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-chocobo-gold underline break-all"
+                          >
+                            {p.marketplaceUrl}
+                          </a>
+                        ) : (
+                          <span className="text-red-300 break-all">
+                            [Blocked non-HTTP URL: {p.marketplaceUrl}]
+                          </span>
+                        )}
                       </p>
                     )}
                     {p.notes && <p>Notes: {p.notes}</p>}
                     {item.proofUrl && (
                       <p className="pt-1">
                         Proof:{' '}
-                        <a
-                          href={item.proofUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-chocobo-gold underline break-all"
-                        >
-                          {item.proofUrl}
-                        </a>
+                        {isSafeHttpUrl(item.proofUrl) ? (
+                          <a
+                            href={item.proofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-chocobo-gold underline break-all"
+                          >
+                            {item.proofUrl}
+                          </a>
+                        ) : (
+                          <span className="text-red-300 break-all">
+                            [Blocked non-HTTP URL: {item.proofUrl}]
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>

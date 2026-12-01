@@ -19,8 +19,9 @@ import {
 } from '@/lib/grading';
 import { getGradingCertUrl } from '@/lib/grading-certs';
 import { getIconicLabel, isIconicNumber, normalizeIconicMap } from '@/lib/iconic-numbers';
-import { getHydratedTracker } from '@/lib/multi-tracker';
+import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { getSiteUrl } from '@/lib/site-config';
+import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 import {
   DISCOVERY_KIND_LABELS,
   PULL_CHANNEL_LABELS,
@@ -35,7 +36,28 @@ export const dynamicParams = true;
 export async function generateStaticParams(): Promise<
   Array<{ trackerSlug: string; serial: string }>
 > {
-  return [];
+  try {
+    const published = await listPublishedTrackers();
+    const params: Array<{ trackerSlug: string; serial: string }> = [];
+    for (const summary of published) {
+      if (summary.slug === DEFAULT_TRACKER_SLUG) continue;
+      const hydrated = await getHydratedTracker(summary.slug);
+      if (!hydrated || !hydrated.isPublished) continue;
+      for (const s of hydrated.series) {
+        const padWidth = Math.max(2, s.serialMax.toString().length);
+        for (const card of s.cards) {
+          if (!card.found) continue;
+          params.push({
+            trackerSlug: hydrated.slug,
+            serial: card.id.toString().padStart(padWidth, '0'),
+          });
+        }
+      }
+    }
+    return params;
+  } catch {
+    return [];
+  }
 }
 
 interface DynamicCardPageProps {
@@ -90,7 +112,10 @@ export async function generateMetadata({
     tracker.series.length > 1 ? `?series=${encodeURIComponent(activeSeries.slug)}` : '';
   const seriesQuery =
     tracker.series.length > 1 ? `&series=${encodeURIComponent(activeSeries.slug)}` : '';
-  const canonicalPath = `/t/${tracker.slug}/card/${padded}${seriesSuffix}`;
+  const isDefaultTrackerAlias = tracker.slug === DEFAULT_TRACKER_SLUG;
+  const canonicalPath = isDefaultTrackerAlias
+    ? `/card/${padded}`
+    : `/t/${tracker.slug}/card/${padded}${seriesSuffix}`;
   const ogImage = `/api/og?tracker=${encodeURIComponent(tracker.slug)}&card=${padded}${seriesQuery}`;
 
   const card = activeSeries.cards.find((c) => c.id === serialNum);
@@ -116,6 +141,7 @@ export async function generateMetadata({
       absolute: pageTitle,
     },
     description,
+    robots: isDefaultTrackerAlias ? { index: false, follow: true } : undefined,
     alternates: {
       canonical: canonicalPath,
     },
@@ -396,13 +422,14 @@ export default async function DynamicTrackerCardPage({
                   />
                   <ConsignmentQuoteButton
                     trackerSlug={tracker.slug}
-                    trackerName={tracker.name}
+                    trackerName={activeSeries.name}
                     seriesSlug={activeSeries.slug}
                     serialNumber={card.id}
+                    padWidth={padWidth}
                     defaultCondition={
                       card.grading ? formatGradingDisplay(card.grading) : 'Ungraded / Raw'
                     }
-                    defaultInquiryType={card.grading ? 'sell_consign' : 'grading_concierge'}
+                    defaultInquiryType="sell_consign"
                     buttonLabel={
                       card.found ? 'Sell / Consign Quotes →' : `Pulled #${padded}? Get Quotes →`
                     }
@@ -508,7 +535,7 @@ export default async function DynamicTrackerCardPage({
                   <h2 className="font-sans text-xs uppercase tracking-wider font-bold text-chocobo-gold">
                     Latest Realized Sale
                   </h2>
-                  <p className="font-display text-2xl font-bold text-emerald-400 tabular-nums mt-1">
+                  <p className="font-sans text-2xl font-bold text-emerald-400 tabular-nums mt-1">
                     ${card.price.toLocaleString()}
                   </p>
                   {card.priceDate && (

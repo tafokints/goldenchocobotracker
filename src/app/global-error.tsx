@@ -52,7 +52,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               fontWeight: 600,
             }}
           >
-            Golden Chocobo Tracker
+            Serialized Ledger
           </p>
           <h1
             style={{
@@ -98,7 +98,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
             </button>
             <button
               type="button"
-              onClick={() => window.location.assign('/')}
+              onClick={() => window.location.assign('/hub')}
               style={{
                 backgroundColor: 'transparent',
                 color: '#D6A73D',
@@ -110,7 +110,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
                 cursor: 'pointer',
               }}
             >
-              Go Home
+              All Trackers
             </button>
           </div>
         </main>
