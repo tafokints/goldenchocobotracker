@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { getTrackerIconicMap, isIconicNumber } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
+import { listSealedProductSlugs } from '@/lib/sealed-store';
 import { getSiteUrl } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG, getCards } from '@/lib/tracker-store';
 import type { ResolvedCard } from '@/lib/types';
@@ -141,6 +142,34 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const hubLastModified = latestDateOf(allTrackerDates);
 
+  let boxPages: MetadataRoute.Sitemap = [];
+  try {
+    const sealedSlugs = await listSealedProductSlugs();
+    boxPages = [
+      {
+        url: `${baseUrl}/boxes`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
+        priority: 0.9,
+      },
+      ...sealedSlugs.map((item) => ({
+        url: `${baseUrl}/boxes/${item.slug}`,
+        lastModified: item.lastSyncedAt ?? hubLastModified,
+        changeFrequency: 'daily' as const,
+        priority: 0.75,
+      })),
+    ];
+  } catch {
+    boxPages = [
+      {
+        url: `${baseUrl}/boxes`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
+        priority: 0.9,
+      },
+    ];
+  }
+
   return [
     {
       url: baseUrl,
@@ -160,6 +189,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly',
       priority: 0.4,
     },
+    ...boxPages,
     ...trackerPages,
   ];
 }

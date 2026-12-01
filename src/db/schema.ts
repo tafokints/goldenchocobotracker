@@ -308,3 +308,106 @@ export const consignmentInquiries = pgTable(
     index('consignment_inquiries_tracker_serial_idx').on(table.trackerSlug, table.serialNumber),
   ]
 );
+
+export type SealedProductType =
+  | 'collector_box'
+  | 'collector_pack'
+  | 'collector_case'
+  | 'omega_box';
+
+export type SealedLanguage = 'en' | 'ja' | 'other';
+
+export type SealedEdition = 'standard' | 'special_edition';
+
+export type SealedPriceSource = 'tcgplayer' | 'pricecharting';
+
+export type SealedSyncTrigger = 'github_cron' | 'admin_manual' | 'backfill';
+
+export type SealedSyncStatus = 'running' | 'success' | 'partial' | 'failed';
+
+export const sealedProducts = pgTable(
+  'sealed_products',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    slug: text('slug').notNull().unique(),
+    setCode: text('set_code').notNull(),
+    setName: text('set_name').notNull(),
+    name: text('name').notNull(),
+    productType: text('product_type').$type<SealedProductType>().notNull(),
+    language: text('language').$type<SealedLanguage>().notNull().default('en'),
+    edition: text('edition').$type<SealedEdition>().notNull().default('standard'),
+    packsPerUnit: integer('packs_per_unit').notNull().default(12),
+    releaseDate: text('release_date'),
+    msrpCents: integer('msrp_cents'),
+    imageUrl: text('image_url'),
+    trackerId: uuid('tracker_id').references(() => trackers.id, { onDelete: 'set null' }),
+    tcgplayerProductId: integer('tcgplayer_product_id').unique(),
+    tcgplayerGroupId: integer('tcgplayer_group_id'),
+    pricechartingId: text('pricecharting_id').unique(),
+    mtgjsonUuid: text('mtgjson_uuid').unique(),
+    latestTcgMarketCents: integer('latest_tcg_market_cents'),
+    latestTcgLowCents: integer('latest_tcg_low_cents'),
+    latestEbayMarketCents: integer('latest_ebay_market_cents'),
+    latestSalesVolume: integer('latest_sales_volume'),
+    change7dPct: doublePrecision('change_7d_pct'),
+    change30dPct: doublePrecision('change_30d_pct'),
+    change90dPct: doublePrecision('change_90d_pct'),
+    allTimeHighCents: integer('all_time_high_cents'),
+    allTimeLowCents: integer('all_time_low_cents'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('sealed_products_set_type_lang_idx').on(table.setCode, table.productType, table.language),
+    index('sealed_products_tracker_idx').on(table.trackerId),
+    index('sealed_products_type_lang_price_idx').on(
+      table.productType,
+      table.language,
+      table.latestTcgMarketCents
+    ),
+  ]
+);
+
+export const sealedPriceSnapshots = pgTable(
+  'sealed_price_snapshots',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => sealedProducts.id, { onDelete: 'cascade' }),
+    source: text('source').$type<SealedPriceSource>().notNull(),
+    snapshotDate: text('snapshot_date').notNull(),
+    marketCents: integer('market_cents').notNull(),
+    lowCents: integer('low_cents'),
+    midCents: integer('mid_cents'),
+    highCents: integer('high_cents'),
+    salesVolume: integer('sales_volume'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sealed_price_snapshots_prod_src_date_idx').on(
+      table.productId,
+      table.source,
+      table.snapshotDate
+    ),
+    index('sealed_price_snapshots_prod_date_idx').on(table.productId, table.snapshotDate),
+  ]
+);
+
+export const sealedSyncRuns = pgTable(
+  'sealed_sync_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    trigger: text('trigger').$type<SealedSyncTrigger>().notNull(),
+    status: text('status').$type<SealedSyncStatus>().notNull().default('running'),
+    tcgUpdatedCount: integer('tcg_updated_count').notNull().default(0),
+    pcUpdatedCount: integer('pc_updated_count').notNull().default(0),
+    unmatchedCount: integer('unmatched_count').notNull().default(0),
+    errorSummary: text('error_summary'),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [index('sealed_sync_runs_started_idx').on(table.startedAt)]
+);

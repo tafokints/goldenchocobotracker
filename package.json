@@ -13,7 +13,10 @@
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:migrate-redis": "tsx scripts/migrate-redis-to-postgres.ts",
-    "db:sync-research": "tsx scripts/sync-research-updates.ts"
+    "db:sync-research": "tsx scripts/sync-research-updates.ts",
+    "boxes:seed": "tsx scripts/seed-sealed-catalog.ts",
+    "boxes:backfill": "tsx scripts/backfill-sealed-history.ts",
+    "boxes:sync": "tsx scripts/sync-sealed-prices.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",

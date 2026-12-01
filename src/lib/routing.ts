@@ -11,6 +11,7 @@ const BYPASS_PREFIXES = [
   '/_next',
   '/api',
   '/admin',
+  '/boxes',
   '/icons',
   '/images',
   '/privacy',
@@ -25,6 +26,7 @@ const BYPASS_PREFIXES = [
 export const RESERVED_TRACKER_SLUGS = new Set([
   'admin',
   'api',
+  'boxes',
   'browserconfig.xml',
   'card',
   'favicon.ico',

@@ -584,4 +584,56 @@ test.describe('Enterprise launch readiness smoke suite', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('renders /boxes index, /boxes/[slug] detail page, and tracker /stats sealed box widget', async ({
+    page,
+    request,
+  }) => {
+    const errors = attachConsoleErrorTrap(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const boxesRes = await page.goto('/boxes', { waitUntil: 'load' });
+    expect(boxesRes?.status()).toBe(200);
+    await expect(
+      page.getByRole('heading', { name: /MTG Collector Booster Box Prices/i })
+    ).toBeVisible();
+    await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toBeVisible();
+
+    const healthJson = (await (await request.get('/api/health')).json()) as { store: string };
+    if (healthJson.store === 'postgres') {
+      const ffLink = page
+        .locator('a[href="/boxes/final-fantasy-collector-booster-box"]')
+        .first();
+      await expect(ffLink).toBeVisible();
+      await ffLink.click();
+      await page.waitForURL(/\/boxes\/final-fantasy-collector-booster-box$/);
+
+      await expect(
+        page.getByRole('heading', { name: /Final Fantasy Collector Booster Box/i })
+      ).toBeVisible();
+      await expect(page.getByText(/TCGplayer Market/i).first()).toBeVisible();
+      await expect(page.getByText(/eBay Sold \(PC\)/i).first()).toBeVisible();
+      await expect(page.getByRole('link', { name: /Open Tracker/i })).toBeVisible();
+      await expect(page.getByRole('link', { name: /Shop on TCGplayer/i })).toBeVisible();
+      await expect(page.getByRole('link', { name: /Shop on eBay/i })).toBeVisible();
+
+      // Embedded sealed benchmark on /golden-chocobo/stats
+      await page.goto('/golden-chocobo/stats', { waitUntil: 'load' });
+      await expect(
+        page.locator('section[aria-label="Sealed Collector Box Market"]')
+      ).toBeVisible();
+
+      // Mobile 390x844 zero horizontal overflow on /boxes and /boxes/[slug]
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const route of ['/boxes', '/boxes/final-fantasy-collector-booster-box']) {
+        await page.goto(route, { waitUntil: 'load' });
+        const overflowX = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(overflowX, `Horizontal overflow on ${route}`).toBe(false);
+      }
+    }
+
+    expect(errors).toEqual([]);
+  });
 });

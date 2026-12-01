@@ -1,0 +1,49 @@
+name: Sync Sealed Collector Box Prices
+
+on:
+  schedule:
+    # Daily at 10:00 UTC (after TCGCSV & PriceCharting nightly updates)
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+    inputs:
+      refresh_catalog:
+        description: 'Re-seed catalog from MTGJSON SetList before syncing prices'
+        required: false
+        default: 'false'
+        type: boolean
+
+concurrency:
+  group: sync-sealed-prices
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Refresh Collector SKU catalog (Sundays or manual)
+        if: github.event.inputs.refresh_catalog == 'true' || (github.event_name == 'schedule' && endsWith(github.event.schedule, '* 0'))
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run boxes:seed
+
+      - name: Sync daily TCGCSV & PriceCharting prices
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PRICECHARTING_API_TOKEN: ${{ secrets.PRICECHARTING_API_TOKEN }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          REVALIDATE_BOXES_URL: https://serializedtracker.com/api/revalidate/boxes
+          SYNC_TRIGGER: ${{ github.event_name == 'workflow_dispatch' && 'admin_manual' || 'github_cron' }}
+        run: npm run boxes:sync

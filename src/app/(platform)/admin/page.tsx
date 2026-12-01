@@ -51,6 +51,12 @@ export default async function AdminPage() {
               >
                 Trackers
               </Link>
+              <Link
+                href="/admin/boxes"
+                className="border border-chocobo-gold/60 text-chocobo-gold hover:bg-chocobo-gold/15 font-semibold px-3 py-1 rounded text-xs transition-colors"
+              >
+                Boxes Sync
+              </Link>
             </>
           )}
           <Link href="/" className="text-chocobo-gold hover:underline">

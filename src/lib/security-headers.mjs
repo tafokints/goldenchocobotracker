@@ -74,6 +74,7 @@ export function buildContentSecurityPolicy(options = {}) {
     'blob:',
     'https://*.r2.dev',
     'https://*.r2.cloudflarestorage.com',
+    'https://tcgplayer-cdn.tcgplayer.com',
     ...(customR2 ? [customR2.origin] : []),
   ];
 

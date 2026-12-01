@@ -4,12 +4,14 @@ import { notFound } from 'next/navigation';
 import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
 import LazyStatsCharts from '@/components/LazyStatsCharts';
 import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
+import TrackerSealedBoxSection from '@/components/TrackerSealedBoxSection';
 import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { isAffiliateUrl, isSafeHttpUrl } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
 import { getTrackerIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { isValidTrackerSlug } from '@/lib/routing';
+import { getSealedBoxSummaryForTracker } from '@/lib/sealed-store';
 import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 import {
   buildPopulationReport,
@@ -101,6 +103,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
   }
 
   const nowMs = Date.now();
+  const sealedBoxSummary = await getSealedBoxSummaryForTracker(tracker.id).catch(() => null);
   const isMultiSeries = tracker.series.length > 1;
   const allCards = tracker.series.flatMap((s) => s.cards);
   const maxSerial = tracker.series.reduce((max, s) => Math.max(max, s.serialMax), 77);
@@ -1446,6 +1449,8 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
           </div>
         </div>
       )}
+
+      {sealedBoxSummary && <TrackerSealedBoxSection summary={sealedBoxSummary} />}
 
       <TrackerAffiliateSection
         setName={tracker.setName}
