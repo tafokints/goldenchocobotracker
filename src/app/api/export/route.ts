@@ -89,10 +89,7 @@ export async function GET(request: NextRequest) {
     const dateStamp = new Date().toISOString().slice(0, 10);
 
     if (format === 'json') {
-      const sourceUrl =
-        trackerSlug === DEFAULT_TRACKER_SLUG
-          ? getSiteUrl()
-          : `${getSiteUrl()}/t/${trackerSlug}`;
+      const sourceUrl = `${getSiteUrl()}/${trackerSlug}`;
 
       return NextResponse.json(
         {

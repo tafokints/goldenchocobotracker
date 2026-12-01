@@ -28,6 +28,14 @@ export function normalizeIconicMap(
   return Object.keys(normalized).length > 0 ? normalized : fallback;
 }
 
+export function getTrackerIconicMap(
+  trackerSlug: string,
+  custom?: Record<string, string> | null
+): Record<number, string> {
+  const fallback = trackerSlug === 'golden-chocobo' ? GOLDEN_CHOCOBO_ICONIC_NUMBERS : {};
+  return normalizeIconicMap(custom, fallback);
+}
+
 export function getIconicLabel(
   serialNumber: number,
   iconicMap: Record<number, string> = GOLDEN_CHOCOBO_ICONIC_NUMBERS

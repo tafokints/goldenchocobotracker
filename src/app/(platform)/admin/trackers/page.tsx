@@ -24,7 +24,7 @@ export default async function AdminTrackersPage() {
           <Link href="/admin/queue" className="text-chocobo-gold hover:underline">
             Moderation Queue
           </Link>
-          <Link href="/hub" className="text-chocobo-light/80 hover:text-chocobo-gold">
+          <Link href="/" className="text-chocobo-light/80 hover:text-chocobo-gold">
             View Hub
           </Link>
           {session?.user && (

@@ -22,16 +22,16 @@ export interface SiteHeaderProps {
 }
 
 const DEFAULT_NAV_ITEMS: SiteNavItem[] = [
-  { href: '/', label: 'Tracker' },
-  { href: '/stats', label: 'Stats' },
-  { href: '/hub', label: 'All Trackers' },
+  { href: '/', label: 'All Trackers', matchExact: true },
+  { href: '/golden-chocobo', label: 'Golden Chocobo' },
+  { href: '/methodology', label: 'Methodology' },
 ];
 
 export default function SiteHeader({
-  brandName = 'Golden Chocobo',
+  brandName = 'Serialized Tracker',
   brandHref = '/',
   navItems = DEFAULT_NAV_ITEMS,
-  submitHref = '/submit',
+  submitHref = null,
   submitLabel = 'Submit Update',
   hasTopBanner = false,
 }: SiteHeaderProps = {}) {
@@ -59,7 +59,7 @@ export default function SiteHeader({
 
   const isNavItemActive = (item: SiteNavItem) => {
     if (item.href === '/') {
-      return pathname === '/' || pathname.startsWith('/card/');
+      return pathname === '/';
     }
     if (item.matchExact) {
       return pathname === item.href || pathname.startsWith(`${item.href}/card/`);

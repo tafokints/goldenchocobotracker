@@ -5,7 +5,8 @@ import SubmissionForm from '@/components/SubmissionForm';
 import { hasDatabaseEnv, type SubmissionType } from '@/db';
 import { getHydratedTracker } from '@/lib/multi-tracker';
 import { hasR2Env } from '@/lib/r2';
-import { getSiteUrl } from '@/lib/site-config';
+import { isValidTrackerSlug } from '@/lib/routing';
+import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
 interface TrackerSubmitPageProps {
   params: Promise<{ trackerSlug: string }>;
@@ -22,11 +23,18 @@ const VALID_TYPES = new Set<SubmissionType>([
 
 export async function generateMetadata({ params }: TrackerSubmitPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    return {
+      title: {
+        absolute: `Submit Update | ${SITE_BRAND_NAME}`,
+      },
+    };
+  }
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker) {
     return {
       title: {
-        absolute: 'Submit Update | Serialized Ledger',
+        absolute: `Submit Update | ${SITE_BRAND_NAME}`,
       },
     };
   }
@@ -34,7 +42,8 @@ export async function generateMetadata({ params }: TrackerSubmitPageProps): Prom
   const title = `Submit Update — ${tracker.name}`;
   const description = `Report a serialized card discovery, sale price, grading update, or photo for ${tracker.name}.`;
   const ogImageUrl = `/api/og?tracker=${encodeURIComponent(tracker.slug)}&view=home`;
-  const pageUrl = `${getSiteUrl()}/t/${tracker.slug}/submit`;
+  const canonicalPath = `/${tracker.slug}/submit`;
+  const pageUrl = `${getSiteUrl()}${canonicalPath}`;
 
   return {
     title: {
@@ -42,14 +51,14 @@ export async function generateMetadata({ params }: TrackerSubmitPageProps): Prom
     },
     description,
     alternates: {
-      canonical: `/t/${tracker.slug}/submit`,
+      canonical: canonicalPath,
     },
     openGraph: {
       type: 'website',
       title,
       description,
       url: pageUrl,
-      siteName: tracker.name,
+      siteName: SITE_BRAND_NAME,
       images: [{ url: ogImageUrl, width: 1200, height: 630, alt: title }],
     },
     twitter: {
@@ -66,6 +75,9 @@ export default async function DynamicTrackerSubmitPage({
   searchParams,
 }: TrackerSubmitPageProps) {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    notFound();
+  }
   const query = await searchParams;
   const tracker = await getHydratedTracker(trackerSlug);
 
@@ -97,7 +109,7 @@ export default async function DynamicTrackerSubmitPage({
     <main className="flex flex-1 flex-col items-center px-4 sm:px-6 pt-5 pb-10">
       <header className="w-full max-w-xl flex items-center justify-between mb-5 text-xs sm:text-sm">
         <Link
-          href={`/t/${tracker.slug}`}
+          href={`/${tracker.slug}`}
           className="text-chocobo-gold hover:text-chocobo-gold-bright transition-colors"
         >
           &larr; Back to {tracker.name}
@@ -119,7 +131,7 @@ export default async function DynamicTrackerSubmitPage({
           {tracker.series.map((s) => (
             <Link
               key={s.id}
-              href={`/t/${tracker.slug}/submit?series=${encodeURIComponent(s.slug)}`}
+              href={`/${tracker.slug}/submit?series=${encodeURIComponent(s.slug)}`}
               className={`px-3 py-1.5 rounded text-xs font-bold border ${
                 s.slug === activeSeries.slug
                   ? 'bg-chocobo-gold text-chocobo-dark border-chocobo-gold'
@@ -141,7 +153,7 @@ export default async function DynamicTrackerSubmitPage({
         initialSerial={initialSerial}
         initialType={initialType}
         hasExplicitType={hasExplicitType}
-        cardHrefPrefix={`/t/${tracker.slug}/card`}
+        cardHrefPrefix={`/${tracker.slug}/card`}
         turnstileSiteKey={turnstileSiteKey}
         turnstileMissingInProd={turnstileMissingInProd}
         uploadsEnabled={hasDatabaseEnv() && hasR2Env()}

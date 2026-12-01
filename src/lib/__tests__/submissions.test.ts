@@ -821,7 +821,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
     expect(mockGetCardsFresh).not.toHaveBeenCalled();
     expect(mockReadSeriesCardsFromPostgres).toHaveBeenCalledWith(oneRingSeriesRow);
 
-    // 4. Broadcasted One Ring /100 milestone with 3-digit padded /t/one-ring-poster/card/063 URL
+    // 4. Broadcasted One Ring /100 milestone with 3-digit padded /one-ring-poster/card/063 URL
     expect(mockNotifyDiscordPublicMilestone).toHaveBeenCalledWith(
       expect.objectContaining({
         trackerSlug: 'one-ring-poster',
@@ -835,7 +835,7 @@ describe('admin moderation endpoints enforce auth & multi-tracker approval', () 
       })
     );
     const milestoneArg = mockNotifyDiscordPublicMilestone.mock.calls[0][0];
-    expect(milestoneArg.cardUrl).toMatch(/\/t\/one-ring-poster\/card\/063$/);
+    expect(milestoneArg.cardUrl).toMatch(/\/one-ring-poster\/card\/063$/);
   });
 
   it('forwards platform and explicit raw gradeAtSale on standalone price_sale approval', async () => {

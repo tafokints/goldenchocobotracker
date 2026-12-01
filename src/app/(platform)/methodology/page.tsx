@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { getSiteUrl } from '@/lib/site-config';
+import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 import { VERIFICATION_TIER_LABELS } from '@/lib/types';
 
-const METHODOLOGY_TITLE = 'Verification & Grading Methodology | Serialized Ledger';
+const METHODOLOGY_TITLE = `Verification & Grading Methodology | ${SITE_BRAND_NAME}`;
 const METHODOLOGY_DESCRIPTION =
-  'How Serialized Ledger verifies pulls across Golden Chocobo (/77), The One Ring Poster (/100), and future sets using tiered provenance, grade-at-sale comps, and official registry pop-gap audits.';
+  'How Serialized Tracker verifies pulls across Golden Chocobo (/77), The One Ring Poster (/100), and future sets using tiered provenance, grade-at-sale comps, and official registry pop-gap audits.';
 
 export const metadata: Metadata = {
   title: {
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: METHODOLOGY_TITLE,
     description: METHODOLOGY_DESCRIPTION,
     url: `${getSiteUrl()}/methodology`,
-    siteName: 'Serialized Ledger',
+    siteName: SITE_BRAND_NAME,
     images: [
       {
         url: '/api/og?view=hub',
@@ -52,15 +52,15 @@ export default function MethodologyPage() {
           <p className="text-xs sm:text-sm text-chocobo-muted">
             How every serialized pull, realized sale, and slab certification enters our public
             ledgers across{' '}
-            <Link href="/" className="text-chocobo-gold hover:underline">
+            <Link href="/golden-chocobo" className="text-chocobo-gold hover:underline">
               Golden Chocobo (/77)
             </Link>
             ,{' '}
-            <Link href="/t/the-one-ring-poster" className="text-chocobo-gold hover:underline">
+            <Link href="/the-one-ring-poster" className="text-chocobo-gold hover:underline">
               The One Ring Poster (/100)
             </Link>
             , and all future serialized sets in the{' '}
-            <Link href="/hub" className="text-chocobo-gold hover:underline">
+            <Link href="/" className="text-chocobo-gold hover:underline">
               Trackers Hub
             </Link>
             .
@@ -209,34 +209,41 @@ export default function MethodologyPage() {
           <p>
             Spot a new pull, auction result, re-grade, unattributed slab cert, or typo? Submit proof
             through any tracker&rsquo;s Community Submission Form (available from the{' '}
-            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium">
+            <Link href="/" className="text-chocobo-gold hover:underline font-medium">
               Trackers Hub
             </Link>{' '}
             or directly on{' '}
-            <Link href="/submit" className="text-chocobo-gold hover:underline font-medium">
+            <Link
+              href="/golden-chocobo/submit"
+              className="text-chocobo-gold hover:underline font-medium"
+            >
               Golden Chocobo
             </Link>{' '}
             and{' '}
             <Link
-              href="/t/the-one-ring-poster/submit"
+              href="/the-one-ring-poster/submit"
               className="text-chocobo-gold hover:underline font-medium"
             >
               The One Ring Poster
             </Link>
             ). Researchers and collectors can export any published tracker&rsquo;s live dataset in
-            formula-safe{' '}
-            <a href="/api/export?format=csv" className="text-chocobo-gold hover:underline">
+            format (
+            <a href="/api/export?format=csv" download className="text-chocobo-gold hover:underline">
               CSV
             </a>
             ,{' '}
-            <a href="/api/export?format=events-csv" className="text-chocobo-gold hover:underline">
+            <a
+              href="/api/export?format=events-csv"
+              download
+              className="text-chocobo-gold hover:underline"
+            >
               Sales Events CSV
             </a>
             , or{' '}
-            <a href="/api/export?format=json" className="text-chocobo-gold hover:underline">
+            <a href="/api/export?format=json" download className="text-chocobo-gold hover:underline">
               JSON
-            </a>{' '}
-            format (append <code className="text-chocobo-gold text-xs">&amp;tracker=&lt;slug&gt;</code>{' '}
+            </a>
+            ; append <code className="text-chocobo-gold text-xs">&amp;tracker=&lt;slug&gt;</code>{' '}
             for any tracker), or subscribe via{' '}
             <a href="/feed.xml" className="text-chocobo-gold hover:underline">
               RSS 2.0
@@ -247,14 +254,17 @@ export default function MethodologyPage() {
 
         <footer className="pt-4 border-t border-chocobo-gold/15 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4">
-            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium py-1">
+            <Link href="/" className="text-chocobo-gold hover:underline font-medium py-1">
               &larr; All Trackers Hub
             </Link>
-            <Link href="/stats" className="text-chocobo-muted hover:text-chocobo-gold py-1">
+            <Link
+              href="/golden-chocobo/stats"
+              className="text-chocobo-muted hover:text-chocobo-gold py-1"
+            >
               Golden Chocobo Stats
             </Link>
             <Link
-              href="/t/the-one-ring-poster/stats"
+              href="/the-one-ring-poster/stats"
               className="text-chocobo-muted hover:text-chocobo-gold py-1"
             >
               One Ring /100 Stats

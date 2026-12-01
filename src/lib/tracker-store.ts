@@ -14,6 +14,7 @@ import {
   FEATURED_AFFILIATE_LINKS,
   resolveCardLinks,
 } from '@/lib/affiliate';
+import { GOLDEN_CHOCOBO_ICONIC_NUMBERS } from '@/lib/iconic-numbers';
 import { attachResolvedImages, resolveCardImage } from '@/lib/card-images';
 import {
   CARDS_CACHE_TAG,
@@ -68,24 +69,32 @@ export function hydrateGradeAtSale(
 
 export const DEFAULT_TRACKER_CONFIG = {
   slug: DEFAULT_TRACKER_SLUG,
-  customDomain: 'goldenchocobotracker.vercel.app',
+  customDomain: null as string | null,
   name: 'Golden Chocobo Tracker',
   game: 'mtg',
   setName: 'Magic: The Gathering × Final Fantasy',
   description:
     "Track all 77 serialized Golden Chocobo cards from Magic: The Gathering's Final Fantasy collaboration.",
   themeConfig: {
+    brandTitle: 'Golden Chocobo',
+    motifLabel: 'Final Fantasy · Antique Gold',
+    referenceImageUrl: '/images/chocobo-01.jpg',
     accentHex: '#D6A73D',
     bgHex: '#201A15',
     fgHex: '#FFF8F0',
+    ipNotice:
+      'Unofficial community fan tracker — not affiliated with, endorsed, or sponsored by Wizards of the Coast or Square Enix. Magic: The Gathering and Final Fantasy are trademarks of their respective owners.',
   },
   affiliateConfig: FEATURED_AFFILIATE_LINKS,
   communityLinks: COMMUNITY_RESOURCE_LINKS,
   seoConfig: {
-    title: 'Golden Chocobo Tracker - MTG Final Fantasy Serialized Cards',
+    title: 'Golden Chocobo Tracker — MTG Final Fantasy Serialized Cards',
     description:
       "Track all 77 serialized Golden Chocobo cards from Magic: The Gathering's Final Fantasy collaboration.",
     ogImage: '/images/chocobo-01.jpg',
+    iconicNumbers: Object.fromEntries(
+      Object.entries(GOLDEN_CHOCOBO_ICONIC_NUMBERS).map(([k, v]) => [String(k), v])
+    ),
   },
   affiliateLinksEnabled: true,
   isPublished: true,

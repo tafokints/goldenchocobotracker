@@ -10,7 +10,7 @@ type HubSortMode = 'featured' | 'pct_found' | 'largest_run';
 
 interface HubDirectoryProps {
   trackers: TrackerSummary[];
-  defaultTrackerSlug: string;
+  defaultTrackerSlug?: string;
 }
 
 const SORT_OPTIONS: ReadonlyArray<{ value: HubSortMode; label: string }> = [
@@ -19,7 +19,7 @@ const SORT_OPTIONS: ReadonlyArray<{ value: HubSortMode; label: string }> = [
   { value: 'largest_run', label: 'Largest Run' },
 ];
 
-export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirectoryProps) {
+export default function HubDirectory({ trackers }: HubDirectoryProps) {
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<HubSortMode>('featured');
 
@@ -147,9 +147,8 @@ export default function HubDirectory({ trackers, defaultTrackerSlug }: HubDirect
           aria-label="Published trackers"
         >
           {filteredAndSorted.map((tracker) => {
-            const href = tracker.slug === defaultTrackerSlug ? '/' : `/t/${tracker.slug}`;
-            const statsHref =
-              tracker.slug === defaultTrackerSlug ? '/stats' : `/t/${tracker.slug}/stats`;
+            const href = `/${tracker.slug}`;
+            const statsHref = `/${tracker.slug}/stats`;
             const pct =
               tracker.totalSerials > 0 ? (tracker.foundCount / tracker.totalSerials) * 100 : 0;
             const bgRgb = parseHexColor(tracker.bgHex);

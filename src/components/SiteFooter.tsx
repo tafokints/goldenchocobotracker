@@ -16,20 +16,20 @@ export interface SiteFooterProps {
 }
 
 export default function SiteFooter({
-  brandTitle = 'Golden Chocobo Tracker',
-  tagline = 'Community-verified ledger of serialized MTG × Final Fantasy cards.',
+  brandTitle = 'Serialized Tracker',
+  tagline = 'Community-verified serialized card trackers across flagship collector runs.',
   trackerHref = '/',
-  statsHref = '/stats',
-  submitHref = '/submit',
+  statsHref = '/golden-chocobo/stats',
+  submitHref = '/golden-chocobo/submit',
   showTrackerLink = true,
   showStatsLink = true,
   showSubmitLink = true,
   showExportLinks = true,
   exportHref = '/api/export?format=csv',
   rssHref = '/feed.xml',
-  ipNotice = 'Unofficial community fan ledger — not affiliated with, endorsed, or sponsored by Wizards of the Coast or Square Enix. Magic: The Gathering and Final Fantasy are trademarks of their respective owners.',
+  ipNotice = 'Unofficial community fan tracker — not affiliated with, endorsed, or sponsored by Wizards of the Coast, Square Enix, or Middle-earth Enterprises. Magic: The Gathering, Final Fantasy, and The Lord of the Rings are trademarks of their respective owners.',
 }: SiteFooterProps = {}) {
-  const renderTrackerLink = showTrackerLink && trackerHref !== '/hub';
+  const renderTrackerLink = showTrackerLink && trackerHref !== '/';
 
   return (
     <footer className="w-full border-t border-chocobo-gold/15 mt-10 sm:mt-12 bg-chocobo-recessed/80">
@@ -63,7 +63,7 @@ export default function SiteFooter({
               </Link>
             )}
             <Link
-              href="/hub"
+              href="/"
               className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
             >
               All Trackers

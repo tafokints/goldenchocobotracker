@@ -195,7 +195,7 @@ export async function GET(request: NextRequest) {
                     strokeLinecap="round"
                   />
                 </svg>
-                <div style={{ display: 'flex' }}>SERIALIZED LEDGER</div>
+                <div style={{ display: 'flex' }}>SERIALIZED TRACKER</div>
               </div>
               <div style={{ display: 'flex', fontSize: 48, fontWeight: 700, lineHeight: 1.08 }}>
                 Multi-Set Serialized Card Trackers

@@ -1,8 +1,8 @@
 {
-  "name": "Serialized Ledger",
-  "short_name": "Serialized Ledger",
-  "description": "Community-verified serialized collectible card trackers, pull progress, official grading census comparisons, and realized sale ledgers.",
-  "start_url": "/hub",
+  "name": "Serialized Tracker",
+  "short_name": "Serialized Tracker",
+  "description": "Community-verified serialized collectible card trackers, pull progress, official grading census comparisons, and realized sale comps.",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#111014",
   "theme_color": "#111014",

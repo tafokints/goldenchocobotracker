@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useRef, useState } from 'react';
+import { track } from '@vercel/analytics';
 import type { ConsignmentInquiryType } from '@/db/schema';
 import { useDialogAccessibility } from '@/lib/useDialogAccessibility';
 import TurnstileWidget from './TurnstileWidget';
@@ -164,6 +165,11 @@ export default function ConsignmentQuoteButton({
         data.message ||
           'Request received. We will follow up privately by email with competing options.'
       );
+      track('consignment_submit', {
+        tracker: trackerSlug,
+        type: inquiryType,
+        valueBand: estimatedValueBand,
+      });
       setTurnstileToken('');
       setTurnstileResetSignal((n) => n + 1);
     } catch {
@@ -182,6 +188,10 @@ export default function ConsignmentQuoteButton({
           setSubmittedMessage(null);
           setTurnstileToken('');
           setOpen(true);
+          track('consignment_open', {
+            tracker: trackerSlug,
+            serial: serialNumber ?? 0,
+          });
         }}
         className={
           buttonClassName ||
@@ -422,7 +432,7 @@ export default function ConsignmentQuoteButton({
                   <p className="text-[11px] text-chocobo-muted leading-snug bg-chocobo-recessed/70 border border-chocobo-gold/20 rounded px-3 py-2">
                     <strong className="text-chocobo-light">Privacy &amp; Disclosure:</strong> Your
                     email is never shown on the public ledger or sold to ad networks. Serialized
-                    Ledger may earn a standard partner referral fee only if you choose to consign or
+                    Tracker may earn a standard partner referral fee only if you choose to consign or
                     close a deal with an introduced partner, at no added cost to you.
                   </p>
 

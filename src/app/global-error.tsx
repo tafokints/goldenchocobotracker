@@ -52,7 +52,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               fontWeight: 600,
             }}
           >
-            Serialized Ledger
+            Serialized Tracker
           </p>
           <h1
             style={{
@@ -98,7 +98,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
             </button>
             <button
               type="button"
-              onClick={() => window.location.assign('/hub')}
+              onClick={() => window.location.assign('/')}
               style={{
                 backgroundColor: 'transparent',
                 color: '#D6A73D',

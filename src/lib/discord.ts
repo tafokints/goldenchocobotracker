@@ -234,9 +234,7 @@ export async function notifyDiscordPublicMilestone(
   const siteUrl = getSiteUrl();
   const cardUrl =
     info.cardUrl ||
-    (info.trackerSlug === 'golden-chocobo'
-      ? `${siteUrl}/card/${padded}`
-      : `${siteUrl}/t/${info.trackerSlug}/card/${padded}`);
+    `${siteUrl}/${info.trackerSlug || 'golden-chocobo'}/card/${padded}`;
 
   const resolvedGradeLabel = info.gradeLabel || info.gradingLabel;
   const milestoneTypeLabel = resolvePublicMilestoneTypeLabel(
@@ -371,7 +369,7 @@ export async function notifyDiscordConsignmentInquiry(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        username: 'Serialized Ledger Concierge',
+        username: 'Serialized Tracker Concierge',
         embeds: [
           {
             title: `New Concierge Lead: ${info.trackerName}${info.serialNumber ? ` #${info.serialNumber}` : ''}`,

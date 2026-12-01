@@ -249,10 +249,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const foundCount = seriesCards.filter((c) => c.found).length;
     const padded = row.submission.serialNumber.toString().padStart(padWidth, '0');
     const siteUrl = getSiteUrl();
-    const cardUrl =
-      row.trackerSlug === DEFAULT_TRACKER_SLUG
-        ? `${siteUrl}/card/${padded}`
-        : `${siteUrl}/t/${row.trackerSlug}/card/${padded}`;
+    const cardUrl = `${siteUrl}/${row.trackerSlug}/card/${padded}`;
 
     const formattedGrade =
       merged.gradingService && merged.grade !== undefined

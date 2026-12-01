@@ -4,6 +4,8 @@ import AffiliateDisclosure from '@/components/AffiliateDisclosure';
 import SiteFooter from '@/components/SiteFooter';
 import SiteHeader from '@/components/SiteHeader';
 import { getHydratedTracker } from '@/lib/multi-tracker';
+import { isValidTrackerSlug } from '@/lib/routing';
+import { SITE_BRAND_NAME } from '@/lib/site-config';
 import {
   buildTrackerThemeCssVars,
   parseHexColor,
@@ -24,7 +26,7 @@ export async function generateViewport({
   params: Promise<{ trackerSlug: string }>;
 }): Promise<Viewport> {
   const { trackerSlug } = await params;
-  const tracker = await getHydratedTracker(trackerSlug);
+  const tracker = isValidTrackerSlug(trackerSlug) ? await getHydratedTracker(trackerSlug) : null;
   const palette = resolveTrackerPalette(tracker?.themeConfig);
 
   return {
@@ -45,38 +47,37 @@ function buildRootPaletteStyle(themeConfig?: Parameters<typeof resolveTrackerPal
   const fg = parseHexColor(palette.fgHex)!;
   const muted = parseHexColor(palette.mutedHex)!;
 
-  return `:root{--theme-bg-rgb:${rgbToTriplet(bg)};--theme-surface-rgb:${rgbToTriplet(surface)};--theme-recessed-rgb:${rgbToTriplet(recessed)};--theme-accent-rgb:${rgbToTriplet(accent)};--theme-accent-bright-rgb:${rgbToTriplet(accentBright)};--theme-fg-rgb:${rgbToTriplet(fg)};--theme-muted-rgb:${rgbToTriplet(muted)};--theme-disclosure-bg:${palette.disclosureBgHex};}[data-default-chrome="1"]{display:none!important;}`;
+  return `:root{--theme-bg-rgb:${rgbToTriplet(bg)};--theme-surface-rgb:${rgbToTriplet(surface)};--theme-recessed-rgb:${rgbToTriplet(recessed)};--theme-accent-rgb:${rgbToTriplet(accent)};--theme-accent-bright-rgb:${rgbToTriplet(accentBright)};--theme-fg-rgb:${rgbToTriplet(fg)};--theme-muted-rgb:${rgbToTriplet(muted)};--theme-disclosure-bg:${palette.disclosureBgHex};}`;
 }
 
 export default async function TrackerLayout({ children, params }: TrackerLayoutProps) {
   const { trackerSlug } = await params;
-  const tracker = await getHydratedTracker(trackerSlug);
+  const tracker = isValidTrackerSlug(trackerSlug) ? await getHydratedTracker(trackerSlug) : null;
 
   if (!tracker || !tracker.isPublished) {
     return (
       <div className="min-h-screen flex flex-col bg-chocobo-dark text-chocobo-light">
-        <style
-          dangerouslySetInnerHTML={{ __html: '[data-default-chrome="1"]{display:none!important;}' }}
-        />
         <SiteHeader
-          brandName="Serialized Ledger"
-          brandHref="/hub"
+          brandName={SITE_BRAND_NAME}
+          brandHref="/"
           navItems={[
-            { href: '/hub', label: 'All Trackers', matchExact: true },
-            { href: '/', label: 'Golden Chocobo' },
+            { href: '/', label: 'All Trackers', matchExact: true },
+            { href: '/golden-chocobo', label: 'Golden Chocobo' },
+            { href: '/the-one-ring-poster', label: 'One Ring /100' },
             { href: '/methodology', label: 'Methodology' },
           ]}
           submitHref={null}
         />
         <div className="flex-1 flex flex-col">{children}</div>
         <SiteFooter
-          brandTitle="Serialized Ledger"
+          brandTitle={SITE_BRAND_NAME}
           tagline="Community-verified serialized collectible card trackers."
-          trackerHref="/hub"
+          trackerHref="/"
+          showTrackerLink={false}
           showStatsLink={false}
           showSubmitLink={false}
           showExportLinks={false}
-          ipNotice="Unofficial community fan ledger — not affiliated with, endorsed, or sponsored by Wizards of the Coast, Square Enix, or Middle-earth Enterprises. Magic: The Gathering, Final Fantasy, and The Lord of the Rings are trademarks of their respective owners."
+          ipNotice="Unofficial community fan tracker — not affiliated with, endorsed, or sponsored by Wizards of the Coast, Square Enix, or Middle-earth Enterprises. Magic: The Gathering, Final Fantasy, and The Lord of the Rings are trademarks of their respective owners."
         />
       </div>
     );
@@ -85,7 +86,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
   const themeVars = buildTrackerThemeCssVars(tracker.themeConfig);
   const rootStyle = buildRootPaletteStyle(tracker.themeConfig);
   const brandTitle = tracker.themeConfig.brandTitle || tracker.name;
-  const baseHref = `/t/${tracker.slug}`;
+  const baseHref = `/${tracker.slug}`;
   const activeMerchants = Array.from(
     new Set(tracker.affiliateConfig.map((link) => link.merchant))
   );
@@ -105,7 +106,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
         navItems={[
           { href: baseHref, label: 'Tracker', matchExact: true },
           { href: `${baseHref}/stats`, label: 'Stats' },
-          { href: '/hub', label: 'All Trackers' },
+          { href: '/', label: 'All Trackers', matchExact: true },
         ]}
         submitHref={`${baseHref}/submit`}
         submitLabel="Submit Update"
@@ -113,7 +114,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
       <div className="flex-1 flex flex-col">{children}</div>
       <SiteFooter
         brandTitle={tracker.name}
-        tagline={`${tracker.setName} · Community-verified serialized ledger.`}
+        tagline={`${tracker.setName} · Community-verified serialized tracker.`}
         trackerHref={baseHref}
         statsHref={`${baseHref}/stats`}
         submitHref={`${baseHref}/submit`}

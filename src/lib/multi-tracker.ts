@@ -175,8 +175,14 @@ async function fetchPublishedTrackersUncached(): Promise<TrackerSummary[]> {
             description: t.description,
             accentHex: t.themeConfig?.accentHex || '#D6A73D',
             bgHex: t.themeConfig?.bgHex || '#1B1612',
-            motifLabel: t.themeConfig?.motifLabel,
-            referenceImageUrl: t.themeConfig?.referenceImageUrl,
+            motifLabel:
+              t.themeConfig?.motifLabel ||
+              (t.slug === DEFAULT_TRACKER_SLUG ? DEFAULT_TRACKER_CONFIG.themeConfig.motifLabel : undefined),
+            referenceImageUrl:
+              t.themeConfig?.referenceImageUrl ||
+              (t.slug === DEFAULT_TRACKER_SLUG
+                ? DEFAULT_TRACKER_CONFIG.themeConfig.referenceImageUrl
+                : undefined),
             seriesCount: seriesRows.length,
             totalSerials,
             foundCount,
@@ -203,7 +209,8 @@ async function fetchPublishedTrackersUncached(): Promise<TrackerSummary[]> {
       description: DEFAULT_TRACKER_CONFIG.description,
       accentHex: DEFAULT_TRACKER_CONFIG.themeConfig.accentHex,
       bgHex: DEFAULT_TRACKER_CONFIG.themeConfig.bgHex,
-      motifLabel: 'Final Fantasy · Antique Gold',
+      motifLabel: DEFAULT_TRACKER_CONFIG.themeConfig.motifLabel,
+      referenceImageUrl: DEFAULT_TRACKER_CONFIG.themeConfig.referenceImageUrl,
       seriesCount: 1,
       totalSerials: defaultCards.length || 77,
       foundCount: defaultCards.filter((c) => c.found).length,
@@ -244,6 +251,20 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
           });
         }
 
+        const isDefault = ctx.tracker.slug === DEFAULT_TRACKER_SLUG;
+        const resolvedAffiliateConfig =
+          ctx.tracker.affiliateConfig && ctx.tracker.affiliateConfig.length > 0
+            ? ctx.tracker.affiliateConfig
+            : isDefault
+              ? DEFAULT_TRACKER_CONFIG.affiliateConfig
+              : [];
+        const resolvedCommunityLinks =
+          ctx.tracker.communityLinks && ctx.tracker.communityLinks.length > 0
+            ? ctx.tracker.communityLinks
+            : isDefault
+              ? DEFAULT_TRACKER_CONFIG.communityLinks
+              : [];
+
         return {
           id: ctx.tracker.id,
           slug: ctx.tracker.slug,
@@ -253,15 +274,19 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
           setName: ctx.tracker.setName,
           description: ctx.tracker.description,
           themeConfig: {
+            ...(isDefault ? DEFAULT_TRACKER_CONFIG.themeConfig : {}),
             ...ctx.tracker.themeConfig,
             accentHex: ctx.tracker.themeConfig?.accentHex || '#D6A73D',
             bgHex: ctx.tracker.themeConfig?.bgHex || '#1B1612',
             fgHex: ctx.tracker.themeConfig?.fgHex || '#F6EFE4',
           },
-          seoConfig: ctx.tracker.seoConfig || {},
-          affiliateConfig: ctx.tracker.affiliateConfig || [],
+          seoConfig: {
+            ...(isDefault ? DEFAULT_TRACKER_CONFIG.seoConfig : {}),
+            ...(ctx.tracker.seoConfig || {}),
+          },
+          affiliateConfig: resolvedAffiliateConfig,
           sponsorConfig: ctx.tracker.sponsorConfig ?? null,
-          communityLinks: ctx.tracker.communityLinks || [],
+          communityLinks: resolvedCommunityLinks,
           affiliateLinksEnabled: ctx.tracker.affiliateLinksEnabled,
           isPublished: ctx.tracker.isPublished,
           series: seriesWithCards,
@@ -284,7 +309,7 @@ async function hydrateTrackerUncached(slug: string): Promise<HydratedTracker | n
       setName: DEFAULT_TRACKER_CONFIG.setName,
       description: DEFAULT_TRACKER_CONFIG.description,
       themeConfig: DEFAULT_TRACKER_CONFIG.themeConfig,
-      seoConfig: {},
+      seoConfig: DEFAULT_TRACKER_CONFIG.seoConfig,
       affiliateConfig: DEFAULT_TRACKER_CONFIG.affiliateConfig,
       sponsorConfig: null,
       communityLinks: DEFAULT_TRACKER_CONFIG.communityLinks,

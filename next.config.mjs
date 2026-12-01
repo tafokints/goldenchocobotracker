@@ -17,15 +17,6 @@ const nextConfig = {
     // Strict allowlist — eliminates wildcard open image proxy billing/SSRF abuse
     remotePatterns: buildImageRemotePatterns(process.env.R2_PUBLIC_BASE_URL),
   },
-  async redirects() {
-    return [
-      {
-        source: '/card/:id([1-9])',
-        destination: '/card/0:id',
-        permanent: true,
-      },
-    ];
-  },
   async headers() {
     return [
       {

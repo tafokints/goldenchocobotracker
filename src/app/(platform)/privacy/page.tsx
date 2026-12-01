@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AFFILIATE_DISCLOSURE_BANNER } from '@/lib/affiliate';
-import { getSiteUrl } from '@/lib/site-config';
+import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
-const PRIVACY_TITLE = 'Privacy, Cookies & Disclosures | Serialized Ledger';
+const PRIVACY_TITLE = `Privacy, Cookies & Disclosures | ${SITE_BRAND_NAME}`;
 const PRIVACY_DESCRIPTION =
-  'How Serialized Ledger handles analytics, community submissions, EXIF stripping, per-tracker affiliate disclosures, photo removal requests, and infrastructure sub-processors.';
+  'How Serialized Tracker handles analytics, community submissions, EXIF stripping, per-tracker affiliate disclosures, photo removal requests, and infrastructure sub-processors.';
 
 export const metadata: Metadata = {
   title: {
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: PRIVACY_TITLE,
     description: PRIVACY_DESCRIPTION,
     url: `${getSiteUrl()}/privacy`,
-    siteName: 'Serialized Ledger',
+    siteName: SITE_BRAND_NAME,
     images: [
       {
         url: '/api/og?view=hub',
@@ -52,7 +52,7 @@ export default function PrivacyPage() {
           <p className="text-xs sm:text-sm text-chocobo-muted">
             Plain-English summary of how our serialized card ledgers operate across all published
             trackers in the{' '}
-            <Link href="/hub" className="text-chocobo-gold hover:underline">
+            <Link href="/" className="text-chocobo-gold hover:underline">
               Trackers Hub
             </Link>{' '}
             and protect contributor privacy.{' '}
@@ -171,10 +171,13 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-chocobo-light">Submit a Correction Request:</strong> Use any
               tracker&rsquo;s{' '}
-              <Link href="/submit?type=correction" className="text-chocobo-gold hover:underline">
+              <Link
+                href="/golden-chocobo/submit?type=correction"
+                className="text-chocobo-gold hover:underline"
+              >
                 Correction / Ownership Change
               </Link>{' '}
-              form (or <code className="text-chocobo-gold text-xs">/t/&lt;tracker&gt;/submit?type=correction</code>)
+              form (or <code className="text-chocobo-gold text-xs">/&lt;tracker&gt;/submit?type=correction</code>)
               specifying the serial number and whether you want attribution updated or an image
               removed.
             </li>
@@ -217,7 +220,7 @@ export default function PrivacyPage() {
             6. Infrastructure Sub-Processors
           </h2>
           <p>
-            To keep our serialized ledgers fast, reliable, and spam-free, Serialized Ledger relies
+            To keep our serialized trackers fast, reliable, and spam-free, Serialized Tracker relies
             on the following infrastructure providers:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-chocobo-light/90">
@@ -255,7 +258,7 @@ export default function PrivacyPage() {
             7. Unofficial Fan Project &amp; Intellectual Property Notices
           </h2>
           <p>
-            Serialized Ledger—including Golden Chocobo Tracker, The One Ring Poster Tracker, and
+            Serialized Tracker—including Golden Chocobo Tracker, The One Ring Poster Tracker, and
             all future community trackers hosted on this platform—is an independent,
             community-maintained collector resource. It is not affiliated with, endorsed, sponsored,
             or specifically approved by{' '}
@@ -269,10 +272,10 @@ export default function PrivacyPage() {
 
         <footer className="pt-4 border-t border-chocobo-gold/15 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4">
-            <Link href="/hub" className="text-chocobo-gold hover:underline font-medium py-1">
+            <Link href="/" className="text-chocobo-gold hover:underline font-medium py-1">
               &larr; All Trackers Hub
             </Link>
-            <Link href="/" className="text-chocobo-muted hover:text-chocobo-gold py-1">
+            <Link href="/golden-chocobo" className="text-chocobo-muted hover:text-chocobo-gold py-1">
               Golden Chocobo
             </Link>
           </div>

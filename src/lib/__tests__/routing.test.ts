@@ -14,41 +14,51 @@ import { PATCH as updateAdminTracker } from '@/app/api/admin/trackers/[id]/route
 import {
   consignmentInquirySchema,
   createTrackerSchema,
+  isValidTrackerSlug,
   normalizeHost,
   parseHubDomains,
+  resolveCanonicalRequest,
   resolveHostRoute,
   sponsorConfigSchema,
 } from '@/lib/routing';
 
-describe('multi-tracker middleware routing', () => {
-  const hubDomains = parseHubDomains('serialhub.com, www.myhub.gg');
+describe('multi-tracker middleware routing & canonical migration', () => {
+  const hubDomains = parseHubDomains('serializedtracker.com, www.myhub.gg');
 
   it('normalizes hosts by stripping ports, casing, and www prefix', () => {
-    expect(normalizeHost('WWW.GoldenChocoboTracker.com:443')).toBe('goldenchocobotracker.com');
+    expect(normalizeHost('WWW.SerializedTracker.com:443')).toBe('serializedtracker.com');
     expect(normalizeHost('localhost:3000')).toBe('localhost');
   });
 
-  it('rewrites hub domain root to /hub while keeping /t/[slug] paths intact', () => {
+  it('validates root tracker slugs and blocks reserved platform/static names', () => {
+    expect(isValidTrackerSlug('golden-chocobo')).toBe(true);
+    expect(isValidTrackerSlug('the-one-ring-poster')).toBe(true);
+    for (const bad of ['admin', 'api', 'hub', 't', 'stats', 'card', 'robots.txt', 'wp-admin', 'bad.php', '']) {
+      expect(isValidTrackerSlug(bad)).toBe(false);
+    }
+  });
+
+  it('keeps hub domain root native at / and clean root slugs intact', () => {
     expect(
       resolveHostRoute({
-        host: 'www.serialhub.com',
+        host: 'www.serializedtracker.com',
         pathname: '/',
         hubDomains,
         matchedTrackerSlug: null,
       })
-    ).toEqual({ action: 'rewrite', destination: '/hub' });
+    ).toEqual({ action: 'next' });
 
     expect(
       resolveHostRoute({
-        host: 'serialhub.com',
-        pathname: '/t/lotr-sol-rings',
+        host: 'serializedtracker.com',
+        pathname: '/lotr-sol-rings',
         hubDomains,
         matchedTrackerSlug: null,
       })
     ).toEqual({ action: 'next' });
   });
 
-  it('rewrites custom tracker domains transparently to /t/[slug]...', () => {
+  it('rewrites custom single-tracker domains transparently to /[slug]...', () => {
     expect(
       resolveHostRoute({
         host: 'solringtracker.com',
@@ -56,7 +66,7 @@ describe('multi-tracker middleware routing', () => {
         hubDomains,
         matchedTrackerSlug: 'lotr-sol-rings',
       })
-    ).toEqual({ action: 'rewrite', destination: '/t/lotr-sol-rings' });
+    ).toEqual({ action: 'rewrite', destination: '/lotr-sol-rings' });
 
     expect(
       resolveHostRoute({
@@ -65,7 +75,7 @@ describe('multi-tracker middleware routing', () => {
         hubDomains,
         matchedTrackerSlug: 'lotr-sol-rings',
       })
-    ).toEqual({ action: 'rewrite', destination: '/t/lotr-sol-rings/stats' });
+    ).toEqual({ action: 'rewrite', destination: '/lotr-sol-rings/stats' });
 
     expect(
       resolveHostRoute({
@@ -74,7 +84,110 @@ describe('multi-tracker middleware routing', () => {
         hubDomains,
         matchedTrackerSlug: 'lotr-sol-rings',
       })
-    ).toEqual({ action: 'rewrite', destination: '/t/lotr-sol-rings/card/042' });
+    ).toEqual({ action: 'rewrite', destination: '/lotr-sol-rings/card/042' });
+  });
+
+  it('emits 1:1 path-mapped 301s from legacy .vercel.app when CANONICAL_REDIRECT_ENABLED=true', () => {
+    const base = {
+      host: 'goldenchocobotracker.vercel.app',
+      canonicalSiteUrl: 'https://serializedtracker.com',
+      canonicalRedirectEnabled: true,
+    };
+
+    expect(resolveCanonicalRequest({ ...base, pathname: '/' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/golden-chocobo',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/stats' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/golden-chocobo/stats',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/card/7' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/golden-chocobo/card/07',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/card/71' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/golden-chocobo/card/71',
+    });
+    expect(
+      resolveCanonicalRequest({ ...base, pathname: '/submit', search: '?card=07&type=price_sale' })
+    ).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/golden-chocobo/submit?card=07&type=price_sale',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/hub' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/t/the-one-ring-poster/card/067' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: 'https://serializedtracker.com/the-one-ring-poster/card/067',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/api/health' })).toBeNull();
+  });
+
+  it('preserves Golden Chocobo on legacy .vercel.app before cutover flag is enabled', () => {
+    const base = {
+      host: 'goldenchocobotracker.vercel.app',
+      canonicalSiteUrl: 'https://serializedtracker.com',
+      canonicalRedirectEnabled: false,
+    };
+
+    expect(resolveCanonicalRequest({ ...base, pathname: '/' })).toEqual({
+      action: 'rewrite',
+      destination: '/golden-chocobo',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/stats' })).toEqual({
+      action: 'rewrite',
+      destination: '/golden-chocobo/stats',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/card/07' })).toEqual({
+      action: 'rewrite',
+      destination: '/golden-chocobo/card/07',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/hub' })).toEqual({
+      action: 'rewrite',
+      destination: '/',
+    });
+  });
+
+  it('redirects legacy /hub, /t/*, and Chocobo root aliases in 1 hop on canonical domain', () => {
+    const base = {
+      host: 'serializedtracker.com',
+      canonicalSiteUrl: 'https://serializedtracker.com',
+      canonicalRedirectEnabled: true,
+    };
+
+    expect(resolveCanonicalRequest({ ...base, pathname: '/hub' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: '/',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/t/the-one-ring-poster' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: '/the-one-ring-poster',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/card/7' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: '/golden-chocobo/card/07',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/stats' })).toEqual({
+      action: 'redirect',
+      status: 301,
+      destination: '/golden-chocobo/stats',
+    });
+    expect(resolveCanonicalRequest({ ...base, pathname: '/' })).toBeNull();
+    expect(resolveCanonicalRequest({ ...base, pathname: '/golden-chocobo' })).toBeNull();
   });
 
   it('bypasses internal, admin, API, and static asset paths', () => {

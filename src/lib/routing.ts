@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { safeHttpUrlSchema } from '@/lib/validation';
 
 export interface HostRouteDecision {
-  action: 'next' | 'rewrite';
+  action: 'next' | 'rewrite' | 'redirect';
   destination?: string;
+  status?: 301 | 308;
 }
 
 const BYPASS_PREFIXES = [
@@ -12,8 +13,6 @@ const BYPASS_PREFIXES = [
   '/admin',
   '/icons',
   '/images',
-  '/t/',
-  '/hub',
   '/privacy',
   '/methodology',
   '/robots.txt',
@@ -23,19 +22,39 @@ const BYPASS_PREFIXES = [
   '/favicon.ico',
 ];
 
-const RESERVED_TRACKER_SLUGS = new Set([
+export const RESERVED_TRACKER_SLUGS = new Set([
   'admin',
   'api',
+  'browserconfig.xml',
   'card',
+  'favicon.ico',
+  'feed.xml',
   'hub',
+  'icons',
+  'images',
+  'manifest.json',
   'methodology',
   'privacy',
+  'robots.txt',
+  'sitemap.xml',
   'stats',
   'submit',
   't',
-  'robots.txt',
-  'sitemap.xml',
+  'wp-admin',
+  'wp-login',
 ]);
+
+export const LEGACY_VERCEL_HOSTS = new Set([
+  'goldenchocobotracker.vercel.app',
+  'goldenchocobotracker.com',
+]);
+
+export function isValidTrackerSlug(slug: string | null | undefined): boolean {
+  if (!slug) return false;
+  const clean = slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(clean)) return false;
+  return !RESERVED_TRACKER_SLUGS.has(clean);
+}
 
 export function normalizeHost(rawHost: string | null | undefined): string {
   if (!rawHost) return '';
@@ -62,7 +81,7 @@ export function parseStaticDomainMap(raw?: string): Record<string, string> {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const clean: Record<string, string> = {};
     for (const [domain, slug] of Object.entries(parsed)) {
-      if (typeof slug === 'string' && /^[a-z0-9-]+$/.test(slug)) {
+      if (typeof slug === 'string' && isValidTrackerSlug(slug)) {
         clean[normalizeHost(domain)] = slug;
       }
     }
@@ -73,7 +92,7 @@ export function parseStaticDomainMap(raw?: string): Record<string, string> {
 }
 
 export function shouldBypassMiddleware(pathname: string): boolean {
-  if (BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix))) {
+  if (BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(prefix))) {
     return true;
   }
   // Skip direct static file requests with extensions (e.g., .png, .jpg, .svg, .ico, .xml, .txt)
@@ -83,13 +102,157 @@ export function shouldBypassMiddleware(pathname: string): boolean {
   return false;
 }
 
+function padLegacyChocoboSerial(raw: string): string {
+  if (/^[1-9]$/.test(raw)) {
+    return `0${raw}`;
+  }
+  return raw;
+}
+
+/**
+ * Resolves 1:1 path-mapped 301 consolidation redirects from legacy `goldenchocobotracker.vercel.app`
+ * to the canonical `.com` domain, plus clean root-slug 301s (`/hub` -> `/`, `/t/*` -> `/*`,
+ * legacy Chocobo `/stats`, `/submit`, `/card/:id` -> `/golden-chocobo/...`).
+ *
+ * Pre-cutover (`canonicalRedirectEnabled === false`), keeps `goldenchocobotracker.vercel.app`
+ * transparently serving Golden Chocobo via internal rewrites so production sees zero disruption
+ * until DNS/TLS cutover is verified and `CANONICAL_REDIRECT_ENABLED=true` is flipped.
+ */
+export function resolveCanonicalRequest(input: {
+  host: string | null | undefined;
+  pathname: string;
+  search?: string;
+  canonicalSiteUrl: string;
+  canonicalRedirectEnabled: boolean;
+  defaultTrackerSlug?: string;
+}): HostRouteDecision | null {
+  const {
+    pathname,
+    search = '',
+    canonicalSiteUrl,
+    canonicalRedirectEnabled,
+    defaultTrackerSlug = 'golden-chocobo',
+  } = input;
+  const host = normalizeHost(input.host);
+  const cleanSiteUrl = canonicalSiteUrl.replace(/\/+$/, '');
+  let canonicalHost = '';
+  try {
+    canonicalHost = normalizeHost(new URL(cleanSiteUrl).hostname);
+  } catch {
+    canonicalHost = '';
+  }
+
+  // Never interfere with Next internals or API/health/auth routes
+  if (pathname.startsWith('/_next') || pathname === '/api' || pathname.startsWith('/api/')) {
+    return null;
+  }
+
+  const isLegacyHost = Boolean(host && LEGACY_VERCEL_HOSTS.has(host));
+
+  // 1. Post-cutover 1:1 path-mapped 301 consolidation from legacy .vercel.app -> canonical .com
+  if (
+    canonicalRedirectEnabled &&
+    isLegacyHost &&
+    canonicalHost &&
+    host !== canonicalHost
+  ) {
+    // Allow static icons/images/robots to still serve if fetched directly, while redirecting all pages & feeds
+    if (
+      pathname.startsWith('/icons/') ||
+      pathname.startsWith('/images/') ||
+      pathname === '/favicon.ico' ||
+      pathname === '/robots.txt'
+    ) {
+      return null;
+    }
+
+    let mappedPath: string;
+    if (pathname === '/') {
+      mappedPath = `/${defaultTrackerSlug}`;
+    } else if (pathname === '/hub' || pathname === '/hub/' || pathname === '/t' || pathname === '/t/') {
+      mappedPath = '/';
+    } else if (pathname.startsWith('/t/')) {
+      mappedPath = pathname.slice(2) || '/';
+    } else if (pathname === '/stats') {
+      mappedPath = `/${defaultTrackerSlug}/stats`;
+    } else if (pathname === '/submit') {
+      mappedPath = `/${defaultTrackerSlug}/submit`;
+    } else if (pathname.startsWith('/card/')) {
+      const rest = pathname.slice('/card/'.length).replace(/\/+$/, '');
+      mappedPath = rest
+        ? `/${defaultTrackerSlug}/card/${padLegacyChocoboSerial(rest)}`
+        : `/${defaultTrackerSlug}`;
+    } else {
+      mappedPath = pathname;
+    }
+
+    return {
+      action: 'redirect',
+      status: 301,
+      destination: `${cleanSiteUrl}${mappedPath}${search}`,
+    };
+  }
+
+  // 2. Pre-cutover legacy host preservation (zero downtime on goldenchocobotracker.vercel.app before flip)
+  if (!canonicalRedirectEnabled && isLegacyHost) {
+    if (pathname === '/') {
+      return { action: 'rewrite', destination: `/${defaultTrackerSlug}` };
+    }
+    if (pathname === '/stats') {
+      return { action: 'rewrite', destination: `/${defaultTrackerSlug}/stats` };
+    }
+    if (pathname === '/submit') {
+      return { action: 'rewrite', destination: `/${defaultTrackerSlug}/submit` };
+    }
+    if (pathname.startsWith('/card/')) {
+      const rest = pathname.slice('/card/'.length).replace(/\/+$/, '');
+      if (/^[1-9]$/.test(rest)) {
+        return { action: 'redirect', status: 301, destination: `/card/0${rest}${search}` };
+      }
+      return { action: 'rewrite', destination: `/${defaultTrackerSlug}/card/${rest}` };
+    }
+    if (pathname === '/hub' || pathname === '/hub/') {
+      return { action: 'rewrite', destination: '/' };
+    }
+    if (pathname === '/t' || pathname === '/t/') {
+      return { action: 'redirect', status: 301, destination: `/${search}` };
+    }
+    if (pathname.startsWith('/t/')) {
+      const stripped = pathname.slice(2) || '/';
+      return { action: 'redirect', status: 301, destination: `${stripped}${search}` };
+    }
+    return null;
+  }
+
+  // 3. Canonical host / localhost / preview: 1-hop 301s from legacy /hub, /t/*, and root Chocobo aliases
+  if (pathname === '/hub' || pathname === '/hub/' || pathname === '/t' || pathname === '/t/') {
+    return { action: 'redirect', status: 301, destination: `/${search}` };
+  }
+  if (pathname.startsWith('/t/')) {
+    const stripped = pathname.slice(2) || '/';
+    return { action: 'redirect', status: 301, destination: `${stripped}${search}` };
+  }
+  if (pathname === '/stats') {
+    return { action: 'redirect', status: 301, destination: `/${defaultTrackerSlug}/stats${search}` };
+  }
+  if (pathname === '/submit') {
+    return { action: 'redirect', status: 301, destination: `/${defaultTrackerSlug}/submit${search}` };
+  }
+  if (pathname.startsWith('/card/')) {
+    const rest = pathname.slice('/card/'.length).replace(/\/+$/, '');
+    const target = rest
+      ? `/${defaultTrackerSlug}/card/${padLegacyChocoboSerial(rest)}`
+      : `/${defaultTrackerSlug}`;
+    return { action: 'redirect', status: 301, destination: `${target}${search}` };
+  }
+
+  return null;
+}
+
 /**
  * Pure hostname-to-route resolver used by Next.js Edge Middleware and unit tests.
- * - Hub domains (`NEXT_PUBLIC_HUB_DOMAINS`) rewrite `/` to `/hub`.
- * - Custom tracker domains (other than the default golden-chocobo primary host) rewrite
- *   `/`, `/stats`, `/submit`, `/card/[id]` to `/t/[trackerSlug]...`.
- * - Default primary domain (`goldenchocobotracker.vercel.app`, `localhost`) passes through to
- *   the native Golden Chocobo routes for zero overhead.
+ * - Hub domains (`NEXT_PUBLIC_HUB_DOMAINS`) serve native `/` directly.
+ * - Custom single-tracker domains rewrite `/`, `/stats`, `/submit`, `/card/[id]` to `/[trackerSlug]...`.
  */
 export function resolveHostRoute(input: {
   host: string | null | undefined;
@@ -98,7 +261,7 @@ export function resolveHostRoute(input: {
   matchedTrackerSlug: string | null;
   defaultTrackerSlug?: string;
 }): HostRouteDecision {
-  const { pathname, hubDomains, matchedTrackerSlug, defaultTrackerSlug = 'golden-chocobo' } = input;
+  const { pathname, hubDomains, matchedTrackerSlug } = input;
   const host = normalizeHost(input.host);
 
   if (!host || shouldBypassMiddleware(pathname)) {
@@ -106,17 +269,21 @@ export function resolveHostRoute(input: {
   }
 
   if (hubDomains.has(host)) {
-    if (pathname === '/') {
-      return { action: 'rewrite', destination: '/hub' };
-    }
     return { action: 'next' };
   }
 
-  if (matchedTrackerSlug && matchedTrackerSlug !== defaultTrackerSlug) {
+  if (matchedTrackerSlug && isValidTrackerSlug(matchedTrackerSlug)) {
+    // Avoid double-prefixing if pathname already starts with /<matchedTrackerSlug>
+    if (
+      pathname === `/${matchedTrackerSlug}` ||
+      pathname.startsWith(`/${matchedTrackerSlug}/`)
+    ) {
+      return { action: 'next' };
+    }
     const suffix = pathname === '/' ? '' : pathname;
     return {
       action: 'rewrite',
-      destination: `/t/${matchedTrackerSlug}${suffix}`,
+      destination: `/${matchedTrackerSlug}${suffix}`,
     };
   }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildRecentActivity } from '@/lib/activity';
-import { normalizeIconicMap } from '@/lib/iconic-numbers';
+import { getTrackerIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker } from '@/lib/multi-tracker';
 import { buildRssXml } from '@/lib/rss';
 import { getSiteUrl } from '@/lib/site-config';
@@ -20,14 +20,14 @@ export async function GET(request: NextRequest) {
       const allCards = tracker.series.flatMap((s) => s.cards);
       const maxSerial = tracker.series.reduce((max, s) => Math.max(max, s.serialMax), 77);
       const padWidth = Math.max(2, maxSerial.toString().length);
-      const iconicMap = normalizeIconicMap(tracker.seoConfig.iconicNumbers, {});
+      const iconicMap = getTrackerIconicMap(tracker.slug, tracker.seoConfig.iconicNumbers);
       const events = buildRecentActivity(allCards, { limit: 25, iconicMap, padWidth });
 
       const xml = buildRssXml({
         siteUrl,
-        channelLink: `${siteUrl}/t/${tracker.slug}`,
+        channelLink: `${siteUrl}/${tracker.slug}`,
         feedUrl: `${siteUrl}/feed.xml?tracker=${encodeURIComponent(tracker.slug)}`,
-        cardPathPrefix: `/t/${tracker.slug}/card`,
+        cardPathPrefix: `/${tracker.slug}/card`,
         includeSeriesQuery: tracker.series.length > 1,
         guidPrefix: tracker.slug,
         title: `${tracker.name} — Live Pulls, Sales & Grades`,
@@ -48,6 +48,9 @@ export async function GET(request: NextRequest) {
     const events = buildRecentActivity(cards, { limit: 25 });
     const xml = buildRssXml({
       siteUrl,
+      channelLink: `${siteUrl}/${DEFAULT_TRACKER_SLUG}`,
+      feedUrl: `${siteUrl}/feed.xml`,
+      cardPathPrefix: `/${DEFAULT_TRACKER_SLUG}/card`,
       title: 'Golden Chocobo Tracker — Live Pulls, Sales & Grades',
       description:
         'Verified discoveries, reported sales, and grading milestones for all 77 serialized Golden Chocobo cards from MTG × Final Fantasy.',

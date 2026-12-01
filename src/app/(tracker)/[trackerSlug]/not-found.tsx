@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { isValidTrackerSlug } from '@/lib/routing';
 
 export default function TrackerNotFound() {
   const pathname = usePathname() || '';
-  const match = pathname.match(/^\/t\/([a-z0-9-]+)/i);
-  const trackerSlug = match ? match[1].toLowerCase() : null;
-  const trackerHomeHref = trackerSlug ? `/t/${trackerSlug}` : '/';
-  const trackerStatsHref = trackerSlug ? `/t/${trackerSlug}/stats` : '/stats';
+  const match = pathname.match(/^\/([a-z0-9-]+)(?:\/|$)/i);
+  const candidate = match ? match[1].toLowerCase() : null;
+  const trackerSlug = candidate && isValidTrackerSlug(candidate) ? candidate : null;
+  const trackerHomeHref = trackerSlug ? `/${trackerSlug}` : '/';
+  const trackerStatsHref = trackerSlug ? `/${trackerSlug}/stats` : '/';
 
   return (
     <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-12 sm:py-20 flex items-center justify-center">
@@ -57,7 +59,7 @@ export default function TrackerNotFound() {
             </Link>
           )}
           <Link
-            href="/hub"
+            href="/"
             className="inline-flex items-center justify-center min-h-[42px] px-4 py-2 rounded-md border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-light text-sm font-medium transition-colors"
           >
             All Trackers Hub

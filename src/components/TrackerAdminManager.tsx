@@ -306,7 +306,7 @@ export default function TrackerAdminManager() {
       }
 
       setFeedback({
-        text: `Created tracker "${data.tracker.name}" at /t/${data.tracker.slug}.`,
+        text: `Created tracker "${data.tracker.name}" at /${data.tracker.slug}.`,
         isError: false,
       });
       setTrackerName('');
@@ -438,7 +438,7 @@ export default function TrackerAdminManager() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link
-                          href={`/t/${t.slug}`}
+                          href={`/${t.slug}`}
                           className="text-lg font-bold text-chocobo-gold hover:underline"
                         >
                           {t.name}
@@ -446,7 +446,7 @@ export default function TrackerAdminManager() {
                         <span className="text-xs px-2 py-0.5 rounded bg-chocobo-gold/20 text-chocobo-gold uppercase">
                           {t.game}
                         </span>
-                        <code className="text-xs text-chocobo-light/70">/t/{t.slug}</code>
+                        <code className="text-xs text-chocobo-light/70">/{t.slug}</code>
                         {t.customDomain && (
                           <code className="text-xs text-green-300">{t.customDomain}</code>
                         )}

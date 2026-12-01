@@ -330,8 +330,7 @@ export default function SubmissionForm({
 
   const padWidth = Math.max(2, serialMax.toString().length);
   const serialCount = serialMax - serialMin + 1;
-  const resolvedCardHrefPrefix =
-    cardHrefPrefix || (trackerSlug === 'golden-chocobo' ? '/card' : `/t/${trackerSlug}/card`);
+  const resolvedCardHrefPrefix = cardHrefPrefix || `/${trackerSlug}/card`;
 
   // Detect explicit `?type=` on initial mount if prop was omitted (e.g. legacy `/submit` page)
   useEffect(() => {

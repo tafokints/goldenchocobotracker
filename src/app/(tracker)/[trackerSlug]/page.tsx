@@ -9,10 +9,10 @@ import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
 import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { buildRecentActivity } from '@/lib/activity';
 import { findPrimaryAffiliateLink } from '@/lib/affiliate';
-import { normalizeIconicMap } from '@/lib/iconic-numbers';
+import { getTrackerIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
-import { getSiteUrl } from '@/lib/site-config';
-import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
+import { isValidTrackerSlug } from '@/lib/routing';
+import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -28,32 +28,35 @@ interface TrackerPageProps {
 
 export async function generateMetadata({ params }: TrackerPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    return { title: { absolute: `Tracker Not Found | ${SITE_BRAND_NAME}` } };
+  }
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker || !tracker.isPublished) {
-    return { title: { absolute: 'Tracker Not Found | Serialized Ledger' } };
+    return { title: { absolute: `Tracker Not Found | ${SITE_BRAND_NAME}` } };
   }
 
-  const pageTitle = `${tracker.name} | Serialized Card Ledger`;
+  const pageTitle = `${tracker.name} | ${SITE_BRAND_NAME}`;
   const ogImage = `/api/og?tracker=${encodeURIComponent(tracker.slug)}&view=home`;
-  const isDefaultTrackerAlias = tracker.slug === DEFAULT_TRACKER_SLUG;
+  const canonicalPath = `/${tracker.slug}`;
 
   return {
     title: {
       absolute: pageTitle,
     },
     description: tracker.description,
-    robots: isDefaultTrackerAlias ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: isDefaultTrackerAlias ? '/' : `/t/${tracker.slug}`,
+      canonical: canonicalPath,
       types: {
         'application/rss+xml': `/feed.xml?tracker=${encodeURIComponent(tracker.slug)}`,
       },
     },
     openGraph: {
+      type: 'website',
       title: pageTitle,
       description: tracker.description,
-      url: `${getSiteUrl()}/t/${tracker.slug}`,
-      siteName: tracker.name,
+      url: `${getSiteUrl()}${canonicalPath}`,
+      siteName: SITE_BRAND_NAME,
       images: [
         {
           url: ogImage,
@@ -74,6 +77,9 @@ export async function generateMetadata({ params }: TrackerPageProps): Promise<Me
 
 export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    notFound();
+  }
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker || !tracker.isPublished) {
     notFound();
@@ -81,7 +87,7 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
 
   const totalCount = tracker.series.reduce((sum, s) => sum + s.totalCount, 0);
   const foundCount = tracker.series.reduce((sum, s) => sum + s.foundCount, 0);
-  const iconicMap = normalizeIconicMap(tracker.seoConfig.iconicNumbers, {});
+  const iconicMap = getTrackerIconicMap(tracker.slug, tracker.seoConfig.iconicNumbers);
   const primarySeries = tracker.series[0];
 
   // Aggregate recent activity across ALL series (preserving each series's canonical serial padWidth)
@@ -138,9 +144,36 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
 
   const referenceImageUrl = tracker.themeConfig.referenceImageUrl;
   const motifLabel = tracker.themeConfig.motifLabel;
+  const siteUrl = getSiteUrl();
+  const trackerUrl = `${siteUrl}/${tracker.slug}`;
+
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: tracker.name,
+    description: tracker.description,
+    url: trackerUrl,
+    isPartOf: {
+      '@type': 'WebSite',
+      name: SITE_BRAND_NAME,
+      url: siteUrl,
+    },
+    mainEntity: {
+      '@type': 'Dataset',
+      name: `${tracker.name} Serialized Card Registry`,
+      description: tracker.description,
+      url: trackerUrl,
+      numberOfItems: totalCount,
+    },
+  };
 
   return (
-    <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-5 pb-8 space-y-2.5 sm:space-y-4">
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-5 pb-8 space-y-2.5 sm:space-y-4">
       {/* Thematic Hero + Progress Band */}
       <section
         aria-label="Overall tracker progress"
@@ -201,7 +234,7 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
                 sealed
               </span>
               <Link
-                href={`/t/${tracker.slug}/stats#pop-report`}
+                href={`/${tracker.slug}/stats#pop-report`}
                 className="text-chocobo-gold hover:text-chocobo-gold-bright font-semibold hover:underline whitespace-nowrap"
               >
                 Pop Census &rarr;
@@ -226,13 +259,13 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
               ) : null;
             })()}
             <Link
-              href={`/t/${tracker.slug}/stats`}
+              href={`/${tracker.slug}/stats`}
               className="inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-muted hover:text-chocobo-light py-1.5 px-3 rounded transition-colors"
             >
               Tracker Stats
             </Link>
             <Link
-              href={`/t/${tracker.slug}/submit`}
+              href={`/${tracker.slug}/submit`}
               className="inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-gold/60 hover:bg-chocobo-gold hover:text-chocobo-dark text-chocobo-gold font-semibold py-1.5 px-3 rounded transition-colors"
             >
               Submit Update
@@ -246,7 +279,7 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
       {recentActivity.length > 0 && (
         <LatestActivityStrip
           events={recentActivity}
-          cardHrefPrefix={`/t/${tracker.slug}/card`}
+          cardHrefPrefix={`/${tracker.slug}/card`}
           includeSeriesParam={tracker.series.length > 1}
         />
       )}
@@ -264,6 +297,7 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
         affiliateLinks={tracker.affiliateConfig}
         communityLinks={tracker.communityLinks}
       />
-    </main>
+      </main>
+    </>
   );
 }

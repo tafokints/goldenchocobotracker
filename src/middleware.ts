@@ -1,50 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  isValidTrackerSlug,
+  LEGACY_VERCEL_HOSTS,
   normalizeHost,
   parseHubDomains,
   parseStaticDomainMap,
+  resolveCanonicalRequest,
   resolveHostRoute,
   shouldBypassMiddleware,
 } from '@/lib/routing';
+import { getSiteUrl, isCanonicalRedirectEnabled } from '@/lib/site-config';
 
-const PRIMARY_DEFAULT_HOSTS = new Set([
-  'localhost',
-  '127.0.0.1',
-  'goldenchocobotracker.vercel.app',
-  'goldenchocobotracker.com',
-]);
-
-function withRouteHeaders(request: NextRequest, extra: Record<string, string>): Headers {
-  const requestHeaders = new Headers(request.headers);
-  // Strip any client-supplied internal routing headers before setting authoritative values
-  requestHeaders.delete('x-tracker-route');
-  requestHeaders.delete('x-tracker-custom-domain');
-  requestHeaders.delete('x-hub-route');
-  requestHeaders.delete('x-hub-custom-domain');
-
-  for (const [key, value] of Object.entries(extra)) {
-    requestHeaders.set(key, value);
-  }
-  return requestHeaders;
-}
-
-function rewriteWithHeaders(request: NextRequest, destination: string): NextResponse {
-  const url = request.nextUrl.clone();
-  url.pathname = destination;
-
-  const extra: Record<string, string> = {};
-  if (destination === '/t' || destination.startsWith('/t/')) {
-    extra['x-tracker-route'] = '1';
-    extra['x-tracker-custom-domain'] = '1';
-  } else if (destination === '/hub' || destination.startsWith('/hub/')) {
-    extra['x-hub-route'] = '1';
-    extra['x-hub-custom-domain'] = '1';
-  }
-
-  return NextResponse.rewrite(url, {
-    request: { headers: withRouteHeaders(request, extra) },
-  });
-}
+const PRIMARY_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 async function lookupCustomDomainInRedis(host: string): Promise<string | null> {
   const baseUrl = (
@@ -64,7 +31,7 @@ async function lookupCustomDomainInRedis(host: string): Promise<string | null> {
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { result?: unknown };
-    if (typeof data.result === 'string' && /^[a-z0-9-]+$/.test(data.result)) {
+    if (typeof data.result === 'string' && isValidTrackerSlug(data.result)) {
       return data.result;
     }
     return null;
@@ -74,58 +41,71 @@ async function lookupCustomDomainInRedis(host: string): Promise<string | null> {
 }
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-
-  // Tag direct /t/* and /hub routes before bypass check so RootLayout & DefaultSiteChrome
-  // know the authoritative route shell on SSR with zero flash or double chrome.
-  if (pathname === '/t' || pathname.startsWith('/t/')) {
-    return NextResponse.next({
-      request: { headers: withRouteHeaders(request, { 'x-tracker-route': '1' }) },
-    });
-  }
-
-  if (pathname === '/hub' || pathname.startsWith('/hub/')) {
-    return NextResponse.next({
-      request: { headers: withRouteHeaders(request, { 'x-hub-route': '1' }) },
-    });
-  }
-
-  if (shouldBypassMiddleware(pathname)) {
-    return NextResponse.next({
-      request: { headers: withRouteHeaders(request, {}) },
-    });
-  }
-
+  const { pathname, search } = request.nextUrl;
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
   const host = normalizeHost(rawHost);
 
-  if (!host) {
-    return NextResponse.next({
-      request: { headers: withRouteHeaders(request, {}) },
-    });
+  const canonicalSiteUrl = getSiteUrl();
+  const canonicalRedirectEnabled = isCanonicalRedirectEnabled();
+
+  // 1. Canonical domain consolidation (legacy .vercel.app 1:1 301s or pre-cutover rewrites)
+  //    plus root-slug 301s (/hub -> /, /t/* -> /*, legacy /stats, /submit, /card/:id -> /golden-chocobo/*)
+  const migrationDecision = resolveCanonicalRequest({
+    host,
+    pathname,
+    search,
+    canonicalSiteUrl,
+    canonicalRedirectEnabled,
+  });
+
+  if (migrationDecision) {
+    if (migrationDecision.action === 'redirect' && migrationDecision.destination) {
+      const targetUrl = /^https?:\/\//i.test(migrationDecision.destination)
+        ? migrationDecision.destination
+        : new URL(migrationDecision.destination, request.url);
+      return NextResponse.redirect(targetUrl, migrationDecision.status ?? 301);
+    }
+    if (migrationDecision.action === 'rewrite' && migrationDecision.destination) {
+      const url = request.nextUrl.clone();
+      url.pathname = migrationDecision.destination;
+      return NextResponse.rewrite(url);
+    }
+  }
+
+  if (!host || shouldBypassMiddleware(pathname)) {
+    return NextResponse.next();
   }
 
   const hubDomains = parseHubDomains(process.env.NEXT_PUBLIC_HUB_DOMAINS);
+  let canonicalHost = '';
+  try {
+    canonicalHost = normalizeHost(new URL(canonicalSiteUrl).hostname);
+  } catch {
+    canonicalHost = '';
+  }
 
-  // Fast path: default Golden Chocobo hosts and local dev never incur a Redis lookup
-  if (!hubDomains.has(host) && (PRIMARY_DEFAULT_HOSTS.has(host) || host.endsWith('.vercel.app'))) {
+  // Fast path: canonical hub host, localhost, legacy vercel host, or preview deployments never hit Redis
+  if (
+    hubDomains.has(host) ||
+    host === canonicalHost ||
+    PRIMARY_LOCAL_HOSTS.has(host) ||
+    LEGACY_VERCEL_HOSTS.has(host) ||
+    host.endsWith('.vercel.app')
+  ) {
     const staticMap = parseStaticDomainMap(process.env.CUSTOM_DOMAIN_MAP);
     const matched = staticMap[host] ?? null;
     const decision = resolveHostRoute({ host, pathname, hubDomains, matchedTrackerSlug: matched });
     if (decision.action === 'rewrite' && decision.destination) {
-      return rewriteWithHeaders(request, decision.destination);
+      const url = request.nextUrl.clone();
+      url.pathname = decision.destination;
+      return NextResponse.rewrite(url);
     }
-    return NextResponse.next({
-      request: { headers: withRouteHeaders(request, {}) },
-    });
+    return NextResponse.next();
   }
 
-  let matchedTrackerSlug: string | null = null;
-  if (!hubDomains.has(host)) {
-    const staticMap = parseStaticDomainMap(process.env.CUSTOM_DOMAIN_MAP);
-    matchedTrackerSlug = staticMap[host] ?? (await lookupCustomDomainInRedis(host));
-  }
-
+  // Custom single-tracker domain resolution (static map or Redis cache)
+  const staticMap = parseStaticDomainMap(process.env.CUSTOM_DOMAIN_MAP);
+  const matchedTrackerSlug = staticMap[host] ?? (await lookupCustomDomainInRedis(host));
   const decision = resolveHostRoute({
     host,
     pathname,
@@ -134,12 +114,12 @@ export async function middleware(request: NextRequest) {
   });
 
   if (decision.action === 'rewrite' && decision.destination) {
-    return rewriteWithHeaders(request, decision.destination);
+    const url = request.nextUrl.clone();
+    url.pathname = decision.destination;
+    return NextResponse.rewrite(url);
   }
 
-  return NextResponse.next({
-    request: { headers: withRouteHeaders(request, {}) },
-  });
+  return NextResponse.next();
 }
 
 export const config = {

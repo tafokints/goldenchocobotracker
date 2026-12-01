@@ -7,10 +7,10 @@ import TrackerAffiliateSection from '@/components/TrackerAffiliateSection';
 import TrackerSponsorBanner from '@/components/TrackerSponsorBanner';
 import { isAffiliateUrl, isSafeHttpUrl } from '@/lib/affiliate';
 import { formatCompactUsd } from '@/lib/format';
-import { normalizeIconicMap } from '@/lib/iconic-numbers';
+import { getTrackerIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
-import { getSiteUrl } from '@/lib/site-config';
-import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
+import { isValidTrackerSlug } from '@/lib/routing';
+import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 import {
   buildPopulationReport,
   computeCardStats,
@@ -40,29 +40,35 @@ function formatCompAge(timestamp: number, nowMs: number): string {
 
 export async function generateMetadata({ params }: TrackerStatsPageProps): Promise<Metadata> {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    return {
+      title: {
+        absolute: `Statistics Not Found | ${SITE_BRAND_NAME}`,
+      },
+    };
+  }
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker) {
     return {
       title: {
-        absolute: 'Statistics Not Found | Serialized Ledger',
+        absolute: `Statistics Not Found | ${SITE_BRAND_NAME}`,
       },
     };
   }
 
-  const title = `${tracker.name} Statistics & Market Analytics`;
+  const title = `${tracker.name} Statistics & Market Analytics | ${SITE_BRAND_NAME}`;
   const description = `Live pull progress, realized sale comps, raw vs. graded spreads, and grading population report for ${tracker.name} (${tracker.setName}).`;
   const ogImageUrl = `/api/og?tracker=${tracker.slug}&view=stats`;
-  const isDefaultTrackerAlias = tracker.slug === DEFAULT_TRACKER_SLUG;
-  const pageUrl = `${getSiteUrl()}${isDefaultTrackerAlias ? '/stats' : `/t/${tracker.slug}/stats`}`;
+  const canonicalPath = `/${tracker.slug}/stats`;
+  const pageUrl = `${getSiteUrl()}${canonicalPath}`;
 
   return {
     title: {
       absolute: title,
     },
     description,
-    robots: isDefaultTrackerAlias ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: isDefaultTrackerAlias ? '/stats' : `/t/${tracker.slug}/stats`,
+      canonical: canonicalPath,
       types: {
         'application/rss+xml': `/feed.xml?tracker=${tracker.slug}`,
       },
@@ -72,7 +78,7 @@ export async function generateMetadata({ params }: TrackerStatsPageProps): Promi
       title,
       description,
       url: pageUrl,
-      siteName: tracker.name,
+      siteName: SITE_BRAND_NAME,
       images: [{ url: ogImageUrl, width: 1200, height: 630, alt: `${tracker.name} Statistics` }],
     },
     twitter: {
@@ -86,6 +92,9 @@ export async function generateMetadata({ params }: TrackerStatsPageProps): Promi
 
 export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPageProps) {
   const { trackerSlug } = await params;
+  if (!isValidTrackerSlug(trackerSlug)) {
+    notFound();
+  }
   const tracker = await getHydratedTracker(trackerSlug);
   if (!tracker || !tracker.isPublished) {
     notFound();
@@ -96,15 +105,15 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
   const allCards = tracker.series.flatMap((s) => s.cards);
   const maxSerial = tracker.series.reduce((max, s) => Math.max(max, s.serialMax), 77);
   const padWidth = Math.max(2, maxSerial.toString().length);
-  const iconicMap = normalizeIconicMap(tracker.seoConfig.iconicNumbers, {});
+  const iconicMap = getTrackerIconicMap(tracker.slug, tracker.seoConfig.iconicNumbers);
   const stats = computeCardStats(allCards, { iconicMap, nowMs });
   const popReport = buildPopulationReport(allCards, padWidth);
   const palette = resolveTrackerPalette(tracker.themeConfig);
 
   const cardHref = (paddedId: string, seriesSlug?: string) =>
     isMultiSeries && seriesSlug
-      ? `/t/${tracker.slug}/card/${paddedId}?series=${encodeURIComponent(seriesSlug)}`
-      : `/t/${tracker.slug}/card/${paddedId}`;
+      ? `/${tracker.slug}/card/${paddedId}?series=${encodeURIComponent(seriesSlug)}`
+      : `/${tracker.slug}/card/${paddedId}`;
 
   const cardKey = (id: number, seriesSlug?: string) => `${seriesSlug ?? 'primary'}-${id}`;
 
@@ -148,8 +157,35 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
   const showStaleCompWarning =
     stats.daysSinceLastSale !== null && stats.daysSinceLastSale > 180;
 
+  const siteUrl = getSiteUrl();
+  const statsUrl = `${siteUrl}/${tracker.slug}/stats`;
+  const firstMonth = stats.findsByMonth[0]?.month ?? '2025-06';
+  const latestMonth =
+    stats.findsByMonth[stats.findsByMonth.length - 1]?.month ??
+    new Date(nowMs).toISOString().slice(0, 7);
+
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: `${tracker.name} Statistics & Market Analytics`,
+    description: `Live pull progress, realized sale comps, raw vs. graded spreads, and population census for ${tracker.name} (${tracker.setName}).`,
+    url: statsUrl,
+    mainEntity: {
+      '@type': 'Dataset',
+      name: `${tracker.name} Market & Pull Statistics`,
+      description: `Verified serialized discovery, grading, and realized sale statistics for ${tracker.name}.`,
+      numberOfItems: stats.foundCount,
+      temporalCoverage: `${firstMonth}/${latestMonth}`,
+    },
+  };
+
   return (
-    <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-8 space-y-5 sm:space-y-6">
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-8 space-y-5 sm:space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4 border-b border-chocobo-gold/20 pb-3.5 sm:pb-4">
         <div className="min-w-0">
           <h1 className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold">
@@ -186,7 +222,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
             RSS Feed
           </a>
           <Link
-            href={`/t/${tracker.slug}/submit`}
+            href={`/${tracker.slug}/submit`}
             className="flex-1 sm:flex-initial inline-flex items-center justify-center min-h-[38px] sm:min-h-0 border border-chocobo-light/15 hover:border-chocobo-gold/50 text-chocobo-muted hover:text-chocobo-light py-2 sm:py-1.5 px-3 rounded transition-colors whitespace-nowrap"
           >
             Submit Update
@@ -217,7 +253,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
             </p>
           </div>
           <Link
-            href={`/t/${tracker.slug}/submit?type=price_sale`}
+            href={`/${tracker.slug}/submit?type=price_sale`}
             className="text-xs font-semibold text-chocobo-gold-bright hover:underline shrink-0 whitespace-nowrap"
           >
             Report Realized Sale &rarr;
@@ -469,7 +505,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
                     </p>
                   </div>
                   <Link
-                    href={`/t/${tracker.slug}/submit?type=grading_update`}
+                    href={`/${tracker.slug}/submit?type=grading_update`}
                     className="inline-flex items-center justify-center min-h-[38px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-md bg-chocobo-gold hover:bg-chocobo-gold-bright text-chocobo-dark text-xs font-semibold transition-colors"
                   >
                     Own one of the unattributed slabs? Submit Cert + Serial &rarr;
@@ -1417,6 +1453,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
         affiliateLinks={tracker.affiliateConfig}
         communityLinks={tracker.communityLinks}
       />
-    </main>
+      </main>
+    </>
   );
 }

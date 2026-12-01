@@ -572,10 +572,10 @@ export default function MultiTrackerGrid({
         ['priced', 'Has Sale'],
       ];
 
-  const cardHrefPrefix = `/t/${trackerSlug}/card`;
+  const cardHrefPrefix = `/${trackerSlug}/card`;
   const submitHrefPrefix = hasMultipleSeries
-    ? `/t/${trackerSlug}/submit?series=${encodeURIComponent(activeSeries.slug)}&card=`
-    : `/t/${trackerSlug}/submit?card=`;
+    ? `/${trackerSlug}/submit?series=${encodeURIComponent(activeSeries.slug)}&card=`
+    : `/${trackerSlug}/submit?card=`;
 
   const selectedSlideIndex = selectedCardForDetails
     ? cardIdToSlideIndex.get(selectedCardForDetails.id)

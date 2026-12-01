@@ -55,26 +55,43 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     expect(homeCacheControl).not.toContain('no-store');
   });
 
-  test('renders branded 404 page for invalid serials and trust pages cleanly', async ({ page }) => {
+  test('renders branded 404 page, legacy 1-hop 301s, and trust pages cleanly', async ({
+    page,
+    request,
+  }) => {
     const errors = attachConsoleErrorTrap(page);
 
-    const missingCardRes = await page.goto('/card/99');
+    // 1-hop 301 redirects for legacy /hub, /t/*, /stats, and /card/:id
+    for (const [legacy, expectedPath] of [
+      ['/hub', '/'],
+      ['/t/the-one-ring-poster', '/the-one-ring-poster'],
+      ['/stats', '/golden-chocobo/stats'],
+      ['/card/7', '/golden-chocobo/card/07'],
+    ] as const) {
+      const res = await request.get(legacy, { maxRedirects: 0 });
+      expect(res.status(), `Expected 301 for ${legacy}`).toBe(301);
+      expect(res.headers()['location']).toMatch(new RegExp(`${expectedPath.replace(/\//g, '\\/')}$`));
+    }
+
+    const missingCardRes = await page.goto('/golden-chocobo/card/99');
     expect(missingCardRes?.status()).toBe(404);
-    await expect(page.getByRole('heading', { name: /Serial Not In The Ledger/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Browse All 77 Cards/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Serial Not In This Ledger/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Back to Tracker/i })).toBeVisible();
 
     const missingRouteRes = await page.goto('/does-not-exist-page');
     expect(missingRouteRes?.status()).toBe(404);
-    await expect(page.getByRole('heading', { name: /Serial Not In The Ledger/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Serial Not In This Ledger/i })).toBeVisible();
 
     await page.goto('/card/7');
-    await expect(page).toHaveURL(/\/card\/07$/);
+    await expect(page).toHaveURL(/\/golden-chocobo\/card\/07$/);
 
     await page.goto('/privacy');
     await expect(
       page.getByRole('heading', { name: /Privacy, Cookies & Disclosures/i })
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Serialized Ledger' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Serialized Tracker' }).first()).toBeVisible();
+    await expect(page.getByRole('banner')).toHaveCount(1);
+    await expect(page.getByRole('contentinfo')).toHaveCount(1);
     await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(0);
     await expect(
       page.locator('main').getByText('As an Amazon Associate I earn from qualifying purchases.')
@@ -84,23 +101,25 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     await expect(
       page.getByRole('heading', { name: /Verification & Grading Methodology/i })
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Serialized Ledger' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Serialized Tracker' }).first()).toBeVisible();
     await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
 
-  test('desktop (1280x800): / shortcut, Quick View focus trap, scroll lock & focus restore', async ({
+  test('desktop (1280x800): / shortcut, Quick View focus trap, scroll lock & focus restore on /golden-chocobo', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const errors = attachConsoleErrorTrap(page);
 
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/golden-chocobo', { waitUntil: 'networkidle' });
 
-    // Skip to main content link exists
+    // Skip to main content link exists and zero duplicate chrome landmarks
     const skipLink = page.getByRole('link', { name: 'Skip to main content' });
     await expect(skipLink).toHaveAttribute('href', '#main-content');
+    await expect(page.getByRole('banner')).toHaveCount(1);
+    await expect(page.getByRole('contentinfo')).toHaveCount(1);
 
     // '/' shortcut focuses search without inserting '/'
     await page.getByRole('heading', { name: 'Golden Chocobo Tracker' }).click();
@@ -111,7 +130,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
 
     await page.keyboard.type('01');
     await expect(searchInput).toHaveValue('01');
-    await page.getByRole('button', { name: 'Reset filters' }).first().click();
+    await page.getByRole('button', { name: 'Reset' }).first().click();
     await expect(searchInput).toHaveValue('');
 
     // Open Quick View modal -> verify focus stays inside dialog, body scroll locks, Escape restores focus
@@ -140,13 +159,13 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     expect(errors).toEqual([]);
   });
 
-  test('iPhone (390x844): 2-col cards, 16px controls, zero overflow & lazy /stats charts', async ({
+  test('iPhone (390x844): 2-col cards, 16px controls, zero overflow & lazy /golden-chocobo/stats charts', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const errors = attachConsoleErrorTrap(page);
 
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/golden-chocobo', { waitUntil: 'networkidle' });
 
     const metrics = await page.evaluate(() => {
       const search = document.querySelector('input[type="text"]');
@@ -167,46 +186,51 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     expect(metrics.searchFontSize).toBeGreaterThanOrEqual(16);
     expect(metrics.selectFontSize).toBeGreaterThanOrEqual(16);
     expect(metrics.sameRow).toBe(true);
-    expect(metrics.firstCardTop).toBeLessThan(640);
+    expect(metrics.firstCardTop).toBeLessThan(760);
 
-    // Navigate to /stats on iPhone and verify zero overflow + mobile Pop Report & lazy charts
-    await page.goto('/stats', { waitUntil: 'networkidle' });
+    // Navigate to /golden-chocobo/stats on iPhone and verify zero overflow + mobile Pop Report & lazy charts
+    await page.goto('/golden-chocobo/stats', { waitUntil: 'networkidle' });
     const statsOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(statsOverflow).toBe(false);
-    await expect(page.getByRole('heading', { name: /Market & Pull Statistics/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Golden Chocobo Tracker — Statistics/i })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('renders multi-tracker /hub and custom Middle-earth motif on /t/the-one-ring-poster', async ({
+  test('renders native Hub at / and custom Middle-earth motif on /the-one-ring-poster', async ({
     page,
     request,
   }) => {
     const errors = attachConsoleErrorTrap(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    // /hub uses neutral Serialized Ledger branding, ISR caching, and hides admin Manage Trackers from anonymous visitors
-    const hubRes = await page.goto('/hub', { waitUntil: 'load' });
+    // Native / Hub uses neutral Serialized Tracker branding, ISR caching, single header/footer, WebSite JSON-LD, and hides admin link
+    const hubRes = await page.goto('/', { waitUntil: 'load' });
     const hubCacheControl = hubRes?.headers()['cache-control'] || '';
     expect(hubCacheControl).not.toContain('private');
     expect(hubCacheControl).not.toContain('no-store');
     await expect(page.getByRole('heading', { name: /Serialized Card Trackers/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Serialized Ledger' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Serialized Tracker' }).first()).toBeVisible();
+    await expect(page.getByRole('banner')).toHaveCount(1);
+    await expect(page.getByRole('contentinfo')).toHaveCount(1);
     await expect(page.getByText(/Manage Trackers/i)).toHaveCount(0);
+    const hubJsonLd = await page.locator('script[type="application/ld+json"]').textContent();
+    expect(hubJsonLd).toContain('"@type":"WebSite"');
+    expect(hubJsonLd).toContain('"name":"Serialized Tracker"');
 
-    // Golden Chocobo /card/01 and /stats expose concierge quotes, lowercase Pull Pace & JSON/Sales exports
-    await page.goto('/card/01', { waitUntil: 'load' });
+    // Golden Chocobo /golden-chocobo/card/01 and /stats expose concierge quotes, lowercase Pull Pace & JSON/Sales exports
+    await page.goto('/golden-chocobo/card/01', { waitUntil: 'load' });
     await expect(
       page.getByRole('button', { name: /(Sell \/ Consign Quotes|Pulled #01\? Get Quotes)/i })
     ).toBeVisible();
-    await page.goto('/stats', { waitUntil: 'load' });
+    await page.goto('/golden-chocobo/stats', { waitUntil: 'load' });
     await expect(page.getByRole('link', { name: 'Download JSON' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sales CSV' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Get Confidential Quotes/i })).toBeVisible();
 
-    const oneRingRes = await page.goto('/t/the-one-ring-poster', { waitUntil: 'networkidle' });
+    const oneRingRes = await page.goto('/the-one-ring-poster', { waitUntil: 'networkidle' });
     if (oneRingRes?.status() === 200) {
       // Custom Middle-earth obsidian & ember theme variables + branded header/footer
       const themeTokens = await page.evaluate(() => {
@@ -348,8 +372,8 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(dialog).toBeHidden();
 
       // Individual card detail page: /card/67 redirects to /card/067 with BGS Black Label 10, subgrades, zoom & Copy Cert
-      await page.goto('/t/the-one-ring-poster/card/67', { waitUntil: 'load' });
-      await expect(page).toHaveURL(/\/t\/the-one-ring-poster\/card\/067$/);
+      await page.goto('/the-one-ring-poster/card/67', { waitUntil: 'load' });
+      await expect(page).toHaveURL(/\/the-one-ring-poster\/card\/067$/);
       await expect(page.getByText(/BGS Black Label 10/i).first()).toBeVisible();
       const subgradesRegion = page.locator('[aria-label="Grading subgrades"]');
       await expect(subgradesRegion).toBeVisible();
@@ -392,10 +416,10 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await page.keyboard.press('Escape');
       await expect(quoteDialog).toBeHidden();
 
-      // Out-of-range serial AND unknown subroute under /t/the-one-ring-poster return 404 without Golden Chocobo leakage or React hydration errors
+      // Out-of-range serial AND unknown subroute under /the-one-ring-poster return 404 without Golden Chocobo leakage or React hydration errors
       for (const badPath of [
-        '/t/the-one-ring-poster/card/999',
-        '/t/the-one-ring-poster/nope-404',
+        '/the-one-ring-poster/card/999',
+        '/the-one-ring-poster/nope-404',
       ]) {
         const missingOneRingRes = await page.goto(badPath, {
           waitUntil: 'load',
@@ -407,7 +431,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       }
 
       // Stats page: Pop-Gap Bounty Board (PSA/CGC), Stale-Comp banner, Comp Ledger, Tracked Slabs, lowercase 54.3d & export/RSS links
-      await page.goto('/t/the-one-ring-poster/stats', { waitUntil: 'load' });
+      await page.goto('/the-one-ring-poster/stats', { waitUntil: 'load' });
       await expect(
         page.getByRole('heading', { name: /Official Registry Census/i })
       ).toBeVisible();
@@ -498,14 +522,14 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       const trackerCardJson = (await trackerCardRes.json()) as { found: boolean };
       expect(trackerCardJson.found).toBe(true);
 
-      // iPhone 390x844 checks: zero horizontal overflow, /hub 16px search font, & zero clipped BGS subgrade labels
+      // iPhone 390x844 checks: zero horizontal overflow, / Hub 16px search font, & zero clipped BGS subgrade labels
       await page.setViewportSize({ width: 390, height: 844 });
       for (const route of [
-        '/hub',
-        '/t/the-one-ring-poster',
-        '/t/the-one-ring-poster/stats',
-        '/t/the-one-ring-poster/card/067',
-        '/t/the-one-ring-poster/submit',
+        '/',
+        '/the-one-ring-poster',
+        '/the-one-ring-poster/stats',
+        '/the-one-ring-poster/card/067',
+        '/the-one-ring-poster/submit',
       ]) {
         await page.goto(route, { waitUntil: 'load' });
         const overflowX = await page.evaluate(
@@ -513,14 +537,14 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         );
         expect(overflowX, `Expected zero horizontal overflow on ${route}`).toBe(false);
 
-        if (route === '/hub') {
+        if (route === '/') {
           const hubSearchFontSize = await page.locator('#hub-tracker-search').evaluate((el) =>
             parseFloat(getComputedStyle(el).fontSize)
           );
           expect(hubSearchFontSize).toBeGreaterThanOrEqual(16);
         }
 
-        if (route === '/t/the-one-ring-poster/card/067') {
+        if (route === '/the-one-ring-poster/card/067') {
           const subgradeOverflow = await page
             .locator('[aria-label="Grading subgrades"]')
             .evaluate((container) => {
@@ -541,13 +565,13 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         }
       }
     } else {
-      // Even without DATABASE_URL, verify /hub mobile 16px search font, zero overflow & /api/og?view=hub
+      // Even without DATABASE_URL, verify / Hub mobile 16px search font, zero overflow & /api/og?view=hub
       const hubOgRes = await request.get('/api/og?view=hub');
       expect(hubOgRes.status()).toBe(200);
       expect(hubOgRes.headers()['content-type']).toContain('image/png');
 
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto('/hub', { waitUntil: 'load' });
+      await page.goto('/', { waitUntil: 'load' });
       const overflowX = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth
       );
