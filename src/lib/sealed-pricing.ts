@@ -825,15 +825,17 @@ export function buildTcgplayerAffiliateProductUrl(tcgplayerProductId: number): s
   return `https://partner.tcgplayer.com/WyLbG3?u=${encodeURIComponent(target)}`;
 }
 
+export const DEFAULT_AMAZON_ASSOCIATE_TAG =
+  process.env.NEXT_PUBLIC_AMAZON_ASSOCIATE_TAG?.trim() || 'meleeitonme0a-20';
+
 /**
- * Builds an Amazon search link-out (no Amazon prices are ever stored or charted).
+ * Builds an Amazon search link-out with Amazon Associates attribution
+ * (no Amazon prices are ever stored or charted).
  */
 export function buildAmazonSealedSearchUrl(productName: string): string {
-  const tag = process.env.NEXT_PUBLIC_AMAZON_ASSOCIATE_TAG?.trim();
+  const tag = process.env.NEXT_PUBLIC_AMAZON_ASSOCIATE_TAG?.trim() || DEFAULT_AMAZON_ASSOCIATE_TAG;
   const url = new URL('https://www.amazon.com/s');
   url.searchParams.set('k', `Magic The Gathering ${productName}`);
-  if (tag) {
-    url.searchParams.set('tag', tag);
-  }
+  url.searchParams.set('tag', tag);
   return url.toString();
 }

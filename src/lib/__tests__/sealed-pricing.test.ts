@@ -271,9 +271,9 @@ describe('sealed-pricing', () => {
     expect(buildTcgplayerAffiliateProductUrl(618893)).toContain(
       'https://partner.tcgplayer.com/WyLbG3?u='
     );
-    expect(buildAmazonSealedSearchUrl('Final Fantasy Collector Booster Box')).toContain(
-      'https://www.amazon.com/s?k='
-    );
+    const amazonUrl = buildAmazonSealedSearchUrl('Final Fantasy Collector Booster Box');
+    expect(amazonUrl).toContain('https://www.amazon.com/s?k=');
+    expect(amazonUrl).toContain('tag=meleeitonme0a-20');
   });
 
   it('computes 1Y YoY change, calendar-year index performance, and release-year cohorts', () => {
