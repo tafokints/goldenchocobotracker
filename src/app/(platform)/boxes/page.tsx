@@ -7,7 +7,7 @@ import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: `MTG Collector Booster Box Prices & History | ${SITE_BRAND_NAME}`,
+  title: 'MTG Collector Booster Box Prices & History',
   description:
     'Daily market prices, 90-day+ historical charts, and per-pack math for every Magic: The Gathering Collector Booster Box, Single Pack, Sealed Case, and Omega Box — comparing TCGplayer Market vs. eBay Sold.',
   alternates: {

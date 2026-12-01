@@ -27,11 +27,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const detail = await getSealedProductBySlug(slug);
   if (!detail) {
-    return { title: `Box Not Found | ${SITE_BRAND_NAME}` };
+    return { title: 'Box Not Found' };
   }
   const { product } = detail;
   const priceStr = formatCentsUsd(product.latestTcgMarketCents ?? product.latestEbayMarketCents);
-  const title = `${product.name} Price History (${priceStr}) | ${SITE_BRAND_NAME}`;
+  const title = `${product.name} Price History (${priceStr})`;
   const description = `Track daily TCGplayer Market (${formatCentsUsd(product.latestTcgMarketCents)}) and eBay Sold (${formatCentsUsd(product.latestEbayMarketCents)}) price history, per-pack cost, and 30-day trends for ${product.name}.`;
   const url = `${getSiteUrl()}/boxes/${product.slug}`;
 
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     description,
     alternates: { canonical: url },
     openGraph: {
-      title,
+      title: `${title} | ${SITE_BRAND_NAME}`,
       description,
       url,
       images: product.imageUrl ? [{ url: product.imageUrl, alt: product.name }] : undefined,

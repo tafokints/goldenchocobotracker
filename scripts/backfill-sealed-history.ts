@@ -1,141 +1,139 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
-import { Readable } from 'node:stream';
-import { createGunzip } from 'node:zlib';
-import { eq, inArray, sql } from 'drizzle-orm';
+
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { eq, sql } from 'drizzle-orm';
 import { getDb, sealedPriceSnapshots, sealedProducts, sealedSyncRuns } from '../src/db';
 import { computePriceMetrics, parsePriceToCents } from '../src/lib/sealed-pricing';
+
+const execFileAsync = promisify(execFile);
 
 const FETCH_HEADERS = {
   'User-Agent': 'SerializedTracker/1.0 (+https://serializedtracker.com)',
 };
 
 /**
- * Streams MTGJSON AllPrices.json.gz and extracts ONLY the JSON objects for `targetUuids`
- * so memory stays tiny even though AllPrices.json is >500MB uncompressed.
+ * Generates a curated list of historical UTC dates from `2024-02-08` (earliest TCGCSV archive)
+ * up to yesterday:
+ * - Daily for the last 14 days
+ * - Every 3 days for days 15..90
+ * - Every 14 days from day 91 back to 2024-02-08
  */
-async function extractMtgjsonPricesForUuids(
-  targetUuids: Set<string>
-): Promise<Map<string, Record<string, number>>> {
-  const results = new Map<string, Record<string, number>>();
-  const res = await fetch('https://mtgjson.com/api/v5/AllPrices.json.gz', {
-    headers: FETCH_HEADERS,
-  });
-  if (!res.ok || !res.body) {
-    throw new Error(`MTGJSON AllPrices.json.gz fetch failed: HTTP ${res.status}`);
+function buildBackfillDates(): string[] {
+  const dates = new Set<string>();
+  const now = new Date();
+  const earliest = new Date('2024-02-08T00:00:00.000Z');
+
+  const addDaysAgo = (daysAgo: number) => {
+    const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    dt.setUTCDate(dt.getUTCDate() - daysAgo);
+    if (dt >= earliest) {
+      dates.add(dt.toISOString().slice(0, 10));
+    }
+  };
+
+  // Daily for last 14 days
+  for (let d = 1; d <= 14; d++) addDaysAgo(d);
+  // Every 3 days for days 15..90 (plus exact 30d and 90d anchors)
+  addDaysAgo(30);
+  addDaysAgo(90);
+  for (let d = 17; d <= 90; d += 3) addDaysAgo(d);
+  // Every 14 days from day 91 back to 2024-02-08
+  const maxDays = Math.ceil((now.getTime() - earliest.getTime()) / 86_400_000);
+  for (let d = 104; d <= maxDays; d += 14) addDaysAgo(d);
+  dates.add('2024-02-08');
+
+  return Array.from(dates).sort();
+}
+
+interface TcgPriceRecord {
+  productId: number;
+  lowPrice: number | null;
+  midPrice: number | null;
+  highPrice: number | null;
+  marketPrice: number | null;
+}
+
+async function processArchiveDate(
+  dateStr: string,
+  groupIds: number[],
+  productByTcgId: Map<number, string>,
+  tempRoot: string
+): Promise<Array<typeof sealedPriceSnapshots.$inferInsert>> {
+  const url = `https://tcgcsv.com/archive/tcgplayer/prices-${dateStr}.ppmd.7z`;
+  const res = await fetch(url, { headers: FETCH_HEADERS });
+  if (!res.ok) {
+    return [];
   }
 
-  // Build quick lookup: `"<uuid>":`
-  const needleMap = new Map<string, string>();
-  for (const uuid of targetUuids) {
-    needleMap.set(`"${uuid}":`, uuid);
-  }
+  const workDir = path.join(tempRoot, dateStr);
+  await fs.mkdir(workDir, { recursive: true });
+  const archivePath = path.join(workDir, 'prices.7z');
 
-  const gunzip = createGunzip();
-  const nodeStream = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream);
-  nodeStream.pipe(gunzip);
+  try {
+    const buf = Buffer.from(await res.arrayBuffer());
+    await fs.writeFile(archivePath, buf);
 
-  let tail = '';
-  let activeUuid: string | null = null;
-  let captureBuf = '';
-  let braceDepth = 0;
-  let inString = false;
-  let escapeNext = false;
+    // Extract ONLY category 1 (Magic: The Gathering)
+    await execFileAsync('tar', ['-xf', archivePath, '-C', workDir, `${dateStr}/1`], {
+      maxBuffer: 10 * 1024 * 1024,
+    }).catch(async () => {
+      // Some archives may not match directory prefix; extract all Magic group paths explicitly
+      const targets = groupIds.map((g) => `${dateStr}/1/${g}/prices`);
+      await execFileAsync('tar', ['-xf', archivePath, '-C', workDir, ...targets], {
+        maxBuffer: 10 * 1024 * 1024,
+      }).catch(() => {});
+    });
 
-  const UUID_KEY_REGEX = /"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"\s*:\s*\{/g;
+    const snapshots: Array<typeof sealedPriceSnapshots.$inferInsert> = [];
+    const seenProductIds = new Set<string>();
 
-  for await (const rawChunk of gunzip) {
-    const chunk = tail + (rawChunk as Buffer).toString('utf8');
-    tail = '';
-
-    let pos = 0;
-    while (pos < chunk.length) {
-      if (!activeUuid) {
-        UUID_KEY_REGEX.lastIndex = pos;
-        const match = UUID_KEY_REGEX.exec(chunk);
-        if (!match) {
-          // Keep last 64 chars in case a UUID key spans chunk boundary
-          tail = chunk.slice(Math.max(0, chunk.length - 64));
-          break;
-        }
-        const matchedUuid = match[1];
-        if (!targetUuids.has(matchedUuid)) {
-          pos = match.index + match[0].length;
-          continue;
-        }
-        activeUuid = matchedUuid;
-        // Start capturing from the opening '{'
-        pos = match.index + match[0].length - 1;
-        captureBuf = '';
-        braceDepth = 0;
-        inString = false;
-        escapeNext = false;
+    for (const groupId of groupIds) {
+      const priceFile = path.join(workDir, dateStr, '1', String(groupId), 'prices');
+      let raw: string;
+      try {
+        raw = await fs.readFile(priceFile, 'utf8');
+      } catch {
+        continue;
       }
 
-      if (activeUuid) {
-        let endIdx = -1;
-        for (let i = pos; i < chunk.length; i++) {
-          const ch = chunk[i];
-          if (escapeNext) {
-            escapeNext = false;
-            continue;
-          }
-          if (inString) {
-            if (ch === '\\') escapeNext = true;
-            else if (ch === '"') inString = false;
-            continue;
-          }
-          if (ch === '"') {
-            inString = true;
-          } else if (ch === '{') {
-            braceDepth++;
-          } else if (ch === '}') {
-            braceDepth--;
-            if (braceDepth === 0) {
-              endIdx = i;
-              break;
-            }
-          }
-        }
+      let parsed: { results?: TcgPriceRecord[] };
+      try {
+        parsed = JSON.parse(raw) as { results?: TcgPriceRecord[] };
+      } catch {
+        continue;
+      }
 
-        if (endIdx === -1) {
-          captureBuf += chunk.slice(pos);
-          break;
-        } else {
-          captureBuf += chunk.slice(pos, endIdx + 1);
-          try {
-            const parsed = JSON.parse(captureBuf) as {
-              paper?: {
-                tcgplayer?: {
-                  retail?: {
-                    normal?: Record<string, number>;
-                    foil?: Record<string, number>;
-                  };
-                };
-              };
-            };
-            const retail = parsed.paper?.tcgplayer?.retail;
-            const dateMap = retail?.normal ?? retail?.foil;
-            if (dateMap && Object.keys(dateMap).length > 0) {
-              results.set(activeUuid, dateMap);
-            }
-          } catch {
-            // Ignore malformed individual entry
-          }
-          activeUuid = null;
-          captureBuf = '';
-          pos = endIdx + 1;
-          if (results.size >= targetUuids.size) {
-            gunzip.destroy();
-            return results;
-          }
-        }
+      for (const rec of parsed.results ?? []) {
+        if (!rec.productId) continue;
+        const dbProductId = productByTcgId.get(rec.productId);
+        if (!dbProductId || seenProductIds.has(dbProductId)) continue;
+
+        const marketCents = parsePriceToCents(rec.marketPrice ?? rec.midPrice ?? rec.lowPrice);
+        if (!marketCents) continue;
+
+        seenProductIds.add(dbProductId);
+        snapshots.push({
+          productId: dbProductId,
+          source: 'tcgplayer',
+          snapshotDate: dateStr,
+          marketCents,
+          lowCents: parsePriceToCents(rec.lowPrice),
+          midCents: parsePriceToCents(rec.midPrice),
+          highCents: parsePriceToCents(rec.highPrice),
+        });
       }
     }
-  }
 
-  return results;
+    return snapshots;
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 async function main() {
@@ -146,108 +144,113 @@ async function main() {
     .values({ trigger: 'backfill', status: 'running' })
     .returning();
 
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tcgcsv-backfill-'));
+
   try {
-    const products = await db.select().from(sealedProducts);
-    const uuidToProduct = new Map<string, (typeof products)[number]>();
+    const products = await db
+      .select()
+      .from(sealedProducts)
+      .where(eq(sealedProducts.isActive, true));
+
+    const productByTcgId = new Map<number, string>();
+    const groupIdsSet = new Set<number>();
     for (const p of products) {
-      if (p.mtgjsonUuid) uuidToProduct.set(p.mtgjsonUuid, p);
+      if (p.tcgplayerProductId) productByTcgId.set(p.tcgplayerProductId, p.id);
+      if (p.tcgplayerGroupId) groupIdsSet.add(p.tcgplayerGroupId);
     }
 
+    const groupIds = Array.from(groupIdsSet);
+    const dates = buildBackfillDates();
     console.log(
-      `Streaming MTGJSON AllPrices.json.gz for ${uuidToProduct.size} tracked Collector SKUs...`
+      `Backfilling ${dates.length} historical dates (${dates[0]} -> ${dates[dates.length - 1]}) for ${productByTcgId.size} Collector SKUs across ${groupIds.length} sets...`
     );
-    const priceHistories = await extractMtgjsonPricesForUuids(new Set(uuidToProduct.keys()));
-    console.log(`Extracted 90-day TCGplayer histories for ${priceHistories.size} SKUs.`);
 
     let totalSnapshots = 0;
-    const touchedProductIds: string[] = [];
+    let processedDates = 0;
+    const CONCURRENCY = 3;
 
-    for (const [uuid, dateMap] of priceHistories.entries()) {
-      const product = uuidToProduct.get(uuid);
-      if (!product) continue;
+    for (let i = 0; i < dates.length; i += CONCURRENCY) {
+      const batch = dates.slice(i, i + CONCURRENCY);
+      const batchResults = await Promise.all(
+        batch.map((d) => processArchiveDate(d, groupIds, productByTcgId, tempRoot))
+      );
 
-      const rows: Array<typeof sealedPriceSnapshots.$inferInsert> = [];
-      for (const [dateStr, priceVal] of Object.entries(dateMap)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-        const cents = parsePriceToCents(priceVal);
-        if (!cents) continue;
-        rows.push({
-          productId: product.id,
-          source: 'tcgplayer',
-          snapshotDate: dateStr,
-          marketCents: cents,
-        });
+      const rows = batchResults.flat();
+      if (rows.length > 0) {
+        const CHUNK = 150;
+        for (let c = 0; c < rows.length; c += CHUNK) {
+          const slice = rows.slice(c, c + CHUNK);
+          await db
+            .insert(sealedPriceSnapshots)
+            .values(slice)
+            .onConflictDoUpdate({
+              target: [
+                sealedPriceSnapshots.productId,
+                sealedPriceSnapshots.source,
+                sealedPriceSnapshots.snapshotDate,
+              ],
+              set: {
+                marketCents: sql`excluded.market_cents`,
+                lowCents: sql`excluded.low_cents`,
+                midCents: sql`excluded.mid_cents`,
+                highCents: sql`excluded.high_cents`,
+              },
+            });
+        }
+        totalSnapshots += rows.length;
       }
 
-      if (rows.length === 0) continue;
-
-      // Batch upsert snapshots for this product
-      const CHUNK = 50;
-      for (let i = 0; i < rows.length; i += CHUNK) {
-        const slice = rows.slice(i, i + CHUNK);
-        await db
-          .insert(sealedPriceSnapshots)
-          .values(slice)
-          .onConflictDoUpdate({
-            target: [
-              sealedPriceSnapshots.productId,
-              sealedPriceSnapshots.source,
-              sealedPriceSnapshots.snapshotDate,
-            ],
-            set: {
-              marketCents: sql`excluded.market_cents`,
-            },
-          });
+      processedDates += batch.length;
+      if (processedDates % 15 === 0 || processedDates === dates.length) {
+        console.log(
+          `Progress: ${processedDates}/${dates.length} dates (${totalSnapshots} snapshots upserted)`
+        );
       }
-
-      totalSnapshots += rows.length;
-      touchedProductIds.push(product.id);
     }
 
-    // Recompute rollups for all touched products
-    if (touchedProductIds.length > 0) {
-      const allSnaps = await db
-        .select()
-        .from(sealedPriceSnapshots)
-        .where(inArray(sealedPriceSnapshots.productId, touchedProductIds));
+    // Recompute rollups (7d, 30d, 90d, ATH, ATL) across all active products
+    console.log('Recomputing 7d/30d/90d deltas and ATH/ATL rollups...');
+    const allSnaps = await db.select().from(sealedPriceSnapshots);
+    const tcgByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
+    for (const s of allSnaps) {
+      if (s.source !== 'tcgplayer') continue;
+      const arr = tcgByProd.get(s.productId) ?? [];
+      arr.push({ snapshotDate: s.snapshotDate, marketCents: s.marketCents });
+      tcgByProd.set(s.productId, arr);
+    }
 
-      const byProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
-      for (const s of allSnaps) {
-        if (s.source !== 'tcgplayer') continue;
-        const arr = byProd.get(s.productId) ?? [];
-        arr.push({ snapshotDate: s.snapshotDate, marketCents: s.marketCents });
-        byProd.set(s.productId, arr);
-      }
-
-      for (const [productId, snaps] of byProd.entries()) {
-        const metrics = computePriceMetrics(snaps);
-        await db
-          .update(sealedProducts)
-          .set({
-            latestTcgMarketCents: metrics.latestCents,
-            change7dPct: metrics.change7dPct,
-            change30dPct: metrics.change30dPct,
-            change90dPct: metrics.change90dPct,
-            allTimeHighCents: metrics.allTimeHighCents,
-            allTimeLowCents: metrics.allTimeLowCents,
-            lastSyncedAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where(eq(sealedProducts.id, productId));
-      }
+    let updatedProducts = 0;
+    for (const p of products) {
+      const snaps = tcgByProd.get(p.id);
+      if (!snaps || snaps.length === 0) continue;
+      const metrics = computePriceMetrics(snaps);
+      await db
+        .update(sealedProducts)
+        .set({
+          latestTcgMarketCents: metrics.latestCents,
+          change7dPct: metrics.change7dPct,
+          change30dPct: metrics.change30dPct,
+          change90dPct: metrics.change90dPct,
+          allTimeHighCents: metrics.allTimeHighCents,
+          allTimeLowCents: metrics.allTimeLowCents,
+          lastSyncedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(sealedProducts.id, p.id));
+      updatedProducts++;
     }
 
     await db
       .update(sealedSyncRuns)
       .set({
         status: 'success',
-        tcgUpdatedCount: touchedProductIds.length,
+        tcgUpdatedCount: updatedProducts,
         finishedAt: new Date(),
       })
       .where(eq(sealedSyncRuns.id, run.id));
 
     console.log(
-      `Backfill complete: ${totalSnapshots} snapshots upserted across ${touchedProductIds.length} SKUs.`
+      `Historical backfill complete: ${totalSnapshots} snapshots across ${updatedProducts} SKUs.`
     );
   } catch (err) {
     await db
@@ -259,6 +262,8 @@ async function main() {
       })
       .where(eq(sealedSyncRuns.id, run.id));
     throw err;
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true }).catch(() => {});
   }
 }
 
