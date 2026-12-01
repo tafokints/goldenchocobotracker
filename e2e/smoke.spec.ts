@@ -595,17 +595,32 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     const boxesRes = await page.goto('/boxes', { waitUntil: 'load' });
     expect(boxesRes?.status()).toBe(200);
     await expect(
-      page.getByRole('heading', { name: /MTG Collector Booster Box Prices/i })
+      page.getByRole('heading', { name: /MTG Booster Box Prices & Metrics/i })
     ).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Directory$/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await expect(page.getByRole('tab', { name: /Market Index & Vintages/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /My Boxes/i })).toBeVisible();
     await expect(page.locator('[aria-label="Affiliate disclosure"]')).toHaveCount(0);
+
+    // Verify ★ My Boxes zero-login tab switches cleanly
+    await page.getByRole('tab', { name: /My Boxes/i }).click();
+    await expect(page).toHaveURL(/[?&]view=my-boxes/);
+    await expect(page.getByText(/Your Box Watchlist Is Empty/i)).toBeVisible();
+    await page.getByRole('tab', { name: /^Directory$/i }).click();
 
     const healthJson = (await (await request.get('/api/health')).json()) as { store: string };
     if (healthJson.store === 'postgres') {
+      // Switch to Market Index & Vintages tab and verify index & cohort sections
+      await page.getByRole('tab', { name: /Market Index & Vintages/i }).click();
+      await expect(page).toHaveURL(/[?&]view=index/);
       await expect(
         page.locator('section[aria-label="Collector Booster Box Market Index"]')
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: /Collector Box Market Index/i })
+        page.getByRole('heading', { name: /MTG Sealed Box Market Index/i })
       ).toBeVisible();
       await expect(
         page.locator('section[aria-label="Year-to-Year Collector Box Performance"]')
@@ -614,6 +629,8 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         page.getByRole('heading', { name: /Year-to-Year Collector Box Performance/i })
       ).toBeVisible();
 
+      // Switch back to Directory tab and open Final Fantasy Collector Booster Box
+      await page.getByRole('tab', { name: /^Directory$/i }).click();
       const ffLink = page
         .locator('a[href="/boxes/final-fantasy-collector-booster-box"]')
         .first();
@@ -627,10 +644,16 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(page.locator('[aria-label="Affiliate disclosure"]')).toBeVisible();
       await expect(page.getByText(/TCGplayer Market/i).first()).toBeVisible();
       await expect(page.getByText(/eBay Sold \(PC\)/i).first()).toBeVisible();
+
+      // Verify Buyer Market <-> Seller Net (-13%) toggle
+      await page.getByRole('button', { name: /Seller Net \(-13%\)/i }).click();
+      await expect(page.getByText(/TCG Net \(-13%\)/i)).toBeVisible();
+      await page.getByRole('button', { name: /Buyer Market/i }).click();
+
       await expect(page.getByText(/46\s*\/\s*77/)).toBeVisible();
       await expect(page.getByText(/46\s*\/\s*46/)).toHaveCount(0);
       await expect(
-        page.getByRole('heading', { name: /Top Chase Hits Inside This Box/i })
+        page.getByRole('heading', { name: /Top Chase Hits Inside/i })
       ).toBeVisible();
       await expect(page.getByRole('link', { name: /Open Tracker/i })).toBeVisible();
       await expect(page.getByRole('link', { name: /Shop on TCGplayer/i })).toBeVisible();
@@ -661,11 +684,23 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         expect(overflowX, `Horizontal overflow on ${route}`).toBe(false);
         if (route === '/boxes') {
           const boxesSearchFontSize = await page
-            .getByRole('searchbox', { name: /Search collector booster boxes/i })
+            .getByRole('searchbox', { name: /Filter sealed boxes/i })
             .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
           expect(boxesSearchFontSize).toBeGreaterThanOrEqual(16);
         }
       }
+    } else {
+      // Mobile 390x844 zero horizontal overflow + 16px search font even without DATABASE_URL
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/boxes', { waitUntil: 'load' });
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflowX).toBe(false);
+      const boxesSearchFontSize = await page
+        .getByRole('searchbox', { name: /Filter sealed boxes/i })
+        .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      expect(boxesSearchFontSize).toBeGreaterThanOrEqual(16);
     }
 
     expect(errors).toEqual([]);
