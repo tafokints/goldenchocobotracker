@@ -99,6 +99,15 @@ export default function SealedPriceChart({
     [filteredPoints]
   );
 
+  const tcgPointCount = useMemo(
+    () => chartData.reduce((count, pt) => count + (pt.tcgDollars !== null ? 1 : 0), 0),
+    [chartData]
+  );
+  const ebayPointCount = useMemo(
+    () => chartData.reduce((count, pt) => count + (pt.ebayDollars !== null ? 1 : 0), 0),
+    [chartData]
+  );
+
   if (chartData.length === 0) {
     return (
       <div className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/60 p-8 text-center text-sm text-chocobo-light/60">
@@ -209,12 +218,6 @@ export default function SealedPriceChart({
                 x={Date.parse(`${m.date}T00:00:00Z`)}
                 stroke="rgba(245,158,11,0.55)"
                 strokeDasharray="4 4"
-                label={{
-                  value: m.label,
-                  position: 'insideTopRight',
-                  fill: '#fbbf24',
-                  fontSize: 10,
-                }}
               />
             ))}
 
@@ -225,7 +228,7 @@ export default function SealedPriceChart({
                 name="TCGplayer Market"
                 stroke="#e0b341"
                 strokeWidth={2.25}
-                dot={chartData.length <= 15}
+                dot={tcgPointCount <= 15}
                 activeDot={{ r: 5, fill: '#e0b341' }}
                 connectNulls
                 isAnimationActive={false}
@@ -239,7 +242,7 @@ export default function SealedPriceChart({
                 name="eBay Sold (PriceCharting)"
                 stroke="#f97316"
                 strokeWidth={2.25}
-                dot={chartData.length <= 15}
+                dot={ebayPointCount <= 15}
                 activeDot={{ r: 5, fill: '#f97316' }}
                 connectNulls
                 isAnimationActive={false}

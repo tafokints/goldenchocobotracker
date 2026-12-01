@@ -2,7 +2,7 @@ import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
 import { eq } from 'drizzle-orm';
-import { getDb, sealedProducts, trackers } from '../src/db';
+import { getDb, sealedProducts, trackers, type SealedEdition, type SealedTopHit } from '../src/db';
 import {
   classifySealedProduct,
   normalizeMatchKey,
@@ -14,6 +14,92 @@ import {
 const FETCH_HEADERS = {
   'User-Agent': 'SerializedTracker/1.0 (+https://serializedtracker.com)',
 };
+
+const SEALED_SINGLE_EXCLUDE_PATTERN =
+  /booster|box|case|bundle|deck|pack|kit|display|tin|sleeve/i;
+
+/**
+ * Curated official WotC MSRP / launch retail baselines (in USD cents) for flagship English Collector Boxes.
+ */
+const CURATED_COLLECTOR_BOX_MSRP_CENTS: Record<string, number> = {
+  FIN: 45588,
+  'LTR:special_edition': 30000,
+  'LTR:standard': 36000,
+  PIP: 30000,
+  MH3: 40000,
+  BLB: 26000,
+  DSK: 27000,
+  FDN: 30000,
+  TDM: 30000,
+  EOE: 30000,
+  TLA: 45588,
+  WHO: 30000,
+  ACR: 30000,
+  CMM: 22000,
+  WOE: 25000,
+  LCI: 25000,
+  ELD: 24000,
+  MH2: 36000,
+};
+
+/**
+ * Curated serialized / chase notes for flagship sets (keyed by `${setCode}:${edition}` or `setCode`).
+ */
+const CURATED_SERIALIZED_NOTES: Record<string, string> = {
+  FIN: 'Golden Chocobo /77',
+  'LTR:special_edition': 'Poster Ring /100 + Sol Rings',
+  'LTR:standard': 'The One Ring 1/1 + Sol Rings',
+  BRO: 'Retro Artifacts /500',
+  MOM: 'Multiverse Legends /500',
+  RVR: 'Retro Frame /500',
+  PIP: 'Bobbleheads /500',
+  ACR: 'Historical Figures /500',
+  MH3: 'Eldrazi /250',
+  FDN: 'Mana Foils',
+  WHO: 'Doctor Who /500',
+  MKM: 'Guild Leaders /250',
+  INR: 'Edgar Markov /500',
+  DFT: 'Aetherspark /500',
+  TDM: 'Mox Jasper /500',
+};
+
+const CURATED_SERIALIZED_FALLBACK_SETS = new Set([
+  'FIN',
+  'LTR',
+  'BRO',
+  'MOM',
+  'RVR',
+  'PIP',
+  'ACR',
+  'MH3',
+  'WHO',
+  'MKM',
+  'INR',
+  'DFT',
+  'TDM',
+]);
+
+function getCuratedMsrpCents(
+  setCode: string,
+  edition: SealedEdition,
+  productType: 'collector_box' | 'collector_pack' | 'collector_case' | 'omega_box',
+  language: 'en' | 'ja' | 'other'
+): number | null {
+  if (productType !== 'collector_box' || language !== 'en') return null;
+  return (
+    CURATED_COLLECTOR_BOX_MSRP_CENTS[`${setCode}:${edition}`] ??
+    CURATED_COLLECTOR_BOX_MSRP_CENTS[setCode] ??
+    null
+  );
+}
+
+function getCuratedSerializedNote(setCode: string, edition: SealedEdition): string | null {
+  return (
+    CURATED_SERIALIZED_NOTES[`${setCode}:${edition}`] ??
+    CURATED_SERIALIZED_NOTES[setCode] ??
+    null
+  );
+}
 
 interface MtgjsonSealedProduct {
   uuid: string;
@@ -34,6 +120,7 @@ interface MtgjsonSet {
   name: string;
   releaseDate?: string;
   tcgplayerGroupId?: number;
+  isUniversesBeyond?: boolean;
   sealedProduct?: MtgjsonSealedProduct[];
 }
 
@@ -57,8 +144,49 @@ function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedPro
   return first.count;
 }
 
-async function fetchTcgcsvImagesByGroup(groupIds: number[]): Promise<Map<number, string>> {
+async function fetchScryfallSerializedSets(): Promise<Set<string>> {
+  const serializedSets = new Set<string>(CURATED_SERIALIZED_FALLBACK_SETS);
+  let nextUrl: string | null = 'https://api.scryfall.com/cards/search?q=is:serialized&unique=sets';
+  let pageCount = 0;
+
+  while (nextUrl && pageCount < 20) {
+    try {
+      const res = await fetch(nextUrl, { headers: FETCH_HEADERS });
+      if (!res.ok) {
+        console.warn(`Scryfall serialized sets query returned HTTP ${res.status} — using fallback set list.`);
+        break;
+      }
+      const json = (await res.json()) as {
+        data?: Array<{ set?: string }>;
+        has_more?: boolean;
+        next_page?: string;
+      };
+      for (const card of json.data ?? []) {
+        if (card.set) {
+          serializedSets.add(card.set.toUpperCase());
+        }
+      }
+      nextUrl = json.has_more && json.next_page ? json.next_page : null;
+      pageCount++;
+      if (nextUrl) {
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    } catch (err) {
+      console.warn('Scryfall serialized sets query failed (non-fatal):', err);
+      break;
+    }
+  }
+
+  console.log(`Detected ${serializedSets.size} MTG sets with serialized cards.`);
+  return serializedSets;
+}
+
+async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
+  imageByProductId: Map<number, string>;
+  topHitsByGroupId: Map<number, SealedTopHit[]>;
+}> {
   const imageByProductId = new Map<number, string>();
+  const topHitsByGroupId = new Map<number, SealedTopHit[]>();
   const CONCURRENCY = 5;
 
   for (let i = 0; i < groupIds.length; i += CONCURRENCY) {
@@ -66,25 +194,77 @@ async function fetchTcgcsvImagesByGroup(groupIds: number[]): Promise<Map<number,
     await Promise.all(
       batch.map(async (groupId) => {
         try {
-          const res = await fetch(`https://tcgcsv.com/tcgplayer/1/${groupId}/products`, {
-            headers: FETCH_HEADERS,
-          });
-          if (!res.ok) return;
-          const json = (await res.json()) as {
-            results?: Array<{ productId?: number; imageUrl?: string }>;
+          const [prodRes, priceRes] = await Promise.all([
+            fetch(`https://tcgcsv.com/tcgplayer/1/${groupId}/products`, {
+              headers: FETCH_HEADERS,
+            }),
+            fetch(`https://tcgcsv.com/tcgplayer/1/${groupId}/prices`, {
+              headers: FETCH_HEADERS,
+            }),
+          ]);
+          if (!prodRes.ok) return;
+          const prodJson = (await prodRes.json()) as {
+            results?: Array<{ productId?: number; name?: string; imageUrl?: string }>;
           };
-          for (const item of json.results ?? []) {
+          const products = prodJson.results ?? [];
+          for (const item of products) {
             if (item.productId && item.imageUrl) {
               imageByProductId.set(item.productId, item.imageUrl);
             }
           }
+
+          if (!priceRes.ok) return;
+          const priceJson = (await priceRes.json()) as {
+            results?: Array<{
+              productId?: number;
+              marketPrice?: number | null;
+              subTypeName?: string | null;
+            }>;
+          };
+          const bestPriceByProductId = new Map<
+            number,
+            { marketPrice: number; subTypeName: string | null }
+          >();
+          for (const p of priceJson.results ?? []) {
+            if (!p.productId || typeof p.marketPrice !== 'number' || p.marketPrice <= 0) continue;
+            const prev = bestPriceByProductId.get(p.productId);
+            if (!prev || p.marketPrice > prev.marketPrice) {
+              bestPriceByProductId.set(p.productId, {
+                marketPrice: p.marketPrice,
+                subTypeName: p.subTypeName ?? null,
+              });
+            }
+          }
+
+          const hits: Array<SealedTopHit & { _sortPrice: number }> = [];
+          for (const item of products) {
+            if (!item.productId || !item.name) continue;
+            if (SEALED_SINGLE_EXCLUDE_PATTERN.test(item.name)) continue;
+            const priceInfo = bestPriceByProductId.get(item.productId);
+            if (!priceInfo) continue;
+            hits.push({
+              name: item.name,
+              marketCents: Math.round(priceInfo.marketPrice * 100),
+              imageUrl: item.imageUrl ?? null,
+              tcgplayerProductId: item.productId,
+              isSerialized: /serialized/i.test(item.name),
+              treatment: priceInfo.subTypeName,
+              _sortPrice: priceInfo.marketPrice,
+            });
+          }
+
+          hits.sort((a, b) => b._sortPrice - a._sortPrice);
+          const top5: SealedTopHit[] = hits.slice(0, 5).map(({ _sortPrice: _ignored, ...hit }) => hit);
+          if (top5.length > 0) {
+            topHitsByGroupId.set(groupId, top5);
+          }
         } catch {
-          // Non-fatal: box art image will just be omitted for this group
+          // Non-fatal: box art image and top hits will just be omitted for this group
         }
       })
     );
   }
-  return imageByProductId;
+  return { imageByProductId, topHitsByGroupId };
 }
 
 async function fetchPriceChartingLookup(): Promise<{
@@ -174,6 +354,8 @@ async function main() {
     edition: 'standard' | 'special_edition';
     packsPerUnit: number;
     releaseDate: string | null;
+    msrpCents: number | null;
+    isUniversesBeyond: boolean;
     tcgplayerProductId: number | null;
     tcgplayerGroupId: number | null;
     mtgjsonUuid: string;
@@ -236,6 +418,13 @@ async function main() {
         edition: classified.edition,
         packsPerUnit: classified.packsPerUnit,
         releaseDate,
+        msrpCents: getCuratedMsrpCents(
+          set.code,
+          classified.edition,
+          classified.productType,
+          classified.language
+        ),
+        isUniversesBeyond: set.isUniversesBeyond === true,
         tcgplayerProductId: tcgId,
         tcgplayerGroupId: set.tcgplayerGroupId ?? null,
         mtgjsonUuid: sp.uuid,
@@ -248,11 +437,13 @@ async function main() {
     `Discovered ${candidates.length} Collector sealed SKUs across ${groupIdsSet.size} MTG sets.`
   );
 
-  // 3. Fetch TCGCSV box art images & PriceCharting IDs in parallel
-  const [imageByProductId, pcLookup] = await Promise.all([
-    fetchTcgcsvImagesByGroup(Array.from(groupIdsSet)),
+  // 3. Fetch TCGCSV box art images + top hits, PriceCharting IDs, and Scryfall serialized sets in parallel
+  const [tcgcsvData, pcLookup, serializedSetCodes] = await Promise.all([
+    fetchTcgcsvCatalogDataByGroup(Array.from(groupIdsSet)),
     fetchPriceChartingLookup(),
+    fetchScryfallSerializedSets(),
   ]);
+  const { imageByProductId, topHitsByGroupId } = tcgcsvData;
 
   let insertedOrUpdated = 0;
   let pcMatched = 0;
@@ -277,6 +468,9 @@ async function main() {
     }
 
     const imageUrl = c.tcgplayerProductId ? (imageByProductId.get(c.tcgplayerProductId) ?? null) : null;
+    const hasSerializedCards = serializedSetCodes.has(c.setCode.toUpperCase());
+    const serializedNote = getCuratedSerializedNote(c.setCode.toUpperCase(), c.edition);
+    const topHitsJson = c.tcgplayerGroupId ? (topHitsByGroupId.get(c.tcgplayerGroupId) ?? []) : [];
 
     await db
       .insert(sealedProducts)
@@ -290,6 +484,11 @@ async function main() {
         edition: c.edition,
         packsPerUnit: c.packsPerUnit,
         releaseDate: c.releaseDate,
+        msrpCents: c.msrpCents,
+        isUniversesBeyond: c.isUniversesBeyond,
+        hasSerializedCards,
+        serializedNote,
+        topHitsJson,
         imageUrl,
         trackerId: c.trackerId,
         tcgplayerProductId: c.tcgplayerProductId,
@@ -308,6 +507,11 @@ async function main() {
           edition: c.edition,
           packsPerUnit: c.packsPerUnit,
           releaseDate: c.releaseDate,
+          ...(c.msrpCents !== null ? { msrpCents: c.msrpCents } : {}),
+          isUniversesBeyond: c.isUniversesBeyond,
+          hasSerializedCards,
+          serializedNote,
+          ...(topHitsJson.length > 0 ? { topHitsJson } : {}),
           imageUrl,
           trackerId: c.trackerId,
           tcgplayerProductId: c.tcgplayerProductId,
@@ -327,7 +531,7 @@ async function main() {
     .where(eq(sealedProducts.setCode, 'FIN'));
 
   console.log(
-    `Seed complete: ${insertedOrUpdated} SKUs upserted (${pcMatched} matched to PriceCharting, ${imageByProductId.size} TCGCSV images indexed, ${finRows.length} FIN SKUs linked).`
+    `Seed complete: ${insertedOrUpdated} SKUs upserted (${pcMatched} matched to PriceCharting, ${imageByProductId.size} TCGCSV images, ${topHitsByGroupId.size} set top-hit lists, ${finRows.length} FIN SKUs linked).`
   );
 }
 

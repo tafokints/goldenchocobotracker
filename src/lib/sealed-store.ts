@@ -12,13 +12,16 @@ import {
   type SealedEdition,
   type SealedLanguage,
   type SealedProductType,
+  type SealedTopHit,
 } from '@/db';
 import {
   computeCalendarYearPerformance,
+  computeCollectorBoxIndexSeries,
   computeCollectorMath,
   computeOneYearChangePct,
   computeReleaseYearCohorts,
   type CalendarYearPerformance,
+  type CollectorBoxIndexPoint,
   type CollectorMathSummary,
   type ReleaseYearCohort,
 } from './sealed-pricing';
@@ -35,6 +38,10 @@ export interface SealedProductRecord {
   packsPerUnit: number;
   releaseDate: string | null;
   msrpCents: number | null;
+  isUniversesBeyond: boolean;
+  hasSerializedCards: boolean;
+  serializedNote: string | null;
+  topHitsJson: SealedTopHit[];
   imageUrl: string | null;
   trackerId: string | null;
   trackerSlug: string | null;
@@ -108,6 +115,10 @@ function mapProductRow(
     packsPerUnit: row.packsPerUnit,
     releaseDate: row.releaseDate,
     msrpCents: row.msrpCents,
+    isUniversesBeyond: row.isUniversesBeyond,
+    hasSerializedCards: row.hasSerializedCards,
+    serializedNote: row.serializedNote,
+    topHitsJson: Array.isArray(row.topHitsJson) ? row.topHitsJson : [],
     imageUrl: row.imageUrl,
     trackerId: row.trackerId,
     trackerSlug: tracker?.slug ?? null,
@@ -172,11 +183,12 @@ export interface SealedBoxesIndexData {
   products: SealedProductRecord[];
   calendarYears: CalendarYearPerformance[];
   releaseCohorts: ReleaseYearCohort[];
+  indexSeries: CollectorBoxIndexPoint[];
 }
 
 export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
   if (!hasDatabaseEnv()) {
-    return { products: [], calendarYears: [], releaseCohorts: [] };
+    return { products: [], calendarYears: [], releaseCohorts: [], indexSeries: [] };
   }
   const db = getDb();
   const [products, snapRows] = await Promise.all([
@@ -214,7 +226,7 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
     enBoxes.map((b) => ({
       id: b.id,
       slug: b.slug,
-      setName: b.setName,
+      setName: `${b.setName}${b.edition === 'special_edition' ? ' (Special Edition)' : ''}`,
       snapshots: snapsByProd.get(b.id) ?? [],
     }))
   );
@@ -222,10 +234,20 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
   const releaseCohorts = computeReleaseYearCohorts(
     enBoxes.map((b) => ({
       slug: b.slug,
-      setName: b.setName,
+      setName: `${b.setName}${b.edition === 'special_edition' ? ' (Special Edition)' : ''}`,
       releaseDate: b.releaseDate,
       primaryPriceCents: b.latestTcgMarketCents ?? b.latestEbayMarketCents,
       change1yPct: b.change1yPct ?? null,
+    }))
+  );
+
+  const indexSeries = computeCollectorBoxIndexSeries(
+    enBoxes.map((b) => ({
+      id: b.id,
+      releaseDate: b.releaseDate,
+      isUniversesBeyond: b.isUniversesBeyond,
+      hasSerializedCards: b.hasSerializedCards,
+      snapshots: snapsByProd.get(b.id) ?? [],
     }))
   );
 
@@ -233,6 +255,7 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
     products: enrichedProducts,
     calendarYears,
     releaseCohorts,
+    indexSeries,
   };
 }
 
@@ -273,10 +296,11 @@ async function fetchTrackerMilestonesAndProgress(
     .from(serialItems)
     .where(inArray(serialItems.seriesId, seriesIds));
 
-  const totalCount =
-    items.length > 0
-      ? items.length
-      : seriesRows.reduce((sum, s) => sum + Math.max(0, s.serialMax - s.serialMin + 1), 0);
+  const seriesTotal = seriesRows.reduce(
+    (sum, s) => sum + Math.max(0, s.serialMax - s.serialMin + 1),
+    0
+  );
+  const totalCount = Math.max(seriesTotal, items.length);
   const foundCount = items.filter((i) => i.status === 'verified').length;
   const remainingCount = Math.max(0, totalCount - foundCount);
   const trackerProgress: TrackerProgressSummary | null =
@@ -476,4 +500,75 @@ export async function listRecentSealedSyncRuns(limit = 8) {
     startedAt: r.startedAt.toISOString(),
     finishedAt: r.finishedAt ? r.finishedAt.toISOString() : null,
   }));
+}
+
+export async function getSealedProductsForComparison(slugs: string[]): Promise<{
+  products: SealedProductRecord[];
+  seriesBySlug: Record<string, SealedChartPoint[]>;
+  allEnBoxes: Array<{
+    slug: string;
+    name: string;
+    setName: string;
+    setCode: string;
+    latestTcgMarketCents: number | null;
+  }>;
+}> {
+  if (!hasDatabaseEnv()) {
+    return { products: [], seriesBySlug: {}, allEnBoxes: [] };
+  }
+
+  const allProducts = await listSealedProducts();
+  const allEnBoxes = allProducts
+    .filter((p) => p.productType === 'collector_box' && p.language === 'en')
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      setName: `${p.setName}${p.edition === 'special_edition' ? ' (Special Edition)' : ''}`,
+      setCode: p.setCode,
+      latestTcgMarketCents: p.latestTcgMarketCents,
+    }));
+
+  const uniqueSlugs = Array.from(new Set(slugs.map((s) => s.trim()).filter(Boolean))).slice(0, 6);
+  const bySlug = new Map(allProducts.map((p) => [p.slug, p]));
+  const matched = uniqueSlugs
+    .map((slug) => bySlug.get(slug))
+    .filter((p): p is SealedProductRecord => Boolean(p));
+
+  if (matched.length === 0) {
+    return { products: [], seriesBySlug: {}, allEnBoxes };
+  }
+
+  const db = getDb();
+  const snapRows = await db
+    .select()
+    .from(sealedPriceSnapshots)
+    .where(
+      inArray(
+        sealedPriceSnapshots.productId,
+        matched.map((p) => p.id)
+      )
+    )
+    .orderBy(asc(sealedPriceSnapshots.snapshotDate));
+
+  const snapsByProd = new Map<string, Array<typeof sealedPriceSnapshots.$inferSelect>>();
+  for (const r of snapRows) {
+    const arr = snapsByProd.get(r.productId) ?? [];
+    arr.push(r);
+    snapsByProd.set(r.productId, arr);
+  }
+
+  const seriesBySlug: Record<string, SealedChartPoint[]> = {};
+  const products = matched.map((p) => {
+    const rows = snapsByProd.get(p.id) ?? [];
+    seriesBySlug[p.slug] = mergeSnapshotsToChartPoints(rows);
+    const tcgSnaps = rows
+      .filter((s) => s.source === 'tcgplayer')
+      .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+    return {
+      ...p,
+      change1yPct: computeOneYearChangePct(tcgSnaps),
+    };
+  });
+
+  return { products, seriesBySlug, allEnBoxes };
 }

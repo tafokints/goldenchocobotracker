@@ -4,12 +4,16 @@ import {
   buildAmazonSealedSearchUrl,
   buildTcgplayerAffiliateProductUrl,
   classifySealedProduct,
+  computeAthDrawdownPct,
   computeCalendarYearPerformance,
+  computeCollectorBoxIndexSeries,
   computeCollectorMath,
+  computeMsrpMultiple,
   computeOneYearChangePct,
   computePriceMetrics,
   computeReleaseYearCohorts,
   formatSiblingVariantLabel,
+  getPrintStatus,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
@@ -324,6 +328,190 @@ describe('sealed-pricing', () => {
       boxCount: 1,
       medianPriceCents: 655500,
       avg1yPct: 80,
+    });
+  });
+
+  it('enforces tightened calendar-year start/end bounds and current-year YTD window', () => {
+    const cal = computeCalendarYearPerformance(
+      [
+        {
+          id: 'valid-full',
+          slug: 'valid-full',
+          setName: 'Valid Full',
+          snapshots: [
+            { snapshotDate: '2024-02-15', marketCents: 20000 },
+            { snapshotDate: '2024-11-15', marketCents: 25000 },
+            { snapshotDate: '2025-01-10', marketCents: 25000 },
+            { snapshotDate: '2025-12-20', marketCents: 30000 },
+            { snapshotDate: '2026-01-05', marketCents: 30000 },
+            { snapshotDate: '2026-06-15', marketCents: 36000 },
+          ],
+        },
+        {
+          id: 'late-start-2024',
+          slug: 'late-start-2024',
+          setName: 'Late Start',
+          snapshots: [
+            // Starts after Feb 15 -> must be excluded from 2024
+            { snapshotDate: '2024-03-01', marketCents: 10000 },
+            { snapshotDate: '2024-12-20', marketCents: 90000 },
+          ],
+        },
+        {
+          id: 'early-end-2025',
+          slug: 'early-end-2025',
+          setName: 'Early End',
+          snapshots: [
+            // Ends before Nov 15 in a completed year -> must be excluded from 2025
+            { snapshotDate: '2025-01-10', marketCents: 10000 },
+            { snapshotDate: '2025-10-15', marketCents: 90000 },
+          ],
+        },
+        {
+          id: 'stale-ytd-2026',
+          slug: 'stale-ytd-2026',
+          setName: 'Stale YTD',
+          snapshots: [
+            // Last snapshot is >30d before maxDateInDataset (2026-06-15) -> must be excluded from 2026 YTD
+            { snapshotDate: '2026-01-05', marketCents: 20000 },
+            { snapshotDate: '2026-04-30', marketCents: 50000 },
+          ],
+        },
+      ],
+      2026
+    );
+
+    expect(cal).toHaveLength(3);
+    expect(cal[0]).toMatchObject({
+      year: 2026,
+      label: '2026 YTD',
+      boxCount: 1,
+      avgReturnPct: 20,
+      topPerformerSlug: 'valid-full',
+    });
+    expect(cal[1]).toMatchObject({
+      year: 2025,
+      boxCount: 1,
+      avgReturnPct: 20,
+      topPerformerSlug: 'valid-full',
+    });
+    expect(cal[2]).toMatchObject({
+      year: 2024,
+      boxCount: 1,
+      avgReturnPct: 25,
+      topPerformerSlug: 'valid-full',
+    });
+  });
+
+  it('returns avg1yPct: null for current-year release cohorts to avoid presale noise', () => {
+    const cohorts = computeReleaseYearCohorts(
+      [
+        {
+          slug: 'set-2026',
+          setName: 'Set 2026',
+          releaseDate: '2026-02-14',
+          primaryPriceCents: 32000,
+          change1yPct: -26.5,
+        },
+        {
+          slug: 'set-2025',
+          setName: 'Set 2025',
+          releaseDate: '2025-06-13',
+          primaryPriceCents: 95000,
+          change1yPct: 42.3,
+        },
+      ],
+      '2026-07-01'
+    );
+
+    expect(cohorts).toHaveLength(2);
+    expect(cohorts[0]).toMatchObject({ year: 2026, avg1yPct: null });
+    expect(cohorts[1]).toMatchObject({ year: 2025, avg1yPct: 42.3 });
+  });
+
+  it('classifies print status, ATH drawdown %, and MSRP multiple accurately', () => {
+    expect(getPrintStatus('2026-12-15', '2026-12-01')).toBe('pre_release');
+    expect(getPrintStatus('2026-09-01', '2026-12-01')).toBe('recent');
+    expect(getPrintStatus('2026-06-04', '2026-12-01')).toBe('out_of_print'); // 180d
+    expect(getPrintStatus('2025-06-13', '2026-12-01')).toBe('out_of_print');
+    expect(getPrintStatus(null, '2026-12-01')).toBe('out_of_print');
+
+    expect(computeAthDrawdownPct(85400, 100000)).toBe(-14.6);
+    expect(computeAthDrawdownPct(100000, 100000)).toBe(0);
+    expect(computeAthDrawdownPct(110000, 100000)).toBe(0);
+    expect(computeAthDrawdownPct(null, 100000)).toBeNull();
+    expect(computeAthDrawdownPct(50000, 0)).toBeNull();
+
+    expect(computeMsrpMultiple(126000, 30000)).toBe(4.2);
+    expect(computeMsrpMultiple(45588, 45588)).toBe(1);
+    expect(computeMsrpMultiple(null, 30000)).toBeNull();
+    expect(computeMsrpMultiple(30000, null)).toBeNull();
+  });
+
+  it('computes chain-linked Base-100 Collector Box index series and cohort medians without launch jumps', () => {
+    const series = computeCollectorBoxIndexSeries([
+      {
+        id: 'iu-1',
+        releaseDate: '2024-01-01',
+        isUniversesBeyond: false,
+        hasSerializedCards: false,
+        snapshots: [
+          // Pre-release snapshot must be excluded
+          { snapshotDate: '2023-12-15', marketCents: 50000 },
+          { snapshotDate: '2024-01-01', marketCents: 20000 },
+          { snapshotDate: '2024-06-01', marketCents: 24000 }, // +20%
+          { snapshotDate: '2024-12-01', marketCents: 30000 }, // +25%
+        ],
+      },
+      {
+        id: 'ub-ser-1',
+        releaseDate: '2024-06-01',
+        isUniversesBeyond: true,
+        hasSerializedCards: true,
+        snapshots: [
+          // Pre-release snapshot must be excluded
+          { snapshotDate: '2024-05-01', marketCents: 99999 },
+          // Launches at $600 on 2024-06-01 (must not cause an index jump on entry)
+          { snapshotDate: '2024-06-01', marketCents: 60000 },
+          { snapshotDate: '2024-12-01', marketCents: 72000 }, // +20%
+        ],
+      },
+    ]);
+
+    expect(series).toHaveLength(3);
+    expect(series[0]).toEqual({
+      date: '2024-01-01',
+      allIdx: 100,
+      ubIdx: null,
+      inUniverseIdx: 100,
+      serializedIdx: null,
+      allMedianCents: 20000,
+      ubMedianCents: null,
+      inUniverseMedianCents: 20000,
+      serializedMedianCents: null,
+    });
+    expect(series[1]).toEqual({
+      date: '2024-06-01',
+      allIdx: 120,
+      ubIdx: 100,
+      inUniverseIdx: 120,
+      serializedIdx: 100,
+      allMedianCents: 42000, // median([24000, 60000])
+      ubMedianCents: 60000,
+      inUniverseMedianCents: 24000,
+      serializedMedianCents: 60000,
+    });
+    // Step 2024-06-01 -> 2024-12-01: iu-1 +25%, ub-ser-1 +20% -> avg +22.5% -> 120 * 1.225 = 147
+    expect(series[2]).toEqual({
+      date: '2024-12-01',
+      allIdx: 147,
+      ubIdx: 120,
+      inUniverseIdx: 150,
+      serializedIdx: 120,
+      allMedianCents: 51000, // median([30000, 72000])
+      ubMedianCents: 72000,
+      inUniverseMedianCents: 30000,
+      serializedMedianCents: 72000,
     });
   });
 });

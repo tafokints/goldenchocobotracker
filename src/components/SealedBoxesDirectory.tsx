@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { SealedLanguage, SealedProductType } from '@/db/schema';
 import {
   formatCentsUsd,
+  getPrintStatus,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -12,6 +13,7 @@ import type { SealedProductRecord } from '@/lib/sealed-store';
 
 type TypeFilter = 'all' | SealedProductType;
 type LanguageFilter = 'all' | SealedLanguage;
+type TagFilter = 'all' | 'ub' | 'serialized' | 'oop';
 type SortOption =
   | 'release_desc'
   | 'release_asc'
@@ -19,6 +21,8 @@ type SortOption =
   | 'price_asc'
   | 'ebay_desc'
   | 'ebay_asc'
+  | 'change1y_desc'
+  | 'change1y_asc'
   | 'change30d_desc'
   | 'change30d_asc'
   | 'change7d_desc'
@@ -31,6 +35,15 @@ const TYPE_PILLS: Array<[TypeFilter, string]> = [
   ['omega_box', 'Omega Boxes'],
   ['all', 'All SKUs'],
 ];
+
+const TAG_CHIPS: Array<[TagFilter, string]> = [
+  ['all', 'All'],
+  ['ub', 'Universes Beyond'],
+  ['serialized', 'Serialized'],
+  ['oop', 'Out of Print'],
+];
+
+const MAX_COMPARE = 4;
 
 interface SealedBoxesDirectoryProps {
   products: SealedProductRecord[];
@@ -72,8 +85,20 @@ function DeltaBadge({ pct }: { pct: number | null }) {
 export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryProps) {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('collector_box');
   const [langFilter, setLangFilter] = useState<LanguageFilter>('en');
+  const [tagFilter, setTagFilter] = useState<TagFilter>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('price_desc');
+  const [compareSlugs, setCompareSlugs] = useState<string[]>([]);
+
+  const toggleCompare = (slug: string) => {
+    setCompareSlugs((prev) => {
+      if (prev.includes(slug)) {
+        return prev.filter((s) => s !== slug);
+      }
+      if (prev.length >= MAX_COMPARE) return prev;
+      return [...prev, slug];
+    });
+  };
 
   // Top KPI strip computed on English Collector Booster Boxes
   const kpis = useMemo(() => {
@@ -101,30 +126,36 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
             )
         : null;
 
-    // Exclude unreleased/future sets from 30D gainer/dip KPIs
-    const with30d = enBoxes.filter(
-      (p) => p.change30dPct !== null && (!p.releaseDate || p.releaseDate <= todayIso)
-    );
-    const topGainer =
-      with30d.length > 0
-        ? with30d.reduce((best, cur) =>
-            (cur.change30dPct ?? -Infinity) > (best.change30dPct ?? -Infinity) ? cur : best
-          )
-        : null;
-    const topDip =
-      with30d.length > 0
-        ? with30d.reduce((worst, cur) =>
-            (cur.change30dPct ?? Infinity) < (worst.change30dPct ?? Infinity) ? cur : worst
-          )
-        : null;
+    // Exclude unreleased/future sets from mover KPIs.
+    // Fallback order: 30D -> 1Y -> 90D so we never show "Building history…" when 1Y/90D data exists.
+    const releasedBoxes = enBoxes.filter((p) => !p.releaseDate || p.releaseDate <= todayIso);
+
+    const pickMovers = (
+      windowLabel: '30D' | '1Y' | '90D',
+      getter: (p: SealedProductRecord) => number | null | undefined
+    ) => {
+      const candidates = releasedBoxes
+        .map((p) => ({ product: p, pct: getter(p) ?? null }))
+        .filter((item): item is { product: SealedProductRecord; pct: number } => item.pct !== null);
+      if (candidates.length === 0) return null;
+      const topGainer = candidates.reduce((best, cur) => (cur.pct > best.pct ? cur : best));
+      const topDip = candidates.reduce((worst, cur) => (cur.pct < worst.pct ? cur : worst));
+      return { windowLabel, topGainer, topDip };
+    };
+
+    const movers =
+      pickMovers('30D', (p) => p.change30dPct) ??
+      pickMovers('1Y', (p) => p.change1yPct) ??
+      pickMovers('90D', (p) => p.change90dPct);
 
     return {
       totalSkus: products.length,
       enBoxCount: enBoxes.length,
       avgBoxCents,
       medianBoxCents,
-      topGainer,
-      topDip,
+      moverWindow: movers?.windowLabel ?? '30D',
+      topGainer: movers?.topGainer ?? null,
+      topDip: movers?.topDip ?? null,
     };
   }, [products]);
 
@@ -180,8 +211,14 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const todayIso = new Date().toISOString().slice(0, 10);
     const list = langScopedProducts.filter((p) => {
       if (typeFilter !== 'all' && p.productType !== typeFilter) return false;
+      if (tagFilter === 'ub' && !p.isUniversesBeyond) return false;
+      if (tagFilter === 'serialized' && !p.hasSerializedCards) return false;
+      if (tagFilter === 'oop' && getPrintStatus(p.releaseDate, todayIso) !== 'out_of_print') {
+        return false;
+      }
       if (q) {
         const hay = `${p.name} ${p.setName} ${p.setCode}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -214,6 +251,22 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
             a.name,
             b.name
           );
+        case 'change1y_desc':
+          return compareNullableNum(
+            a.change1yPct ?? null,
+            b.change1yPct ?? null,
+            'desc',
+            a.name,
+            b.name
+          );
+        case 'change1y_asc':
+          return compareNullableNum(
+            a.change1yPct ?? null,
+            b.change1yPct ?? null,
+            'asc',
+            a.name,
+            b.name
+          );
         case 'change30d_desc':
           return compareNullableNum(a.change30dPct, b.change30dPct, 'desc', a.name, b.name);
         case 'change30d_asc':
@@ -241,7 +294,7 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
         }
       }
     });
-  }, [langScopedProducts, typeFilter, search, sortBy]);
+  }, [langScopedProducts, typeFilter, tagFilter, search, sortBy]);
 
   const renderSortHeader = (
     label: string,
@@ -273,6 +326,8 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
     );
   };
 
+  const compareHref = `/boxes/compare?boxes=${encodeURIComponent(compareSlugs.join(','))}`;
+
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* KPI Strip */}
@@ -303,21 +358,22 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
 
         <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
           <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
-            Top 30D Gainer
+            Top {kpis.moverWindow} Gainer
           </div>
           {kpis.topGainer ? (
             <>
               <Link
-                href={`/boxes/${kpis.topGainer.slug}`}
+                href={`/boxes/${kpis.topGainer.product.slug}`}
                 className="mt-1 block truncate text-xs sm:text-sm font-semibold text-chocobo-gold hover:underline"
               >
-                {kpis.topGainer.setName}
+                {kpis.topGainer.product.setName}
               </Link>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <DeltaBadge pct={kpis.topGainer.change30dPct} />
+                <DeltaBadge pct={kpis.topGainer.pct} />
                 <span className="text-xs text-chocobo-light/65 tabular-nums">
                   {formatCentsUsd(
-                    kpis.topGainer.latestTcgMarketCents ?? kpis.topGainer.latestEbayMarketCents
+                    kpis.topGainer.product.latestTcgMarketCents ??
+                      kpis.topGainer.product.latestEbayMarketCents
                   )}
                 </span>
               </div>
@@ -329,21 +385,22 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
 
         <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
           <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
-            Biggest 30D Dip
+            Biggest {kpis.moverWindow} Dip
           </div>
           {kpis.topDip ? (
             <>
               <Link
-                href={`/boxes/${kpis.topDip.slug}`}
+                href={`/boxes/${kpis.topDip.product.slug}`}
                 className="mt-1 block truncate text-xs sm:text-sm font-semibold text-chocobo-light hover:text-chocobo-gold hover:underline"
               >
-                {kpis.topDip.setName}
+                {kpis.topDip.product.setName}
               </Link>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <DeltaBadge pct={kpis.topDip.change30dPct} />
+                <DeltaBadge pct={kpis.topDip.pct} />
                 <span className="text-xs text-chocobo-light/65 tabular-nums">
                   {formatCentsUsd(
-                    kpis.topDip.latestTcgMarketCents ?? kpis.topDip.latestEbayMarketCents
+                    kpis.topDip.product.latestTcgMarketCents ??
+                      kpis.topDip.product.latestEbayMarketCents
                   )}
                 </span>
               </div>
@@ -387,41 +444,68 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
               aria-label="Sort boxes"
               className="w-full md:w-auto rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-base sm:text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
             >
-              <option value="price_desc">Price: High → Low</option>
-              <option value="price_asc">Price: Low → High</option>
-              <option value="ebay_desc">eBay Sold: High → Low</option>
-              <option value="ebay_asc">eBay Sold: Low → High</option>
-              <option value="change30d_desc">30D Change: Highest</option>
-              <option value="change30d_asc">30D Dip: Steepest</option>
-              <option value="change7d_desc">7D Change: Highest</option>
-              <option value="change7d_asc">7D Dip: Steepest</option>
-              <option value="release_desc">Release Date: Newest</option>
-              <option value="release_asc">Release Date: Oldest</option>
+              <option value="price_desc">Price ↓</option>
+              <option value="price_asc">Price ↑</option>
+              <option value="ebay_desc">eBay ↓</option>
+              <option value="ebay_asc">eBay ↑</option>
+              <option value="change1y_desc">1Y ↓</option>
+              <option value="change1y_asc">1Y ↑</option>
+              <option value="change30d_desc">30D ↓</option>
+              <option value="change30d_asc">30D ↑</option>
+              <option value="change7d_desc">7D ↓</option>
+              <option value="change7d_asc">7D ↑</option>
+              <option value="release_desc">Newest</option>
+              <option value="release_asc">Oldest</option>
             </select>
           </div>
         </div>
 
+        {/* Type Pills + Right-Edge Mobile Scroll Fade */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5">
-            {visibleTypePills.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTypeFilter(key)}
-                className={`shrink-0 whitespace-nowrap min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  typeFilter === key
-                    ? 'border-chocobo-gold bg-chocobo-gold text-chocobo-dark'
-                    : 'border-chocobo-gold/20 bg-chocobo-dark/60 text-chocobo-light/75 hover:border-chocobo-gold/45 hover:text-chocobo-gold'
-                }`}
-              >
-                {label}{' '}
-                <span className="opacity-75">({typeCounts[key]})</span>
-              </button>
-            ))}
+          <div className="relative min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 pr-6 sm:pr-0">
+              {visibleTypePills.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTypeFilter(key)}
+                  className={`shrink-0 whitespace-nowrap min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    typeFilter === key
+                      ? 'border-chocobo-gold bg-chocobo-gold text-chocobo-dark'
+                      : 'border-chocobo-gold/20 bg-chocobo-dark/60 text-chocobo-light/75 hover:border-chocobo-gold/45 hover:text-chocobo-gold'
+                  }`}
+                >
+                  {label}{' '}
+                  <span className="opacity-75">({typeCounts[key]})</span>
+                </button>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-chocobo-surface to-transparent sm:hidden"
+            />
           </div>
           <div className="text-xs text-chocobo-light/55 tabular-nums shrink-0">
             Showing {filtered.length} of {typeCounts.all} SKUs
           </div>
+        </div>
+
+        {/* Quick Tag Filter Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-chocobo-gold/10">
+          {TAG_CHIPS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTagFilter(key)}
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                tagFilter === key
+                  ? 'border-chocobo-gold/70 bg-chocobo-gold/20 text-chocobo-gold'
+                  : 'border-white/10 bg-chocobo-dark/50 text-chocobo-light/65 hover:border-chocobo-gold/35 hover:text-chocobo-light'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </section>
 
@@ -430,12 +514,16 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-chocobo-gold/15 text-[11px] uppercase tracking-wider text-chocobo-light/55">
-              <th className="py-3 pl-4 pr-3">Product / Set</th>
+              <th className="py-3 pl-3 pr-1 w-10 text-center" title="Select up to 4 boxes to compare">
+                Cmp
+              </th>
+              <th className="py-3 pl-2 pr-3">Product / Set</th>
               {renderSortHeader('TCGplayer Market', 'price_desc', 'price_asc', 'px-3 py-3 text-right')}
               {renderSortHeader('eBay Sold (PC)', 'ebay_desc', 'ebay_asc', 'px-3 py-3 text-right')}
               <th className="px-3 py-3 text-right">Per Pack</th>
               {renderSortHeader('7D', 'change7d_desc', 'change7d_asc', 'px-3 py-3 text-right')}
               {renderSortHeader('30D', 'change30d_desc', 'change30d_asc', 'px-3 py-3 text-right')}
+              {renderSortHeader('1Y', 'change1y_desc', 'change1y_asc', 'px-3 py-3 text-right')}
               {renderSortHeader('Release', 'release_desc', 'release_asc', 'py-3 pl-3 pr-4 text-right')}
             </tr>
           </thead>
@@ -443,12 +531,38 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
             {filtered.map((p) => {
               const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
               const perPack = primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
+              const isSelected = compareSlugs.includes(p.slug);
+              const compareDisabled = !isSelected && compareSlugs.length >= MAX_COMPARE;
               return (
                 <tr
                   key={p.id}
-                  className="hover:bg-chocobo-gold/[0.04] transition-colors"
+                  className={`transition-colors ${
+                    isSelected ? 'bg-chocobo-gold/[0.08]' : 'hover:bg-chocobo-gold/[0.04]'
+                  }`}
                 >
-                  <td className="py-3 pl-4 pr-3">
+                  <td className="py-3 pl-3 pr-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => toggleCompare(p.slug)}
+                      disabled={compareDisabled}
+                      aria-pressed={isSelected}
+                      aria-label={
+                        isSelected
+                          ? `Remove ${p.name} from compare`
+                          : `Add ${p.name} to compare`
+                      }
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[11px] font-bold transition-colors ${
+                        isSelected
+                          ? 'border-chocobo-gold bg-chocobo-gold text-chocobo-dark cursor-pointer'
+                          : compareDisabled
+                            ? 'border-white/10 bg-white/5 text-white/20 cursor-not-allowed'
+                            : 'border-chocobo-gold/35 bg-chocobo-dark/70 text-transparent hover:border-chocobo-gold cursor-pointer'
+                      }`}
+                    >
+                      ✓
+                    </button>
+                  </td>
+                  <td className="py-3 pl-2 pr-3">
                     <Link
                       href={`/boxes/${p.slug}`}
                       className="flex items-center gap-3 group"
@@ -481,6 +595,16 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                               {SEALED_LANGUAGE_LABELS[p.language]}
                             </span>
                           )}
+                          {p.isUniversesBeyond && (
+                            <span className="rounded border border-orange-400/30 bg-orange-400/10 px-1.5 py-0.2 text-[10px] text-orange-200">
+                              UB
+                            </span>
+                          )}
+                          {p.hasSerializedCards && (
+                            <span className="rounded border border-purple-400/30 bg-purple-400/10 px-1.5 py-0.2 text-[10px] text-purple-200">
+                              Serialized
+                            </span>
+                          )}
                           {p.trackerSlug && (
                             <span className="rounded border border-chocobo-gold/30 bg-chocobo-gold/10 px-1.5 py-0.2 text-[10px] text-chocobo-gold">
                               Serialized Tracker
@@ -505,6 +629,9 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                   <td className="px-3 py-3 text-right">
                     <DeltaBadge pct={p.change30dPct} />
                   </td>
+                  <td className="px-3 py-3 text-right">
+                    <DeltaBadge pct={p.change1yPct ?? null} />
+                  </td>
                   <td className="py-3 pl-3 pr-4 text-right text-xs text-chocobo-light/55 tabular-nums whitespace-nowrap">
                     {p.releaseDate ?? '—'}
                   </td>
@@ -513,7 +640,7 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-sm text-chocobo-light/55">
+                <td colSpan={9} className="py-10 text-center text-sm text-chocobo-light/55">
                   No Collector sealed products match your filters.
                 </td>
               </tr>
@@ -527,14 +654,22 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
         {filtered.map((p) => {
           const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
           const perPack = primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
+          const isSelected = compareSlugs.includes(p.slug);
+          const compareDisabled = !isSelected && compareSlugs.length >= MAX_COMPARE;
           return (
-            <Link
+            <div
               key={p.id}
-              href={`/boxes/${p.slug}`}
-              className="block rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3.5 hover:border-chocobo-gold/45 transition-colors"
+              className={`rounded-xl border p-3.5 transition-colors ${
+                isSelected
+                  ? 'border-chocobo-gold/60 bg-chocobo-gold/[0.06]'
+                  : 'border-chocobo-gold/20 bg-chocobo-surface/80 hover:border-chocobo-gold/45'
+              }`}
             >
               <div className="flex items-start gap-3">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 flex items-center justify-center">
+                <Link
+                  href={`/boxes/${p.slug}`}
+                  className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 flex items-center justify-center"
+                >
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -546,10 +681,35 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                   ) : (
                     <span className="text-[10px] font-mono text-chocobo-gold/60">{p.setCode}</span>
                   )}
-                </div>
+                </Link>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-chocobo-light leading-snug">
-                    {p.name}
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      href={`/boxes/${p.slug}`}
+                      className="text-sm font-semibold text-chocobo-light leading-snug hover:text-chocobo-gold transition-colors"
+                    >
+                      {p.name}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => toggleCompare(p.slug)}
+                      disabled={compareDisabled}
+                      aria-pressed={isSelected}
+                      aria-label={
+                        isSelected
+                          ? `Remove ${p.name} from compare`
+                          : `Add ${p.name} to compare`
+                      }
+                      className={`shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        isSelected
+                          ? 'border-chocobo-gold bg-chocobo-gold text-chocobo-dark'
+                          : compareDisabled
+                            ? 'border-white/10 bg-white/5 text-chocobo-light/30 cursor-not-allowed'
+                            : 'border-chocobo-gold/30 bg-chocobo-dark/70 text-chocobo-light/75 hover:border-chocobo-gold'
+                      }`}
+                    >
+                      {isSelected ? '✓ Cmp' : '+ Cmp'}
+                    </button>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-chocobo-light/55">
                     <span className="font-mono text-chocobo-gold/80">{p.setCode}</span>
@@ -561,11 +721,24 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                         <span>{p.releaseDate.slice(0, 7)}</span>
                       </>
                     )}
+                    {p.isUniversesBeyond && (
+                      <span className="rounded border border-orange-400/30 bg-orange-400/10 px-1.5 py-0.2 text-[10px] text-orange-200">
+                        UB
+                      </span>
+                    )}
+                    {p.hasSerializedCards && (
+                      <span className="rounded border border-purple-400/30 bg-purple-400/10 px-1.5 py-0.2 text-[10px] text-purple-200">
+                        Serialized
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 gap-2 border-t border-chocobo-gold/10 pt-2.5 text-xs">
+              <Link
+                href={`/boxes/${p.slug}`}
+                className="mt-3 grid grid-cols-3 gap-2 border-t border-chocobo-gold/10 pt-2.5 text-xs"
+              >
                 <div>
                   <div className="text-[10px] uppercase text-chocobo-light/50">TCGplayer</div>
                   <div className="font-semibold text-chocobo-gold tabular-nums">
@@ -579,9 +752,11 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[10px] uppercase text-chocobo-light/50">30D / Pack</div>
+                  <div className="text-[10px] uppercase text-chocobo-light/50">
+                    {p.change30dPct !== null ? '30D / Pack' : '1Y / Pack'}
+                  </div>
                   <div className="mt-0.5 flex flex-col items-end gap-0.5">
-                    <DeltaBadge pct={p.change30dPct} />
+                    <DeltaBadge pct={p.change30dPct ?? p.change1yPct ?? null} />
                     {perPack && (
                       <span className="text-[11px] text-chocobo-light/60 tabular-nums">
                         {formatCentsUsd(perPack)}/p
@@ -589,11 +764,38 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                     )}
                   </div>
                 </div>
-              </div>
-            </Link>
+              </Link>
+            </div>
           );
         })}
       </section>
+
+      {/* Floating Compare Action Bar */}
+      {compareSlugs.length >= 2 && (
+        <div className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-chocobo-gold/50 bg-chocobo-dark/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+            <div className="flex items-center gap-2 text-xs text-chocobo-light">
+              <span className="font-semibold text-chocobo-gold tabular-nums">
+                {compareSlugs.length}/{MAX_COMPARE}
+              </span>
+              <span>boxes selected</span>
+              <button
+                type="button"
+                onClick={() => setCompareSlugs([])}
+                className="text-chocobo-light/55 hover:text-chocobo-light underline cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+            <Link
+              href={compareHref}
+              className="inline-flex items-center rounded-lg bg-chocobo-gold px-3.5 py-1.5 text-xs font-bold text-chocobo-dark hover:bg-chocobo-gold/90 transition-colors shrink-0"
+            >
+              Compare ({compareSlugs.length}) Boxes →
+            </Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

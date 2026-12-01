@@ -325,6 +325,15 @@ export type SealedSyncTrigger = 'github_cron' | 'admin_manual' | 'backfill';
 
 export type SealedSyncStatus = 'running' | 'success' | 'partial' | 'failed';
 
+export interface SealedTopHit {
+  name: string;
+  marketCents: number;
+  imageUrl: string | null;
+  tcgplayerProductId: number | null;
+  isSerialized?: boolean;
+  treatment?: string | null;
+}
+
 export const sealedProducts = pgTable(
   'sealed_products',
   {
@@ -339,6 +348,10 @@ export const sealedProducts = pgTable(
     packsPerUnit: integer('packs_per_unit').notNull().default(12),
     releaseDate: text('release_date'),
     msrpCents: integer('msrp_cents'),
+    isUniversesBeyond: boolean('is_universes_beyond').notNull().default(false),
+    hasSerializedCards: boolean('has_serialized_cards').notNull().default(false),
+    serializedNote: text('serialized_note'),
+    topHitsJson: jsonb('top_hits_json').$type<SealedTopHit[]>().notNull().default([]),
     imageUrl: text('image_url'),
     trackerId: uuid('tracker_id').references(() => trackers.id, { onDelete: 'set null' }),
     tcgplayerProductId: integer('tcgplayer_product_id').unique(),

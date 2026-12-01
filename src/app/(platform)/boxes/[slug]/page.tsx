@@ -9,8 +9,11 @@ import {
 import {
   buildAmazonSealedSearchUrl,
   buildTcgplayerAffiliateProductUrl,
+  computeAthDrawdownPct,
+  computeMsrpMultiple,
   formatCentsUsd,
   formatSiblingVariantLabel,
+  getPrintStatus,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -96,6 +99,24 @@ export default async function BoxDetailPage({ params }: PageProps) {
   const tcgBuyAnchorCents = product.latestTcgLowCents ?? product.latestTcgMarketCents;
   const boxesPerCase = Math.max(1, Math.round(product.packsPerUnit / 12));
   const isSpecialEdition = product.edition === 'special_edition';
+  const printStatus = getPrintStatus(product.releaseDate);
+  const printStatusMeta = {
+    pre_release: {
+      label: 'Pre-Release',
+      className: 'border-sky-400/40 bg-sky-400/15 text-sky-200',
+    },
+    recent: {
+      label: 'Recent Release',
+      className: 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200',
+    },
+    out_of_print: {
+      label: 'Out of Print',
+      className: 'border-amber-400/35 bg-amber-400/10 text-amber-200',
+    },
+  }[printStatus];
+  const athDrawdownPct = computeAthDrawdownPct(primaryCents, product.allTimeHighCents);
+  const msrpMultiple = computeMsrpMultiple(primaryCents, product.msrpCents);
+  const topHits = (product.topHitsJson ?? []).slice(0, 5);
 
   const spreadPct = math.tcgVsEbaySpreadPct ?? 0;
   const spreadCents = math.tcgVsEbaySpreadCents ?? 0;
@@ -214,6 +235,21 @@ export default async function BoxDetailPage({ params }: PageProps) {
                     Holiday Special Edition
                   </span>
                 )}
+                <span
+                  className={`rounded border px-2 py-0.5 font-semibold ${printStatusMeta.className}`}
+                >
+                  {printStatusMeta.label}
+                </span>
+                {product.isUniversesBeyond && (
+                  <span className="rounded border border-orange-400/40 bg-orange-400/15 px-2 py-0.5 font-semibold text-orange-200">
+                    Universes Beyond
+                  </span>
+                )}
+                {product.hasSerializedCards && (
+                  <span className="rounded border border-purple-400/40 bg-purple-400/15 px-2 py-0.5 font-semibold text-purple-200">
+                    Serialized{product.serializedNote ? ` · ${product.serializedNote}` : ''}
+                  </span>
+                )}
                 {product.releaseDate && (
                   <span className="text-chocobo-light/55">Released {product.releaseDate}</span>
                 )}
@@ -291,12 +327,46 @@ export default async function BoxDetailPage({ params }: PageProps) {
                   <div className="text-[10px] uppercase tracking-wider text-chocobo-light/55">
                     Tracked Range
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-chocobo-light tabular-nums">
-                    H: {formatCentsUsd(product.allTimeHighCents)}
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-sm tabular-nums">
+                    <span className="font-semibold text-chocobo-light">
+                      H: {formatCentsUsd(product.allTimeHighCents)}
+                    </span>
+                    <span className="text-chocobo-light/65">
+                      L: {formatCentsUsd(product.allTimeLowCents)}
+                    </span>
                   </div>
-                  <div className="mt-0.5 text-sm text-chocobo-light/65 tabular-nums">
-                    L: {formatCentsUsd(product.allTimeLowCents)}
-                  </div>
+                  {(athDrawdownPct !== null || msrpMultiple !== null) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
+                      {athDrawdownPct !== null && (
+                        <span
+                          className={
+                            athDrawdownPct === 0
+                              ? 'font-medium text-emerald-300'
+                              : athDrawdownPct < 0
+                                ? 'text-rose-300'
+                                : 'text-emerald-300'
+                          }
+                        >
+                          {athDrawdownPct === 0
+                            ? 'At ATH'
+                            : `${athDrawdownPct > 0 ? '+' : ''}${athDrawdownPct.toFixed(1)}% from ATH`}
+                        </span>
+                      )}
+                      {athDrawdownPct !== null && msrpMultiple !== null && (
+                        <span className="text-chocobo-light/30" aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                      {msrpMultiple !== null && (
+                        <span
+                          className="font-semibold text-chocobo-gold"
+                          title={`Launch MSRP ${formatCentsUsd(product.msrpCents)}`}
+                        >
+                          {msrpMultiple.toFixed(1)}× MSRP
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -373,6 +443,13 @@ export default async function BoxDetailPage({ params }: PageProps) {
                   <span>Amazon</span>
                   <span aria-hidden="true">→</span>
                 </a>
+                <Link
+                  href={`/boxes/compare?boxes=${encodeURIComponent(product.slug)}`}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-chocobo-gold/35 bg-chocobo-dark/70 px-3 py-2 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/15 transition-colors"
+                >
+                  <span>Compare</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
               </div>
             </div>
           </div>
@@ -419,7 +496,8 @@ export default async function BoxDetailPage({ params }: PageProps) {
                 {trackerProgress && trackerProgress.totalCount > 0 && (
                   <span className="rounded-full border border-chocobo-gold/35 bg-chocobo-dark/70 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-chocobo-gold">
                     {trackerProgress.foundCount} / {trackerProgress.totalCount} found ·{' '}
-                    {trackerProgress.remainingCount} unpulled
+                    {trackerProgress.remainingCount}{' '}
+                    {product.trackerSlug === 'the-one-ring-poster' ? 'untracked' : 'unpulled'}
                   </span>
                 )}
               </div>
@@ -465,6 +543,97 @@ export default async function BoxDetailPage({ params }: PageProps) {
 
           <SealedPriceChart points={chartPoints} milestones={milestones} />
         </section>
+
+        {/* Top Chase Hits Inside This Box */}
+        {topHits.length > 0 && (
+          <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="font-display text-xl font-bold text-chocobo-gold">
+                  Top Chase Hits Inside This Box
+                </h2>
+                <p className="text-xs text-chocobo-light/60">
+                  Highest-value single cards tracked from {product.setName} (paid affiliate links).
+                </p>
+              </div>
+              <span className="text-xs text-chocobo-light/50 tabular-nums">
+                Top {topHits.length} chase {topHits.length === 1 ? 'card' : 'cards'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {topHits.map((hit, idx) => {
+                const hitUrl = hit.tcgplayerProductId
+                  ? buildTcgplayerAffiliateProductUrl(hit.tcgplayerProductId)
+                  : buildEbayAffiliateSearchUrl(`MTG ${product.setName} ${hit.name}`, {
+                      customId: `hit-${product.slug.slice(0, 52)}`,
+                    });
+                const isTcgLink = Boolean(hit.tcgplayerProductId);
+
+                return (
+                  <article
+                    key={`${hit.tcgplayerProductId ?? hit.name}-${idx}`}
+                    className="flex flex-col rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/75 p-3 hover:border-chocobo-gold/45 transition-colors"
+                  >
+                    <div className="relative mb-3 aspect-[5/7] w-full overflow-hidden rounded-md border border-white/10 bg-chocobo-dark/90 flex items-center justify-center p-1.5">
+                      {hit.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={hit.imageUrl}
+                          alt={hit.name}
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <span className="font-mono text-xs text-chocobo-gold/60">
+                          {product.setCode}
+                        </span>
+                      )}
+                    </div>
+
+                    {(hit.isSerialized || hit.treatment) && (
+                      <div className="mb-1.5 flex flex-wrap gap-1">
+                        {hit.isSerialized && (
+                          <span className="rounded border border-purple-400/40 bg-purple-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                            Serialized
+                          </span>
+                        )}
+                        {hit.treatment && (
+                          <span className="rounded border border-chocobo-gold/30 bg-chocobo-gold/10 px-1.5 py-0.5 text-[10px] font-medium text-chocobo-gold/90">
+                            {hit.treatment}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <h3 className="text-xs font-semibold text-chocobo-light leading-snug line-clamp-2">
+                      {hit.name}
+                    </h3>
+
+                    <div className="mt-auto pt-3 space-y-2">
+                      <div className="font-display text-base font-bold text-chocobo-gold tabular-nums">
+                        {formatCentsUsd(hit.marketCents)}
+                      </div>
+                      <a
+                        href={hitUrl}
+                        target="_blank"
+                        rel="noopener noreferrer sponsored"
+                        className={`flex min-h-[44px] w-full items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                          isTcgLink
+                            ? 'border-chocobo-gold/40 bg-chocobo-gold/15 text-chocobo-gold hover:bg-chocobo-gold/25'
+                            : 'border-orange-400/35 bg-orange-400/10 text-orange-300 hover:bg-orange-400/20'
+                        }`}
+                      >
+                        <span>{isTcgLink ? 'TCGplayer' : 'eBay'}</span>
+                        <span aria-hidden="true">→</span>
+                      </a>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Buy Now Affiliate Strip */}
         <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-5 sm:p-6 space-y-4">

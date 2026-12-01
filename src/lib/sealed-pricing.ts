@@ -367,17 +367,25 @@ export function computeCalendarYearPerformance(
   currentYear = new Date().getUTCFullYear()
 ): CalendarYearPerformance[] {
   const yearsSet = new Set<number>();
+  let maxDateInDataset = '';
   for (const box of boxes) {
     for (const s of box.snapshots) {
+      if (s.marketCents <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate)) continue;
+      if (s.snapshotDate > maxDateInDataset) maxDateInDataset = s.snapshotDate;
       const y = Number(s.snapshotDate.slice(0, 4));
       if (y >= 2020 && y <= currentYear) yearsSet.add(y);
     }
   }
+  if (!maxDateInDataset) return [];
+
+  const currentYearMinEndDate = shiftIsoDate(maxDateInDataset, -30);
   const years = Array.from(yearsSet).sort((a, b) => b - a);
   const results: CalendarYearPerformance[] = [];
 
   for (const year of years) {
     const yearPrefix = `${year}-`;
+    const maxStartDate = `${year}-02-15`;
+    const minEndDate = `${year}-11-15`;
     const returns: Array<{
       pct: number;
       startCents: number;
@@ -394,6 +402,12 @@ export function computeCalendarYearPerformance(
 
       const first = inYear[0];
       const last = inYear[inYear.length - 1];
+      if (first.snapshotDate > maxStartDate) continue;
+      const hasValidEnd =
+        last.snapshotDate >= minEndDate ||
+        (year === currentYear && last.snapshotDate >= currentYearMinEndDate);
+      if (!hasValidEnd) continue;
+
       // Require at least 60 days of span inside the year so partial-month late releases don't skew the index
       const spanDays =
         (Date.parse(`${last.snapshotDate}T00:00:00Z`) -
@@ -452,6 +466,7 @@ export function computeReleaseYearCohorts(
   }>,
   todayIso = new Date().toISOString().slice(0, 10)
 ): ReleaseYearCohort[] {
+  const currentYear = Number(todayIso.slice(0, 4));
   const byYear = new Map<
     number,
     Array<{ slug: string; setName: string; priceCents: number; change1yPct: number | null }>
@@ -480,11 +495,13 @@ export function computeReleaseYearCohorts(
       );
       const with1y = items.filter((i) => i.change1yPct !== null);
       const avg1yPct =
-        with1y.length > 0
-          ? Math.round(
-              (with1y.reduce((s, i) => s + (i.change1yPct ?? 0), 0) / with1y.length) * 10
-            ) / 10
-          : null;
+        year >= currentYear
+          ? null
+          : with1y.length > 0
+            ? Math.round(
+                (with1y.reduce((s, i) => s + (i.change1yPct ?? 0), 0) / with1y.length) * 10
+              ) / 10
+            : null;
       const top = items.reduce((best, cur) =>
         cur.priceCents > best.priceCents ? cur : best
       );
@@ -499,6 +516,180 @@ export function computeReleaseYearCohorts(
         topBoxPriceCents: top.priceCents,
       };
     });
+}
+
+export type PrintStatus = 'pre_release' | 'recent' | 'out_of_print';
+
+export function getPrintStatus(
+  releaseDate: string | null,
+  todayIso = new Date().toISOString().slice(0, 10)
+): PrintStatus {
+  if (!releaseDate || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
+    return 'out_of_print';
+  }
+  if (releaseDate > todayIso) {
+    return 'pre_release';
+  }
+  const ageDays =
+    (Date.parse(`${todayIso}T00:00:00Z`) - Date.parse(`${releaseDate}T00:00:00Z`)) / 86_400_000;
+  return ageDays < 180 ? 'recent' : 'out_of_print';
+}
+
+export function computeAthDrawdownPct(
+  currentCents: number | null,
+  athCents: number | null
+): number | null {
+  if (!currentCents || !athCents || currentCents <= 0 || athCents <= 0) return null;
+  if (currentCents >= athCents) return 0;
+  const pct = Math.round(((currentCents - athCents) / athCents) * 1000) / 10;
+  return pct === 0 ? 0 : pct;
+}
+
+export function computeMsrpMultiple(
+  currentCents: number | null,
+  msrpCents: number | null
+): number | null {
+  if (!currentCents || !msrpCents || currentCents <= 0 || msrpCents <= 0) return null;
+  return Math.round((currentCents / msrpCents) * 10) / 10;
+}
+
+export interface CollectorBoxIndexPoint {
+  date: string;
+  allIdx: number | null;
+  ubIdx: number | null;
+  inUniverseIdx: number | null;
+  serializedIdx: number | null;
+  allMedianCents: number | null;
+  ubMedianCents: number | null;
+  inUniverseMedianCents: number | null;
+  serializedMedianCents: number | null;
+}
+
+/**
+ * Computes chain-linked equal-weighted Base-100 % Return Index AND Median price (cents)
+ * across post-release English Collector Boxes for each cohort (all, ub, inUniverse, serialized).
+ */
+export function computeCollectorBoxIndexSeries(
+  boxes: Array<{
+    id: string;
+    releaseDate: string | null;
+    isUniversesBeyond: boolean;
+    hasSerializedCards: boolean;
+    snapshots: SnapshotPoint[];
+  }>
+): CollectorBoxIndexPoint[] {
+  if (boxes.length === 0) return [];
+
+  const prepared = boxes.map((box) => {
+    const byDate = new Map<string, number>();
+    for (const s of box.snapshots) {
+      if (s.marketCents <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate)) continue;
+      if (box.releaseDate && s.snapshotDate < box.releaseDate) continue;
+      byDate.set(s.snapshotDate, s.marketCents);
+    }
+    return {
+      id: box.id,
+      isUniversesBeyond: box.isUniversesBeyond,
+      hasSerializedCards: box.hasSerializedCards,
+      byDate,
+    };
+  });
+
+  const allDatesSet = new Set<string>();
+  for (const b of prepared) {
+    for (const d of b.byDate.keys()) {
+      allDatesSet.add(d);
+    }
+  }
+  const dates = Array.from(allDatesSet).sort((a, b) => a.localeCompare(b));
+  if (dates.length === 0) return [];
+
+  type CohortKey = 'all' | 'ub' | 'inUniverse' | 'serialized';
+  const cohorts: Record<CohortKey, typeof prepared> = {
+    all: prepared,
+    ub: prepared.filter((b) => b.isUniversesBeyond),
+    inUniverse: prepared.filter((b) => !b.isUniversesBeyond),
+    serialized: prepared.filter((b) => b.hasSerializedCards),
+  };
+
+  const lastPrice = new Map<string, number>();
+  const cohortIdx: Record<CohortKey, number | null> = {
+    all: null,
+    ub: null,
+    inUniverse: null,
+    serialized: null,
+  };
+
+  const results: CollectorBoxIndexPoint[] = [];
+
+  for (const date of dates) {
+    // Capture previous carried-forward prices before applying updates for this date
+    const prevPrices = new Map(lastPrice);
+    for (const b of prepared) {
+      const price = b.byDate.get(date);
+      if (price !== undefined) {
+        lastPrice.set(b.id, price);
+      }
+    }
+
+    const computeCohortStep = (
+      key: CohortKey
+    ): { idx: number | null; medianCents: number | null } => {
+      const members = cohorts[key];
+      const activePrices: number[] = [];
+      let sumStepReturn = 0;
+      let stepCount = 0;
+
+      for (const m of members) {
+        const curr = lastPrice.get(m.id);
+        if (curr === undefined) continue;
+        activePrices.push(curr);
+        const prev = prevPrices.get(m.id);
+        if (prev !== undefined && prev > 0) {
+          sumStepReturn += (curr - prev) / prev;
+          stepCount++;
+        }
+      }
+
+      if (activePrices.length === 0) {
+        return { idx: null, medianCents: null };
+      }
+
+      activePrices.sort((a, b) => a - b);
+      const medianCents = medianOf(activePrices);
+
+      if (cohortIdx[key] === null) {
+        cohortIdx[key] = 100;
+      } else if (stepCount > 0) {
+        const avgReturn = sumStepReturn / stepCount;
+        cohortIdx[key] = cohortIdx[key]! * (1 + avgReturn);
+      }
+
+      return {
+        idx: Math.round(cohortIdx[key]! * 10) / 10,
+        medianCents,
+      };
+    };
+
+    const allStep = computeCohortStep('all');
+    const ubStep = computeCohortStep('ub');
+    const inUniverseStep = computeCohortStep('inUniverse');
+    const serializedStep = computeCohortStep('serialized');
+
+    results.push({
+      date,
+      allIdx: allStep.idx,
+      ubIdx: ubStep.idx,
+      inUniverseIdx: inUniverseStep.idx,
+      serializedIdx: serializedStep.idx,
+      allMedianCents: allStep.medianCents,
+      ubMedianCents: ubStep.medianCents,
+      inUniverseMedianCents: inUniverseStep.medianCents,
+      serializedMedianCents: serializedStep.medianCents,
+    });
+  }
+
+  return results;
 }
 
 export interface CollectorMathSummary {

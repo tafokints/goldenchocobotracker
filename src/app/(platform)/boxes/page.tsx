@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import CollectorBoxIndexChart from '@/components/CollectorBoxIndexChart';
 import SealedBoxesDirectory from '@/components/SealedBoxesDirectory';
 import SealedYearlyPerformance from '@/components/SealedYearlyPerformance';
 import { getSealedBoxesIndexData } from '@/lib/sealed-store';
@@ -22,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BoxesIndexPage() {
-  const { products, calendarYears, releaseCohorts } = await getSealedBoxesIndexData();
+  const { products, calendarYears, releaseCohorts, indexSeries } = await getSealedBoxesIndexData();
   const baseUrl = getSiteUrl();
 
   const jsonLd = {
@@ -47,9 +49,17 @@ export default async function BoxesIndexPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-chocobo-gold">
             Sealed Market Index · Daily Dual-Source Ledger
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-chocobo-gold tracking-wide">
-            MTG Collector Booster Box Prices
-          </h1>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-chocobo-gold tracking-wide">
+              MTG Collector Booster Box Prices
+            </h1>
+            <Link
+              href="/boxes/compare"
+              className="inline-flex items-center justify-center self-start sm:self-auto rounded-lg border border-chocobo-gold/40 bg-chocobo-gold/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-chocobo-gold hover:bg-chocobo-gold/25 transition-colors shrink-0"
+            >
+              Compare Boxes →
+            </Link>
+          </div>
           <p className="max-w-3xl text-sm text-chocobo-light/75">
             Track daily TCGplayer Market and eBay Sold (PriceCharting) pricing across every Magic:
             The Gathering Collector Booster Box, Single Pack, Sealed Case, Omega Box, and Japanese
@@ -58,6 +68,8 @@ export default async function BoxesIndexPage() {
         </header>
 
         <SealedBoxesDirectory products={products} />
+
+        <CollectorBoxIndexChart series={indexSeries} />
 
         <SealedYearlyPerformance
           calendarYears={calendarYears}

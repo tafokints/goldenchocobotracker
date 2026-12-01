@@ -601,6 +601,19 @@ test.describe('Enterprise launch readiness smoke suite', () => {
 
     const healthJson = (await (await request.get('/api/health')).json()) as { store: string };
     if (healthJson.store === 'postgres') {
+      await expect(
+        page.locator('section[aria-label="Collector Booster Box Market Index"]')
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: /Collector Box Market Index/i })
+      ).toBeVisible();
+      await expect(
+        page.locator('section[aria-label="Year-to-Year Collector Box Performance"]')
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: /Year-to-Year Collector Box Performance/i })
+      ).toBeVisible();
+
       const ffLink = page
         .locator('a[href="/boxes/final-fantasy-collector-booster-box"]')
         .first();
@@ -614,9 +627,23 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(page.locator('[aria-label="Affiliate disclosure"]')).toBeVisible();
       await expect(page.getByText(/TCGplayer Market/i).first()).toBeVisible();
       await expect(page.getByText(/eBay Sold \(PC\)/i).first()).toBeVisible();
+      await expect(page.getByText(/46\s*\/\s*77/)).toBeVisible();
+      await expect(page.getByText(/46\s*\/\s*46/)).toHaveCount(0);
+      await expect(
+        page.getByRole('heading', { name: /Top Chase Hits Inside This Box/i })
+      ).toBeVisible();
       await expect(page.getByRole('link', { name: /Open Tracker/i })).toBeVisible();
       await expect(page.getByRole('link', { name: /Shop on TCGplayer/i })).toBeVisible();
       await expect(page.getByRole('link', { name: /Shop on eBay/i })).toBeVisible();
+
+      // /boxes/compare loads cleanly (HTTP 200) with default comparison boxes
+      const compareRes = await page.goto('/boxes/compare', { waitUntil: 'load' });
+      expect(compareRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /Compare Collector Booster Boxes/i })
+      ).toBeVisible();
+      await expect(page.getByText(/Final Fantasy/i).first()).toBeVisible();
+      await expect(page.getByText(/Fallout/i).first()).toBeVisible();
 
       // Embedded sealed benchmark on /golden-chocobo/stats
       await page.goto('/golden-chocobo/stats', { waitUntil: 'load' });

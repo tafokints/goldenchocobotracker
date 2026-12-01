@@ -107,8 +107,13 @@ export default function SealedYearlyPerformance({
                         {cy.topPerformerName}
                       </Link>
                     </span>
-                    <span className="shrink-0 text-emerald-300 font-semibold tabular-nums">
-                      +{cy.topPerformerPct?.toFixed(0)}%
+                    <span
+                      className={`shrink-0 font-semibold tabular-nums ${
+                        (cy.topPerformerPct ?? 0) < 0 ? 'text-rose-300' : 'text-emerald-300'
+                      }`}
+                    >
+                      {(cy.topPerformerPct ?? 0) >= 0 ? '+' : ''}
+                      {cy.topPerformerPct?.toFixed(0)}%
                     </span>
                   </div>
                 )}
