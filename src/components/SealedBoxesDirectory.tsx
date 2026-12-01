@@ -12,10 +12,41 @@ import type { SealedProductRecord } from '@/lib/sealed-store';
 
 type TypeFilter = 'all' | SealedProductType;
 type LanguageFilter = 'all' | SealedLanguage;
-type SortOption = 'release_desc' | 'price_desc' | 'price_asc' | 'change30d_desc' | 'change7d_desc';
+type SortOption =
+  | 'release_desc'
+  | 'release_asc'
+  | 'price_desc'
+  | 'price_asc'
+  | 'ebay_desc'
+  | 'ebay_asc'
+  | 'change30d_desc'
+  | 'change30d_asc'
+  | 'change7d_desc'
+  | 'change7d_asc';
+
+const TYPE_PILLS: Array<[TypeFilter, string]> = [
+  ['collector_box', 'Collector Boxes'],
+  ['collector_pack', 'Single Packs'],
+  ['collector_case', 'Sealed Cases'],
+  ['omega_box', 'Omega Boxes'],
+  ['all', 'All SKUs'],
+];
 
 interface SealedBoxesDirectoryProps {
   products: SealedProductRecord[];
+}
+
+function compareNullableNum(
+  a: number | null,
+  b: number | null,
+  direction: 'asc' | 'desc',
+  fallbackNameA: string,
+  fallbackNameB: string
+): number {
+  if (a === null && b === null) return fallbackNameA.localeCompare(fallbackNameB);
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return direction === 'asc' ? a - b : b - a;
 }
 
 function DeltaBadge({ pct }: { pct: number | null }) {
@@ -46,21 +77,34 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
 
   // Top KPI strip computed on English Collector Booster Boxes
   const kpis = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
     const enBoxes = products.filter(
       (p) => p.productType === 'collector_box' && p.language === 'en'
     );
-    const priced = enBoxes.filter((p) => (p.latestTcgMarketCents ?? p.latestEbayMarketCents) !== null);
+    const pricedValues = enBoxes
+      .map((p) => p.latestTcgMarketCents ?? p.latestEbayMarketCents)
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b);
+
     const avgBoxCents =
-      priced.length > 0
-        ? Math.round(
-            priced.reduce(
-              (acc, p) => acc + (p.latestTcgMarketCents ?? p.latestEbayMarketCents ?? 0),
-              0
-            ) / priced.length
-          )
+      pricedValues.length > 0
+        ? Math.round(pricedValues.reduce((acc, v) => acc + v, 0) / pricedValues.length)
         : null;
 
-    const with30d = enBoxes.filter((p) => p.change30dPct !== null);
+    const medianBoxCents =
+      pricedValues.length > 0
+        ? pricedValues.length % 2 === 1
+          ? pricedValues[Math.floor(pricedValues.length / 2)]
+          : Math.round(
+              (pricedValues[pricedValues.length / 2 - 1] + pricedValues[pricedValues.length / 2]) /
+                2
+            )
+        : null;
+
+    // Exclude unreleased/future sets from 30D gainer/dip KPIs
+    const with30d = enBoxes.filter(
+      (p) => p.change30dPct !== null && (!p.releaseDate || p.releaseDate <= todayIso)
+    );
     const topGainer =
       with30d.length > 0
         ? with30d.reduce((best, cur) =>
@@ -78,30 +122,66 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
       totalSkus: products.length,
       enBoxCount: enBoxes.length,
       avgBoxCents,
+      medianBoxCents,
       topGainer,
       topDip,
     };
   }, [products]);
 
+  const availableLanguages = useMemo(() => {
+    const present = new Set<SealedLanguage>();
+    for (const p of products) {
+      present.add(p.language);
+    }
+    const ordered = (Object.keys(SEALED_LANGUAGE_LABELS) as SealedLanguage[]).filter((lang) =>
+      present.has(lang)
+    );
+    return ordered.length > 0 ? ordered : (['en'] as SealedLanguage[]);
+  }, [products]);
+
+  const langScopedProducts = useMemo(
+    () => (langFilter === 'all' ? products : products.filter((p) => p.language === langFilter)),
+    [products, langFilter]
+  );
+
   const typeCounts = useMemo(() => {
     const counts: Record<TypeFilter, number> = {
-      all: products.length,
+      all: langScopedProducts.length,
       collector_box: 0,
       collector_pack: 0,
       collector_case: 0,
       omega_box: 0,
     };
-    for (const p of products) {
+    for (const p of langScopedProducts) {
       counts[p.productType]++;
     }
     return counts;
-  }, [products]);
+  }, [langScopedProducts]);
+
+  const visibleTypePills = useMemo(
+    () => TYPE_PILLS.filter(([key]) => typeCounts[key] > 0),
+    [typeCounts]
+  );
+
+  const handleLangChange = (nextLang: LanguageFilter) => {
+    setLangFilter(nextLang);
+    if (typeFilter !== 'all') {
+      const nextScoped =
+        nextLang === 'all' ? products : products.filter((p) => p.language === nextLang);
+      if (!nextScoped.some((p) => p.productType === typeFilter)) {
+        setTypeFilter('all');
+      }
+    }
+  };
+
+  const toggleSort = (descOption: SortOption, ascOption: SortOption) => {
+    setSortBy((current) => (current === descOption ? ascOption : descOption));
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = products.filter((p) => {
+    const list = langScopedProducts.filter((p) => {
       if (typeFilter !== 'all' && p.productType !== typeFilter) return false;
-      if (langFilter !== 'all' && p.language !== langFilter) return false;
       if (q) {
         const hay = `${p.name} ${p.setName} ${p.setCode}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -110,72 +190,130 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
     });
 
     const primaryPrice = (p: SealedProductRecord) =>
-      p.latestTcgMarketCents ?? p.latestEbayMarketCents ?? -1;
+      p.latestTcgMarketCents ?? p.latestEbayMarketCents ?? null;
 
     return [...list].sort((a, b) => {
       switch (sortBy) {
         case 'price_desc':
-          return primaryPrice(b) - primaryPrice(a);
-        case 'price_asc': {
-          const pa = primaryPrice(a);
-          const pb = primaryPrice(b);
-          if (pa < 0 && pb < 0) return a.name.localeCompare(b.name);
-          if (pa < 0) return 1;
-          if (pb < 0) return -1;
-          return pa - pb;
-        }
+          return compareNullableNum(primaryPrice(a), primaryPrice(b), 'desc', a.name, b.name);
+        case 'price_asc':
+          return compareNullableNum(primaryPrice(a), primaryPrice(b), 'asc', a.name, b.name);
+        case 'ebay_desc':
+          return compareNullableNum(
+            a.latestEbayMarketCents,
+            b.latestEbayMarketCents,
+            'desc',
+            a.name,
+            b.name
+          );
+        case 'ebay_asc':
+          return compareNullableNum(
+            a.latestEbayMarketCents,
+            b.latestEbayMarketCents,
+            'asc',
+            a.name,
+            b.name
+          );
         case 'change30d_desc':
-          return (b.change30dPct ?? -9999) - (a.change30dPct ?? -9999);
+          return compareNullableNum(a.change30dPct, b.change30dPct, 'desc', a.name, b.name);
+        case 'change30d_asc':
+          return compareNullableNum(a.change30dPct, b.change30dPct, 'asc', a.name, b.name);
         case 'change7d_desc':
-          return (b.change7dPct ?? -9999) - (a.change7dPct ?? -9999);
+          return compareNullableNum(a.change7dPct, b.change7dPct, 'desc', a.name, b.name);
+        case 'change7d_asc':
+          return compareNullableNum(a.change7dPct, b.change7dPct, 'asc', a.name, b.name);
+        case 'release_asc': {
+          const da = a.releaseDate;
+          const db = b.releaseDate;
+          if (!da && !db) return a.name.localeCompare(b.name);
+          if (!da) return 1;
+          if (!db) return -1;
+          return da.localeCompare(db);
+        }
         case 'release_desc':
-        default:
-          return (b.releaseDate ?? '0000-00-00').localeCompare(a.releaseDate ?? '0000-00-00');
+        default: {
+          const da = a.releaseDate;
+          const db = b.releaseDate;
+          if (!da && !db) return a.name.localeCompare(b.name);
+          if (!da) return 1;
+          if (!db) return -1;
+          return db.localeCompare(da);
+        }
       }
     });
-  }, [products, typeFilter, langFilter, search, sortBy]);
+  }, [langScopedProducts, typeFilter, search, sortBy]);
+
+  const renderSortHeader = (
+    label: string,
+    descOption: SortOption,
+    ascOption: SortOption,
+    thClassName: string
+  ) => {
+    const isDesc = sortBy === descOption;
+    const isAsc = sortBy === ascOption;
+    const active = isDesc || isAsc;
+    return (
+      <th
+        className={thClassName}
+        aria-sort={isDesc ? 'descending' : isAsc ? 'ascending' : 'none'}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSort(descOption, ascOption)}
+          className={`inline-flex items-center justify-end gap-1 uppercase tracking-wider transition-colors cursor-pointer ${
+            active ? 'text-chocobo-gold' : 'text-chocobo-light/55 hover:text-chocobo-light'
+          }`}
+        >
+          <span>{label}</span>
+          <span aria-hidden="true" className="text-[10px]">
+            {isDesc ? '↓' : isAsc ? '↑' : '↕'}
+          </span>
+        </button>
+      </th>
+    );
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-4">
-          <div className="text-[11px] uppercase tracking-wider text-chocobo-light/55">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
             Tracked Collector SKUs
           </div>
-          <div className="mt-1 font-serif text-2xl font-bold text-chocobo-gold tabular-nums">
+          <div className="mt-1 font-display text-xl sm:text-2xl font-bold text-chocobo-gold tabular-nums">
             {kpis.totalSkus}
           </div>
-          <div className="mt-0.5 text-xs text-chocobo-light/55">
+          <div className="mt-0.5 text-[11px] sm:text-xs text-chocobo-light/55">
             {kpis.enBoxCount} English Collector Boxes
           </div>
         </div>
 
-        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-4">
-          <div className="text-[11px] uppercase tracking-wider text-chocobo-light/55">
+        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
             Avg. Collector Box
           </div>
-          <div className="mt-1 font-serif text-2xl font-bold text-chocobo-light tabular-nums">
+          <div className="mt-1 font-display text-xl sm:text-2xl font-bold text-chocobo-light tabular-nums">
             {formatCentsUsd(kpis.avgBoxCents)}
           </div>
-          <div className="mt-0.5 text-xs text-chocobo-light/55">
-            English 12-pack &amp; Special Edition
+          <div className="mt-0.5 text-[11px] sm:text-xs text-chocobo-light/55 tabular-nums">
+            Median {formatCentsUsd(kpis.medianBoxCents)}
           </div>
         </div>
 
-        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-4">
-          <div className="text-[11px] uppercase tracking-wider text-chocobo-light/55">
+        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
             Top 30D Gainer
           </div>
           {kpis.topGainer ? (
             <>
               <Link
                 href={`/boxes/${kpis.topGainer.slug}`}
-                className="mt-1 block truncate text-sm font-semibold text-chocobo-gold hover:underline"
+                className="mt-1 block truncate text-xs sm:text-sm font-semibold text-chocobo-gold hover:underline"
               >
                 {kpis.topGainer.setName}
               </Link>
-              <div className="mt-1 flex items-center gap-2">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <DeltaBadge pct={kpis.topGainer.change30dPct} />
                 <span className="text-xs text-chocobo-light/65 tabular-nums">
                   {formatCentsUsd(
@@ -185,23 +323,23 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
               </div>
             </>
           ) : (
-            <div className="mt-1 text-sm text-chocobo-light/50">Building history…</div>
+            <div className="mt-1 text-xs sm:text-sm text-chocobo-light/50">Building history…</div>
           )}
         </div>
 
-        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-4">
-          <div className="text-[11px] uppercase tracking-wider text-chocobo-light/55">
+        <div className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-3 sm:p-4">
+          <div className="text-[10px] sm:text-[11px] uppercase tracking-wider text-chocobo-light/55">
             Biggest 30D Dip
           </div>
           {kpis.topDip ? (
             <>
               <Link
                 href={`/boxes/${kpis.topDip.slug}`}
-                className="mt-1 block truncate text-sm font-semibold text-chocobo-light hover:text-chocobo-gold hover:underline"
+                className="mt-1 block truncate text-xs sm:text-sm font-semibold text-chocobo-light hover:text-chocobo-gold hover:underline"
               >
                 {kpis.topDip.setName}
               </Link>
-              <div className="mt-1 flex items-center gap-2">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <DeltaBadge pct={kpis.topDip.change30dPct} />
                 <span className="text-xs text-chocobo-light/65 tabular-nums">
                   {formatCentsUsd(
@@ -211,32 +349,35 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
               </div>
             </>
           ) : (
-            <div className="mt-1 text-sm text-chocobo-light/50">Building history…</div>
+            <div className="mt-1 text-xs sm:text-sm text-chocobo-light/50">Building history…</div>
           )}
         </div>
       </section>
 
       {/* Filter & Search Bar */}
-      <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-4 space-y-3">
-        <div className="flex flex-col md:flex-row gap-3">
+      <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col md:flex-row gap-2.5 sm:gap-3">
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search set or product (e.g. Final Fantasy, Lord of the Rings, Eldraine)..."
             aria-label="Search collector booster boxes"
-            className="flex-1 rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3.5 py-2 text-sm text-chocobo-light placeholder:text-chocobo-light/40 focus:border-chocobo-gold focus:outline-none"
+            className="flex-1 rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3.5 py-2 text-base sm:text-sm text-chocobo-light placeholder:text-chocobo-light/40 focus:border-chocobo-gold focus:outline-none"
           />
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
             <select
               value={langFilter}
-              onChange={(e) => setLangFilter(e.target.value as LanguageFilter)}
+              onChange={(e) => handleLangChange(e.target.value as LanguageFilter)}
               aria-label="Filter by language"
-              className="rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
+              className="w-full md:w-auto rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-base sm:text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
             >
-              <option value="en">English</option>
-              <option value="ja">Japanese</option>
+              {availableLanguages.map((lang) => (
+                <option key={lang} value={lang}>
+                  {SEALED_LANGUAGE_LABELS[lang]}
+                </option>
+              ))}
               <option value="all">All Languages</option>
             </select>
 
@@ -244,33 +385,30 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               aria-label="Sort boxes"
-              className="rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
+              className="w-full md:w-auto rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-base sm:text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
             >
               <option value="price_desc">Price: High → Low</option>
               <option value="price_asc">Price: Low → High</option>
+              <option value="ebay_desc">eBay Sold: High → Low</option>
+              <option value="ebay_asc">eBay Sold: Low → High</option>
               <option value="change30d_desc">30D Change: Highest</option>
+              <option value="change30d_asc">30D Dip: Steepest</option>
               <option value="change7d_desc">7D Change: Highest</option>
+              <option value="change7d_asc">7D Dip: Steepest</option>
               <option value="release_desc">Release Date: Newest</option>
+              <option value="release_asc">Release Date: Oldest</option>
             </select>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['collector_box', 'Collector Boxes'],
-                ['collector_pack', 'Single Packs'],
-                ['collector_case', 'Sealed Cases'],
-                ['omega_box', 'Omega Boxes'],
-                ['all', 'All SKUs'],
-              ] as Array<[TypeFilter, string]>
-            ).map(([key, label]) => (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5">
+            {visibleTypePills.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTypeFilter(key)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`shrink-0 whitespace-nowrap min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   typeFilter === key
                     ? 'border-chocobo-gold bg-chocobo-gold text-chocobo-dark'
                     : 'border-chocobo-gold/20 bg-chocobo-dark/60 text-chocobo-light/75 hover:border-chocobo-gold/45 hover:text-chocobo-gold'
@@ -281,8 +419,8 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
               </button>
             ))}
           </div>
-          <div className="text-xs text-chocobo-light/55 tabular-nums">
-            Showing {filtered.length} of {products.length} SKUs
+          <div className="text-xs text-chocobo-light/55 tabular-nums shrink-0">
+            Showing {filtered.length} of {typeCounts.all} SKUs
           </div>
         </div>
       </section>
@@ -293,12 +431,12 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
           <thead>
             <tr className="border-b border-chocobo-gold/15 text-[11px] uppercase tracking-wider text-chocobo-light/55">
               <th className="py-3 pl-4 pr-3">Product / Set</th>
-              <th className="px-3 py-3 text-right">TCGplayer Market</th>
-              <th className="px-3 py-3 text-right">eBay Sold (PC)</th>
+              {renderSortHeader('TCGplayer Market', 'price_desc', 'price_asc', 'px-3 py-3 text-right')}
+              {renderSortHeader('eBay Sold (PC)', 'ebay_desc', 'ebay_asc', 'px-3 py-3 text-right')}
               <th className="px-3 py-3 text-right">Per Pack</th>
-              <th className="px-3 py-3 text-right">7D</th>
-              <th className="px-3 py-3 text-right">30D</th>
-              <th className="py-3 pl-3 pr-4 text-right">Release</th>
+              {renderSortHeader('7D', 'change7d_desc', 'change7d_asc', 'px-3 py-3 text-right')}
+              {renderSortHeader('30D', 'change30d_desc', 'change30d_asc', 'px-3 py-3 text-right')}
+              {renderSortHeader('Release', 'release_desc', 'release_asc', 'py-3 pl-3 pr-4 text-right')}
             </tr>
           </thead>
           <tbody className="divide-y divide-chocobo-gold/10">
@@ -442,7 +580,7 @@ export default function SealedBoxesDirectory({ products }: SealedBoxesDirectoryP
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] uppercase text-chocobo-light/50">30D / Pack</div>
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div className="mt-0.5 flex flex-col items-end gap-0.5">
                     <DeltaBadge pct={p.change30dPct} />
                     {perPack && (
                       <span className="text-[11px] text-chocobo-light/60 tabular-nums">

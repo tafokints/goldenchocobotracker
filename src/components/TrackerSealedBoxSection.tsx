@@ -22,7 +22,7 @@ export default function TrackerSealedBoxSection({ summary }: TrackerSealedBoxSec
           <p className="text-[11px] font-semibold uppercase tracking-widest text-chocobo-gold">
             Sealed Market Benchmark
           </p>
-          <h2 className="mt-0.5 font-serif text-xl font-bold text-chocobo-light">
+          <h2 className="mt-0.5 font-display text-xl font-bold text-chocobo-light">
             {product.name}
           </h2>
         </div>
@@ -39,7 +39,7 @@ export default function TrackerSealedBoxSection({ summary }: TrackerSealedBoxSec
           <div className="text-[10px] uppercase tracking-wider text-chocobo-light/55">
             TCGplayer Market
           </div>
-          <div className="mt-1 font-serif text-xl font-bold text-chocobo-gold tabular-nums">
+          <div className="mt-1 font-display text-xl font-bold text-chocobo-gold tabular-nums">
             {formatCentsUsd(product.latestTcgMarketCents)}
           </div>
         </div>
@@ -48,7 +48,7 @@ export default function TrackerSealedBoxSection({ summary }: TrackerSealedBoxSec
           <div className="text-[10px] uppercase tracking-wider text-chocobo-light/55">
             eBay Sold (PC)
           </div>
-          <div className="mt-1 font-serif text-xl font-bold text-orange-300 tabular-nums">
+          <div className="mt-1 font-display text-xl font-bold text-orange-300 tabular-nums">
             {formatCentsUsd(product.latestEbayMarketCents)}
           </div>
         </div>
@@ -58,7 +58,7 @@ export default function TrackerSealedBoxSection({ summary }: TrackerSealedBoxSec
             30D Change
           </div>
           <div
-            className={`mt-1 font-serif text-xl font-bold tabular-nums ${
+            className={`mt-1 font-display text-xl font-bold tabular-nums ${
               product.change30dPct === null
                 ? 'text-chocobo-light/45'
                 : positive30
@@ -78,7 +78,7 @@ export default function TrackerSealedBoxSection({ summary }: TrackerSealedBoxSec
           <div className="text-[10px] uppercase tracking-wider text-chocobo-light/55">
             Implied / Pack
           </div>
-          <div className="mt-1 font-serif text-xl font-bold text-chocobo-light tabular-nums">
+          <div className="mt-1 font-display text-xl font-bold text-chocobo-light tabular-nums">
             {formatCentsUsd(math.pricePerPackCents)}
           </div>
         </div>

@@ -160,6 +160,19 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
   const showStaleCompWarning =
     stats.daysSinceLastSale !== null && stats.daysSinceLastSale > 180;
 
+  const defaultConsignmentValueBand =
+    stats.pricedCount > 0 && stats.medianPrice > 0
+      ? stats.medianPrice >= 150_000
+        ? '$150,000+'
+        : stats.medianPrice >= 50_000
+          ? '$50,000 – $150,000'
+          : stats.medianPrice >= 15_000
+            ? '$15,000 – $50,000'
+            : stats.medianPrice >= 5_000
+              ? '$5,000 – $15,000'
+              : 'Under $5,000'
+      : 'Unsure / Need Comp Check';
+
   const siteUrl = getSiteUrl();
   const statsUrl = `${siteUrl}/${tracker.slug}/stats`;
   const firstMonth = stats.findsByMonth[0]?.month ?? '2025-06';
@@ -344,6 +357,8 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
         </div>
       </div>
 
+      {sealedBoxSummary && <TrackerSealedBoxSection summary={sealedBoxSummary} />}
+
       {/* Raw vs. Graded Market Comparison */}
       {(stats.rawVsGraded.rawCount > 0 || stats.rawVsGraded.gradedCount > 0) && (
         <section
@@ -429,6 +444,7 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
               trackerSlug={tracker.slug}
               trackerName={tracker.series[0]?.name || tracker.name}
               padWidth={padWidth}
+              defaultValueBand={defaultConsignmentValueBand}
               defaultInquiryType="grading_concierge"
               buttonLabel="Get Confidential Quotes →"
               buttonClassName="shrink-0 inline-flex items-center justify-center min-h-[36px] text-xs font-semibold px-3 py-1.5 rounded border border-chocobo-gold/50 bg-chocobo-recessed text-chocobo-gold hover:bg-chocobo-gold hover:text-chocobo-dark transition-colors"
@@ -1449,8 +1465,6 @@ export default async function DynamicTrackerStatsPage({ params }: TrackerStatsPa
           </div>
         </div>
       )}
-
-      {sealedBoxSummary && <TrackerSealedBoxSection summary={sealedBoxSummary} />}
 
       <TrackerAffiliateSection
         setName={tracker.setName}

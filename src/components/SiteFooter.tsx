@@ -68,6 +68,12 @@ export default function SiteFooter({
             >
               All Trackers
             </Link>
+            <Link
+              href="/boxes"
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
+              Boxes
+            </Link>
             {showSubmitLink && (
               <Link
                 href={submitHref}

@@ -29,7 +29,7 @@ interface SealedPriceChartProps {
   compact?: boolean;
 }
 
-function formatShortDate(iso: string): string {
+function formatShortDate(iso: string, includeYear = false): string {
   const parts = iso.split('-');
   if (parts.length !== 3) return iso;
   const monthNames = [
@@ -38,7 +38,15 @@ function formatShortDate(iso: string): string {
   ];
   const m = Number(parts[1]) - 1;
   const d = Number(parts[2]);
-  return `${monthNames[m] ?? parts[1]} ${d}`;
+  return includeYear
+    ? `${monthNames[m] ?? parts[1]} ${d}, ${parts[0]}`
+    : `${monthNames[m] ?? parts[1]} ${d}`;
+}
+
+function formatTickTs(ts: number, includeYear = false): string {
+  if (!Number.isFinite(ts)) return '';
+  const iso = new Date(ts).toISOString().slice(0, 10);
+  return formatShortDate(iso, includeYear);
 }
 
 export default function SealedPriceChart({
@@ -46,7 +54,7 @@ export default function SealedPriceChart({
   milestones = [],
   compact = false,
 }: SealedPriceChartProps) {
-  const [range, setRange] = useState<TimeRange>(compact ? '90D' : '90D');
+  const [range, setRange] = useState<TimeRange>(compact ? '90D' : 'ALL');
   const [showTcg, setShowTcg] = useState(true);
   const [showEbay, setShowEbay] = useState(true);
 
@@ -64,18 +72,26 @@ export default function SealedPriceChart({
     return sliced.length >= 2 ? sliced : points;
   }, [points, range]);
 
+  const spansMultipleYears = useMemo(() => {
+    if (filteredPoints.length < 2) return false;
+    return (
+      filteredPoints[0].date.slice(0, 4) !==
+      filteredPoints[filteredPoints.length - 1].date.slice(0, 4)
+    );
+  }, [filteredPoints]);
+
   const visibleMilestones = useMemo(() => {
     if (filteredPoints.length === 0 || milestones.length === 0) return [];
     const minDate = filteredPoints[0].date;
     const maxDate = filteredPoints[filteredPoints.length - 1].date;
-    const dateSet = new Set(filteredPoints.map((p) => p.date));
-    return milestones.filter((m) => m.date >= minDate && m.date <= maxDate && dateSet.has(m.date));
+    return milestones.filter((m) => m.date >= minDate && m.date <= maxDate);
   }, [filteredPoints, milestones]);
 
   const chartData = useMemo(
     () =>
       filteredPoints.map((pt) => ({
         date: pt.date,
+        ts: Date.parse(`${pt.date}T00:00:00Z`),
         tcgDollars: pt.tcgMarketCents !== null ? Math.round(pt.tcgMarketCents) / 100 : null,
         ebayDollars: pt.ebayMarketCents !== null ? Math.round(pt.ebayMarketCents) / 100 : null,
         tcgLowDollars: pt.tcgLowCents !== null ? Math.round(pt.tcgLowCents) / 100 : null,
@@ -148,8 +164,11 @@ export default function SealedPriceChart({
           <LineChart data={chartData} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(212,175,55,0.12)" />
             <XAxis
-              dataKey="date"
-              tickFormatter={formatShortDate}
+              dataKey="ts"
+              type="number"
+              scale="time"
+              domain={['dataMin', 'dataMax']}
+              tickFormatter={(val: number) => formatTickTs(val, spansMultipleYears)}
               stroke="rgba(245,235,214,0.45)"
               tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
               minTickGap={28}
@@ -171,7 +190,12 @@ export default function SealedPriceChart({
                 color: '#f5ebd6',
                 fontSize: '12px',
               }}
-              labelFormatter={(label) => formatShortDate(String(label))}
+              labelFormatter={(label) => {
+                const num = typeof label === 'number' ? label : Number(label);
+                return Number.isFinite(num)
+                  ? formatTickTs(num, true)
+                  : formatShortDate(String(label));
+              }}
               formatter={(value, name) => {
                 const num = typeof value === 'number' ? value : Number(value);
                 if (!Number.isFinite(num)) return ['—', String(name)];
@@ -182,7 +206,7 @@ export default function SealedPriceChart({
             {visibleMilestones.map((m) => (
               <ReferenceLine
                 key={`${m.date}-${m.label}`}
-                x={m.date}
+                x={Date.parse(`${m.date}T00:00:00Z`)}
                 stroke="rgba(245,158,11,0.55)"
                 strokeDasharray="4 4"
                 label={{
@@ -204,6 +228,7 @@ export default function SealedPriceChart({
                 dot={chartData.length <= 15}
                 activeDot={{ r: 5, fill: '#e0b341' }}
                 connectNulls
+                isAnimationActive={false}
               />
             )}
 
@@ -217,6 +242,7 @@ export default function SealedPriceChart({
                 dot={chartData.length <= 15}
                 activeDot={{ r: 5, fill: '#f97316' }}
                 connectNulls
+                isAnimationActive={false}
               />
             )}
           </LineChart>

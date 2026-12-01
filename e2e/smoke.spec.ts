@@ -597,7 +597,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     await expect(
       page.getByRole('heading', { name: /MTG Collector Booster Box Prices/i })
     ).toBeVisible();
-    await expect(page.locator('aside[aria-label="Affiliate disclosure"]')).toBeVisible();
+    await expect(page.locator('[aria-label="Affiliate disclosure"]')).toHaveCount(0);
 
     const healthJson = (await (await request.get('/api/health')).json()) as { store: string };
     if (healthJson.store === 'postgres') {
@@ -611,6 +611,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(
         page.getByRole('heading', { name: /Final Fantasy Collector Booster Box/i })
       ).toBeVisible();
+      await expect(page.locator('[aria-label="Affiliate disclosure"]')).toBeVisible();
       await expect(page.getByText(/TCGplayer Market/i).first()).toBeVisible();
       await expect(page.getByText(/eBay Sold \(PC\)/i).first()).toBeVisible();
       await expect(page.getByRole('link', { name: /Open Tracker/i })).toBeVisible();
@@ -623,7 +624,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         page.locator('section[aria-label="Sealed Collector Box Market"]')
       ).toBeVisible();
 
-      // Mobile 390x844 zero horizontal overflow on /boxes and /boxes/[slug]
+      // Mobile 390x844 zero horizontal overflow on /boxes and /boxes/[slug] + 16px search font
       await page.setViewportSize({ width: 390, height: 844 });
       for (const route of ['/boxes', '/boxes/final-fantasy-collector-booster-box']) {
         await page.goto(route, { waitUntil: 'load' });
@@ -631,6 +632,12 @@ test.describe('Enterprise launch readiness smoke suite', () => {
           () => document.documentElement.scrollWidth > window.innerWidth
         );
         expect(overflowX, `Horizontal overflow on ${route}`).toBe(false);
+        if (route === '/boxes') {
+          const boxesSearchFontSize = await page
+            .getByRole('searchbox', { name: /Search collector booster boxes/i })
+            .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+          expect(boxesSearchFontSize).toBeGreaterThanOrEqual(16);
+        }
       }
     }
 

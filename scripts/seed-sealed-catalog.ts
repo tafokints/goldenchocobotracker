@@ -221,6 +221,11 @@ async function main() {
         trackerId = trackerBySlug.get('the-one-ring-poster') ?? null;
       }
 
+      const releaseDate =
+        set.code === 'LTR' && classified.edition === 'special_edition'
+          ? '2023-11-03'
+          : sp.releaseDate || set.releaseDate || null;
+
       candidates.push({
         slug,
         setCode: set.code,
@@ -230,7 +235,7 @@ async function main() {
         language: classified.language,
         edition: classified.edition,
         packsPerUnit: classified.packsPerUnit,
-        releaseDate: sp.releaseDate || set.releaseDate || null,
+        releaseDate,
         tcgplayerProductId: tcgId,
         tcgplayerGroupId: set.tcgplayerGroupId ?? null,
         mtgjsonUuid: sp.uuid,

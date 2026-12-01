@@ -230,8 +230,10 @@ export interface ComputedPriceMetrics {
 
 function findSnapshotOnOrBefore(
   sortedAsc: SnapshotPoint[],
-  targetDateIso: string
+  targetDateIso: string,
+  maxStaleDays: number
 ): SnapshotPoint | null {
+  const earliestAllowedIso = shiftIsoDate(targetDateIso, -maxStaleDays);
   let candidate: SnapshotPoint | null = null;
   for (const pt of sortedAsc) {
     if (pt.snapshotDate <= targetDateIso) {
@@ -239,6 +241,9 @@ function findSnapshotOnOrBefore(
     } else {
       break;
     }
+  }
+  if (!candidate || candidate.snapshotDate < earliestAllowedIso) {
+    return null;
   }
   return candidate;
 }
@@ -278,9 +283,10 @@ export function computePriceMetrics(snapshots: SnapshotPoint[]): ComputedPriceMe
     if (pt.marketCents < atl) atl = pt.marketCents;
   }
 
-  const p7 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -7));
-  const p30 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -30));
-  const p90 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -90));
+  // Max staleness bounds: 7D (-7d..-11d), 30D (-30d..-37d), 90D (-90d..-104d)
+  const p7 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -7), 4);
+  const p30 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -30), 7);
+  const p90 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -90), 14);
 
   return {
     latestCents: latest.marketCents,
@@ -290,6 +296,209 @@ export function computePriceMetrics(snapshots: SnapshotPoint[]): ComputedPriceMe
     allTimeHighCents: ath,
     allTimeLowCents: atl,
   };
+}
+
+/**
+ * Computes 1-year (365d) YoY % change using a ±21-day staleness window
+ * (accommodates bi-weekly historical backfill cadence).
+ */
+export function computeOneYearChangePct(snapshots: SnapshotPoint[]): number | null {
+  const valid = snapshots
+    .filter((s) => s.marketCents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate))
+    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+  if (valid.length < 2) return null;
+  const latest = valid[valid.length - 1];
+  const p365 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -365), 21);
+  return p365 ? pctChange(latest.marketCents, p365.marketCents) : null;
+}
+
+export interface CalendarYearPerformance {
+  year: number;
+  label: string;
+  boxCount: number;
+  avgReturnPct: number;
+  medianReturnPct: number;
+  startMedianCents: number;
+  endMedianCents: number;
+  topPerformerName: string | null;
+  topPerformerSlug: string | null;
+  topPerformerPct: number | null;
+}
+
+export interface ReleaseYearCohort {
+  year: number;
+  boxCount: number;
+  medianPriceCents: number;
+  avgPriceCents: number;
+  avg1yPct: number | null;
+  topBoxSlug: string;
+  topBoxName: string;
+  topBoxPriceCents: number;
+}
+
+function medianOf(sortedAsc: number[]): number {
+  const n = sortedAsc.length;
+  if (n === 0) return 0;
+  const mid = Math.floor(n / 2);
+  return n % 2 === 0
+    ? Math.round((sortedAsc[mid - 1] + sortedAsc[mid]) / 2)
+    : sortedAsc[mid];
+}
+
+function medianFloatOf(sortedAsc: number[]): number {
+  const n = sortedAsc.length;
+  if (n === 0) return 0;
+  const mid = Math.floor(n / 2);
+  const raw = n % 2 === 0 ? (sortedAsc[mid - 1] + sortedAsc[mid]) / 2 : sortedAsc[mid];
+  return Math.round(raw * 10) / 10;
+}
+
+/**
+ * Computes same-basket Collector Box calendar-year performance (e.g. 2024, 2025, 2026 YTD)
+ * using only English Collector Booster Boxes with snapshots near both start and end of each year.
+ */
+export function computeCalendarYearPerformance(
+  boxes: Array<{
+    id: string;
+    slug: string;
+    setName: string;
+    snapshots: SnapshotPoint[];
+  }>,
+  currentYear = new Date().getUTCFullYear()
+): CalendarYearPerformance[] {
+  const yearsSet = new Set<number>();
+  for (const box of boxes) {
+    for (const s of box.snapshots) {
+      const y = Number(s.snapshotDate.slice(0, 4));
+      if (y >= 2020 && y <= currentYear) yearsSet.add(y);
+    }
+  }
+  const years = Array.from(yearsSet).sort((a, b) => b - a);
+  const results: CalendarYearPerformance[] = [];
+
+  for (const year of years) {
+    const yearPrefix = `${year}-`;
+    const returns: Array<{
+      pct: number;
+      startCents: number;
+      endCents: number;
+      slug: string;
+      setName: string;
+    }> = [];
+
+    for (const box of boxes) {
+      const inYear = box.snapshots
+        .filter((s) => s.snapshotDate.startsWith(yearPrefix) && s.marketCents > 0)
+        .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+      if (inYear.length < 2) continue;
+
+      const first = inYear[0];
+      const last = inYear[inYear.length - 1];
+      // Require at least 60 days of span inside the year so partial-month late releases don't skew the index
+      const spanDays =
+        (Date.parse(`${last.snapshotDate}T00:00:00Z`) -
+          Date.parse(`${first.snapshotDate}T00:00:00Z`)) /
+        86_400_000;
+      if (spanDays < 60) continue;
+
+      const pct = pctChange(last.marketCents, first.marketCents);
+      if (pct === null) continue;
+      returns.push({
+        pct,
+        startCents: first.marketCents,
+        endCents: last.marketCents,
+        slug: box.slug,
+        setName: box.setName,
+      });
+    }
+
+    if (returns.length === 0) continue;
+
+    const pctsSorted = returns.map((r) => r.pct).sort((a, b) => a - b);
+    const avgReturnPct =
+      Math.round((returns.reduce((s, r) => s + r.pct, 0) / returns.length) * 10) / 10;
+    const medianReturnPct = medianFloatOf(pctsSorted);
+    const startMedianCents = medianOf(returns.map((r) => r.startCents).sort((a, b) => a - b));
+    const endMedianCents = medianOf(returns.map((r) => r.endCents).sort((a, b) => a - b));
+    const top = returns.reduce((best, cur) => (cur.pct > best.pct ? cur : best));
+
+    results.push({
+      year,
+      label: year === currentYear ? `${year} YTD` : String(year),
+      boxCount: returns.length,
+      avgReturnPct,
+      medianReturnPct,
+      startMedianCents,
+      endMedianCents,
+      topPerformerName: top.setName,
+      topPerformerSlug: top.slug,
+      topPerformerPct: top.pct,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Groups released English Collector Booster Boxes by release year (2019..present).
+ */
+export function computeReleaseYearCohorts(
+  boxes: Array<{
+    slug: string;
+    setName: string;
+    releaseDate: string | null;
+    primaryPriceCents: number | null;
+    change1yPct: number | null;
+  }>,
+  todayIso = new Date().toISOString().slice(0, 10)
+): ReleaseYearCohort[] {
+  const byYear = new Map<
+    number,
+    Array<{ slug: string; setName: string; priceCents: number; change1yPct: number | null }>
+  >();
+
+  for (const b of boxes) {
+    if (!b.releaseDate || b.releaseDate > todayIso || !b.primaryPriceCents) continue;
+    const year = Number(b.releaseDate.slice(0, 4));
+    if (!Number.isInteger(year) || year < 2019) continue;
+    const arr = byYear.get(year) ?? [];
+    arr.push({
+      slug: b.slug,
+      setName: b.setName,
+      priceCents: b.primaryPriceCents,
+      change1yPct: b.change1yPct,
+    });
+    byYear.set(year, arr);
+  }
+
+  return Array.from(byYear.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, items]) => {
+      const pricesSorted = items.map((i) => i.priceCents).sort((a, b) => a - b);
+      const avgPriceCents = Math.round(
+        items.reduce((s, i) => s + i.priceCents, 0) / items.length
+      );
+      const with1y = items.filter((i) => i.change1yPct !== null);
+      const avg1yPct =
+        with1y.length > 0
+          ? Math.round(
+              (with1y.reduce((s, i) => s + (i.change1yPct ?? 0), 0) / with1y.length) * 10
+            ) / 10
+          : null;
+      const top = items.reduce((best, cur) =>
+        cur.priceCents > best.priceCents ? cur : best
+      );
+      return {
+        year,
+        boxCount: items.length,
+        medianPriceCents: medianOf(pricesSorted),
+        avgPriceCents,
+        avg1yPct,
+        topBoxSlug: top.slug,
+        topBoxName: top.setName,
+        topBoxPriceCents: top.priceCents,
+      };
+    });
 }
 
 export interface CollectorMathSummary {
@@ -369,6 +578,43 @@ export const SEALED_LANGUAGE_LABELS: Record<SealedLanguage, string> = {
   ja: 'Japanese',
   other: 'International',
 };
+
+/**
+ * Formats a concise, non-duplicate label for sibling SKU tabs by disambiguating
+ * packaging variants (Minimal Packaging, Hanger, Sleeved, Omega), Special Edition, and language.
+ */
+export function formatSiblingVariantLabel(product: {
+  name: string;
+  productType: SealedProductType;
+  language: SealedLanguage;
+  edition: SealedEdition;
+}): string {
+  const base = SEALED_PRODUCT_TYPE_LABELS[product.productType];
+  const qualifiers: string[] = [];
+
+  if (product.edition === 'special_edition') {
+    qualifiers.push('Special Edition');
+  }
+  if (/\bminimal packaging\b/i.test(product.name)) {
+    qualifiers.push('Minimal Packaging');
+  }
+  if (/\bhanger\b/i.test(product.name)) {
+    qualifiers.push('Hanger');
+  }
+  if (/\bsleeved\b/i.test(product.name)) {
+    qualifiers.push('Sleeved');
+  }
+  if (product.productType !== 'omega_box' && /\bomega\b/i.test(product.name)) {
+    qualifiers.push('Omega');
+  }
+  if (product.language === 'ja') {
+    qualifiers.push('Japanese');
+  } else if (product.language === 'other') {
+    qualifiers.push('International');
+  }
+
+  return qualifiers.length > 0 ? `${base} (${qualifiers.join(', ')})` : base;
+}
 
 export function formatCentsUsd(cents: number | null | undefined): string {
   if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—';

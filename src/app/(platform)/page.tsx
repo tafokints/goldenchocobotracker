@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import HubAdminLink from '@/components/HubAdminLink';
 import HubDirectory from '@/components/HubDirectory';
 import { listPublishedTrackers } from '@/lib/multi-tracker';
@@ -97,6 +98,29 @@ export default async function HubHomePage() {
           </div>
           <HubAdminLink />
         </div>
+
+        <Link
+          href="/boxes"
+          className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-chocobo-gold/30 bg-chocobo-surface/90 hover:border-chocobo-gold/65 hover:bg-chocobo-surface px-4 py-3.5 sm:px-5 sm:py-4 transition-colors"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded bg-chocobo-recessed border border-chocobo-gold/30 text-chocobo-gold">
+                Sealed Market Index
+              </span>
+              <h2 className="font-display text-base sm:text-lg font-bold text-chocobo-gold group-hover:text-chocobo-gold-bright transition-colors">
+                Collector Booster Box Index
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-chocobo-muted">
+              Track 197 MTG Collector SKUs with daily dual-source TCGplayer &amp; eBay sold pricing,
+              price-per-pack math, and historical charts.
+            </p>
+          </div>
+          <span className="inline-flex items-center justify-center self-start sm:self-center shrink-0 rounded-md border border-chocobo-gold/45 bg-chocobo-gold/10 group-hover:bg-chocobo-gold group-hover:text-chocobo-dark px-3.5 py-2 text-xs font-semibold text-chocobo-gold transition-colors whitespace-nowrap">
+            Explore Boxes &rarr;
+          </span>
+        </Link>
 
         <HubDirectory trackers={trackerList} defaultTrackerSlug={DEFAULT_TRACKER_SLUG} />
       </main>

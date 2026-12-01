@@ -14,8 +14,13 @@ import {
   type SealedProductType,
 } from '@/db';
 import {
+  computeCalendarYearPerformance,
   computeCollectorMath,
+  computeOneYearChangePct,
+  computeReleaseYearCohorts,
+  type CalendarYearPerformance,
   type CollectorMathSummary,
+  type ReleaseYearCohort,
 } from './sealed-pricing';
 
 export interface SealedProductRecord {
@@ -44,6 +49,7 @@ export interface SealedProductRecord {
   change7dPct: number | null;
   change30dPct: number | null;
   change90dPct: number | null;
+  change1yPct?: number | null;
   allTimeHighCents: number | null;
   allTimeLowCents: number | null;
   lastSyncedAt: string | null;
@@ -64,12 +70,19 @@ export interface SerializedChartMilestone {
   kind: 'sale' | 'pull';
 }
 
+export interface TrackerProgressSummary {
+  foundCount: number;
+  totalCount: number;
+  remainingCount: number;
+}
+
 export interface SealedProductDetail {
   product: SealedProductRecord;
   chartPoints: SealedChartPoint[];
   siblings: SealedProductRecord[];
   milestones: SerializedChartMilestone[];
   math: CollectorMathSummary;
+  trackerProgress?: TrackerProgressSummary | null;
 }
 
 export interface TrackerSealedBoxSummary {
@@ -155,6 +168,74 @@ export async function listSealedProducts(): Promise<SealedProductRecord[]> {
   return rows.map((r) => mapProductRow(r, trackerMap));
 }
 
+export interface SealedBoxesIndexData {
+  products: SealedProductRecord[];
+  calendarYears: CalendarYearPerformance[];
+  releaseCohorts: ReleaseYearCohort[];
+}
+
+export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
+  if (!hasDatabaseEnv()) {
+    return { products: [], calendarYears: [], releaseCohorts: [] };
+  }
+  const db = getDb();
+  const [products, snapRows] = await Promise.all([
+    listSealedProducts(),
+    db
+      .select({
+        productId: sealedPriceSnapshots.productId,
+        snapshotDate: sealedPriceSnapshots.snapshotDate,
+        marketCents: sealedPriceSnapshots.marketCents,
+      })
+      .from(sealedPriceSnapshots)
+      .where(eq(sealedPriceSnapshots.source, 'tcgplayer')),
+  ]);
+
+  const snapsByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
+  for (const s of snapRows) {
+    const arr = snapsByProd.get(s.productId) ?? [];
+    arr.push({ snapshotDate: s.snapshotDate, marketCents: s.marketCents });
+    snapsByProd.set(s.productId, arr);
+  }
+
+  const enrichedProducts = products.map((p) => {
+    const snaps = snapsByProd.get(p.id);
+    return {
+      ...p,
+      change1yPct: snaps ? computeOneYearChangePct(snaps) : null,
+    };
+  });
+
+  const enBoxes = enrichedProducts.filter(
+    (p) => p.productType === 'collector_box' && p.language === 'en'
+  );
+
+  const calendarYears = computeCalendarYearPerformance(
+    enBoxes.map((b) => ({
+      id: b.id,
+      slug: b.slug,
+      setName: b.setName,
+      snapshots: snapsByProd.get(b.id) ?? [],
+    }))
+  );
+
+  const releaseCohorts = computeReleaseYearCohorts(
+    enBoxes.map((b) => ({
+      slug: b.slug,
+      setName: b.setName,
+      releaseDate: b.releaseDate,
+      primaryPriceCents: b.latestTcgMarketCents ?? b.latestEbayMarketCents,
+      change1yPct: b.change1yPct ?? null,
+    }))
+  );
+
+  return {
+    products: enrichedProducts,
+    calendarYears,
+    releaseCohorts,
+  };
+}
+
 export async function listSealedProductSlugs(): Promise<
   Array<{ slug: string; lastSyncedAt: Date | null }>
 > {
@@ -166,16 +247,19 @@ export async function listSealedProductSlugs(): Promise<
     .where(eq(sealedProducts.isActive, true));
 }
 
-async function fetchTrackerMilestones(
+async function fetchTrackerMilestonesAndProgress(
   trackerId: string,
   minDate?: string
-): Promise<SerializedChartMilestone[]> {
+): Promise<{
+  milestones: SerializedChartMilestone[];
+  trackerProgress: TrackerProgressSummary | null;
+}> {
   const db = getDb();
   const seriesRows = await db
-    .select({ id: series.id, serialMax: series.serialMax })
+    .select({ id: series.id, serialMin: series.serialMin, serialMax: series.serialMax })
     .from(series)
     .where(eq(series.trackerId, trackerId));
-  if (seriesRows.length === 0) return [];
+  if (seriesRows.length === 0) return { milestones: [], trackerProgress: null };
 
   const seriesIds = seriesRows.map((s) => s.id);
   const items = await db
@@ -188,6 +272,15 @@ async function fetchTrackerMilestones(
     })
     .from(serialItems)
     .where(inArray(serialItems.seriesId, seriesIds));
+
+  const totalCount =
+    items.length > 0
+      ? items.length
+      : seriesRows.reduce((sum, s) => sum + Math.max(0, s.serialMax - s.serialMin + 1), 0);
+  const foundCount = items.filter((i) => i.status === 'verified').length;
+  const remainingCount = Math.max(0, totalCount - foundCount);
+  const trackerProgress: TrackerProgressSummary | null =
+    totalCount > 0 ? { foundCount, totalCount, remainingCount } : null;
 
   const itemIds = items.map((i) => i.id);
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -221,7 +314,10 @@ async function fetchTrackerMilestones(
     }
   }
 
-  return milestones.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    milestones: milestones.sort((a, b) => a.date.localeCompare(b.date)),
+    trackerProgress,
+  };
 }
 
 export async function getSealedProductBySlug(slug: string): Promise<SealedProductDetail | null> {
@@ -251,22 +347,32 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
   ]);
 
   const trackerMap = new Map(trackerRows.map((t) => [t.id, { slug: t.slug, name: t.name }]));
-  const product = mapProductRow(row, trackerMap);
+  const tcgSnaps = snapRows
+    .filter((s) => s.source === 'tcgplayer')
+    .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+  const product: SealedProductRecord = {
+    ...mapProductRow(row, trackerMap),
+    change1yPct: computeOneYearChangePct(tcgSnaps),
+  };
   const siblings = siblingRows.filter((s) => s.isActive).map((s) => mapProductRow(s, trackerMap));
   const chartPoints = mergeSnapshotsToChartPoints(snapRows);
 
   const minDate = chartPoints.length > 0 ? chartPoints[0].date : undefined;
-  const milestones = product.trackerId
-    ? await fetchTrackerMilestones(product.trackerId, minDate)
-    : [];
+  const { milestones, trackerProgress } = product.trackerId
+    ? await fetchTrackerMilestonesAndProgress(product.trackerId, minDate)
+    : { milestones: [], trackerProgress: null };
 
-  // Find sibling EN pack / box of same edition for arbitrage math
-  const siblingPack = siblings.find(
+  // Find sibling pack / box of same language & edition for arbitrage math.
+  // Prefer standard loose collector_pack (excluding Minimal Packaging / Hanger / Omega) before falling back.
+  const matchingPacks = siblings.filter(
     (s) =>
       s.productType === 'collector_pack' &&
       s.language === product.language &&
       s.edition === product.edition
   );
+  const siblingPack =
+    matchingPacks.find((s) => !/minimal packaging|hanger|omega/i.test(s.name)) ??
+    matchingPacks[0];
   const siblingBox = siblings.find(
     (s) =>
       s.productType === 'collector_box' &&
@@ -290,6 +396,7 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
     siblings,
     milestones,
     math,
+    trackerProgress,
   };
 }
 
@@ -328,12 +435,15 @@ export async function getSealedBoxSummaryForTracker(
   const product = mapProductRow(flagship, trackerMap);
   const chartPoints = mergeSnapshotsToChartPoints(snapRows);
 
-  const siblingPack = linked.find(
+  const matchingPacks = linked.filter(
     (p) =>
       p.productType === 'collector_pack' &&
       p.language === flagship.language &&
       p.edition === flagship.edition
   );
+  const siblingPack =
+    matchingPacks.find((p) => !/minimal packaging|hanger|omega/i.test(p.name)) ??
+    matchingPacks[0];
 
   const math = computeCollectorMath({
     primaryPriceCents: product.latestTcgMarketCents ?? product.latestEbayMarketCents,

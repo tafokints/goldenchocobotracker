@@ -23,6 +23,7 @@ export interface SiteHeaderProps {
 
 const DEFAULT_NAV_ITEMS: SiteNavItem[] = [
   { href: '/', label: 'All Trackers', matchExact: true },
+  { href: '/boxes', label: 'Boxes' },
   { href: '/golden-chocobo', label: 'Golden Chocobo' },
   { href: '/methodology', label: 'Methodology' },
 ];
@@ -162,7 +163,7 @@ export default function SiteHeader({
                 type="button"
                 onClick={closeMenu}
                 aria-label="Close navigation menu"
-                className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-md text-chocobo-muted hover:text-chocobo-gold transition-colors"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-md text-chocobo-muted hover:text-chocobo-gold transition-colors"
               >
                 <XMarkIcon className="h-5 w-5" aria-hidden="true" />
               </button>

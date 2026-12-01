@@ -62,6 +62,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
           brandHref="/"
           navItems={[
             { href: '/', label: 'All Trackers', matchExact: true },
+            { href: '/boxes', label: 'Boxes' },
             { href: '/golden-chocobo', label: 'Golden Chocobo' },
             { href: '/the-one-ring-poster', label: 'One Ring /100' },
             { href: '/methodology', label: 'Methodology' },
@@ -106,6 +107,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
         navItems={[
           { href: baseHref, label: 'Tracker', matchExact: true },
           { href: `${baseHref}/stats`, label: 'Stats' },
+          { href: '/boxes', label: 'Boxes' },
           { href: '/', label: 'All Trackers', matchExact: true },
         ]}
         submitHref={`${baseHref}/submit`}

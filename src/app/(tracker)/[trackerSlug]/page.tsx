@@ -12,6 +12,8 @@ import { findPrimaryAffiliateLink } from '@/lib/affiliate';
 import { getTrackerIconicMap } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
 import { isValidTrackerSlug } from '@/lib/routing';
+import { formatCentsUsd } from '@/lib/sealed-pricing';
+import { getSealedBoxSummaryForTracker } from '@/lib/sealed-store';
 import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
 export const revalidate = 300;
@@ -87,6 +89,11 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
 
   const totalCount = tracker.series.reduce((sum, s) => sum + s.totalCount, 0);
   const foundCount = tracker.series.reduce((sum, s) => sum + s.foundCount, 0);
+  const sealedBoxSummary = await getSealedBoxSummaryForTracker(tracker.id).catch(() => null);
+  const boxMarketCents =
+    sealedBoxSummary?.product.latestTcgMarketCents ??
+    sealedBoxSummary?.product.latestEbayMarketCents ??
+    null;
   const iconicMap = getTrackerIconicMap(tracker.slug, tracker.seoConfig.iconicNumbers);
   const primarySeries = tracker.series[0];
 
@@ -243,6 +250,16 @@ export default async function DynamicTrackerPage({ params }: TrackerPageProps) {
           )}
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2 text-xs">
+            {sealedBoxSummary && (
+              <Link
+                href={`/boxes/${sealedBoxSummary.product.slug}`}
+                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 min-h-[38px] sm:min-h-0 border border-chocobo-gold/40 bg-chocobo-gold/10 hover:bg-chocobo-gold/20 hover:border-chocobo-gold text-chocobo-gold-bright font-semibold py-1.5 px-3 rounded transition-colors tabular-nums whitespace-nowrap"
+              >
+                {boxMarketCents !== null
+                  ? `Collector Box: ${formatCentsUsd(boxMarketCents)} →`
+                  : 'Collector Box Index →'}
+              </Link>
+            )}
             {(() => {
               const primaryShopLink = tracker.affiliateLinksEnabled
                 ? findPrimaryAffiliateLink(tracker.affiliateConfig, 'eBay')

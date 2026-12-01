@@ -4,8 +4,12 @@ import {
   buildAmazonSealedSearchUrl,
   buildTcgplayerAffiliateProductUrl,
   classifySealedProduct,
+  computeCalendarYearPerformance,
   computeCollectorMath,
+  computeOneYearChangePct,
   computePriceMetrics,
+  computeReleaseYearCohorts,
+  formatSiblingVariantLabel,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
@@ -126,7 +130,7 @@ describe('sealed-pricing', () => {
 
   it('computes 7d/30d/90d deltas and ATH/ATL cleanly', () => {
     const metrics = computePriceMetrics([
-      { snapshotDate: '2026-08-01', marketCents: 50000 },
+      { snapshotDate: '2026-08-25', marketCents: 50000 },
       { snapshotDate: '2026-10-30', marketCents: 80000 },
       { snapshotDate: '2026-11-23', marketCents: 90000 },
       { snapshotDate: '2026-11-30', marketCents: 100000 },
@@ -140,6 +144,104 @@ describe('sealed-pricing', () => {
       allTimeHighCents: 100000,
       allTimeLowCents: 50000,
     });
+  });
+
+  it('enforces max-staleness bounds on 7d/30d/90d deltas across archive gaps', () => {
+    // 44-day gap before latest (2026-11-30 -> 2026-10-17) must return null for 7D and 30D
+    // while still matching a valid 90D point within -90d..-104d (2026-08-28 is -94d).
+    const gapped = computePriceMetrics([
+      { snapshotDate: '2026-08-28', marketCents: 80000 },
+      { snapshotDate: '2026-10-17', marketCents: 90000 },
+      { snapshotDate: '2026-11-30', marketCents: 100000 },
+    ]);
+
+    expect(gapped).toEqual({
+      latestCents: 100000,
+      change7dPct: null,
+      change30dPct: null,
+      change90dPct: 25,
+      allTimeHighCents: 100000,
+      allTimeLowCents: 80000,
+    });
+
+    // Exact boundary check: -11d (allowed), -12d (stale) for 7D; -37d (allowed), -38d (stale) for 30D; -104d (allowed), -105d (stale) for 90D
+    const atBoundary = computePriceMetrics([
+      { snapshotDate: '2026-08-18', marketCents: 50000 }, // -104d from 2026-11-30
+      { snapshotDate: '2026-10-24', marketCents: 80000 }, // -37d from 2026-11-30
+      { snapshotDate: '2026-11-19', marketCents: 90000 }, // -11d from 2026-11-30
+      { snapshotDate: '2026-11-30', marketCents: 100000 },
+    ]);
+    expect(atBoundary.change7dPct).toBe(11.1);
+    expect(atBoundary.change30dPct).toBe(25);
+    expect(atBoundary.change90dPct).toBe(100);
+
+    const pastBoundary = computePriceMetrics([
+      { snapshotDate: '2026-08-17', marketCents: 50000 }, // -105d
+      { snapshotDate: '2026-10-23', marketCents: 80000 }, // -38d
+      { snapshotDate: '2026-11-18', marketCents: 90000 }, // -12d
+      { snapshotDate: '2026-11-30', marketCents: 100000 },
+    ]);
+    expect(pastBoundary.change7dPct).toBeNull();
+    expect(pastBoundary.change30dPct).toBeNull();
+    expect(pastBoundary.change90dPct).toBeNull();
+  });
+
+  it('disambiguates sibling variant labels across packaging, edition, and language', () => {
+    const labels = [
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Collector Booster Pack',
+        productType: 'collector_pack',
+        language: 'en',
+        edition: 'standard',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Collector Booster Pack (Minimal Packaging)',
+        productType: 'collector_pack',
+        language: 'en',
+        edition: 'standard',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Collector Booster Hanger Pack',
+        productType: 'collector_pack',
+        language: 'en',
+        edition: 'standard',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Sleeved Collector Booster Pack',
+        productType: 'collector_pack',
+        language: 'en',
+        edition: 'standard',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Collector Boosters Omega Box',
+        productType: 'omega_box',
+        language: 'en',
+        edition: 'standard',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Lord of the Rings Special Edition Collector Booster Box',
+        productType: 'collector_box',
+        language: 'en',
+        edition: 'special_edition',
+      }),
+      formatSiblingVariantLabel({
+        name: 'Final Fantasy Collector Booster Box (Japanese)',
+        productType: 'collector_box',
+        language: 'ja',
+        edition: 'standard',
+      }),
+    ];
+
+    expect(labels).toEqual([
+      'Single Pack',
+      'Single Pack (Minimal Packaging)',
+      'Single Pack (Hanger)',
+      'Single Pack (Sleeved)',
+      'Omega Box',
+      'Collector Box (Special Edition)',
+      'Collector Box (Japanese)',
+    ]);
+    expect(new Set(labels).size).toBe(labels.length);
   });
 
   it('computes per-pack cost, box-vs-pack savings, and TCG-vs-eBay spread', () => {
@@ -168,5 +270,60 @@ describe('sealed-pricing', () => {
     expect(buildAmazonSealedSearchUrl('Final Fantasy Collector Booster Box')).toContain(
       'https://www.amazon.com/s?k='
     );
+  });
+
+  it('computes 1Y YoY change, calendar-year index performance, and release-year cohorts', () => {
+    const yoy = computeOneYearChangePct([
+      { snapshotDate: '2025-11-25', marketCents: 100000 },
+      { snapshotDate: '2026-12-01', marketCents: 150000 },
+    ]);
+    expect(yoy).toBe(50);
+
+    const cal = computeCalendarYearPerformance(
+      [
+        {
+          id: '1',
+          slug: 'box-a',
+          setName: 'Set A',
+          snapshots: [
+            { snapshotDate: '2024-02-08', marketCents: 20000 },
+            { snapshotDate: '2024-12-20', marketCents: 30000 },
+            { snapshotDate: '2025-01-10', marketCents: 30000 },
+            { snapshotDate: '2025-12-15', marketCents: 45000 },
+          ],
+        },
+      ],
+      2026
+    );
+    expect(cal).toHaveLength(2);
+    expect(cal[0]).toMatchObject({ year: 2025, avgReturnPct: 50, medianReturnPct: 50 });
+    expect(cal[1]).toMatchObject({ year: 2024, avgReturnPct: 50, medianReturnPct: 50 });
+
+    const cohorts = computeReleaseYearCohorts(
+      [
+        {
+          slug: 'ltr-se',
+          setName: 'LTR',
+          releaseDate: '2023-11-03',
+          primaryPriceCents: 655500,
+          change1yPct: 80,
+        },
+        {
+          slug: 'future-set',
+          setName: 'Future',
+          releaseDate: '2027-03-01',
+          primaryPriceCents: 40000,
+          change1yPct: null,
+        },
+      ],
+      '2026-12-01'
+    );
+    expect(cohorts).toHaveLength(1);
+    expect(cohorts[0]).toMatchObject({
+      year: 2023,
+      boxCount: 1,
+      medianPriceCents: 655500,
+      avg1yPct: 80,
+    });
   });
 });
