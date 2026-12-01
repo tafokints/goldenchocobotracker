@@ -125,6 +125,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${cinzel.variable}`}>
+      <head>
+        {/* Impact (TCGplayer affiliate) site verification requires the non-standard `value` attribute */}
+        <meta
+          name="impact-site-verification"
+          content="40593af4-5546-47fe-93f6-aa0543d026c5"
+          {...({ value: '40593af4-5546-47fe-93f6-aa0543d026c5' } as Record<string, string>)}
+        />
+      </head>
       <body className="font-sans bg-chocobo-dark text-chocobo-light min-h-screen flex flex-col">
         <a
           href="#main-content"
