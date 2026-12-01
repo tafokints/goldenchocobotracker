@@ -56,9 +56,11 @@ export default function SealedPriceChart({
 }: SealedPriceChartProps) {
   const [range, setRange] = useState<TimeRange>(compact ? '90D' : 'ALL');
   const [showTcg, setShowTcg] = useState(true);
+  const [showTcgLow, setShowTcgLow] = useState(true);
   const [showEbay, setShowEbay] = useState(true);
 
   const hasTcg = useMemo(() => points.some((p) => p.tcgMarketCents !== null), [points]);
+  const hasTcgLow = useMemo(() => points.some((p) => p.tcgLowCents !== null), [points]);
   const hasEbay = useMemo(() => points.some((p) => p.ebayMarketCents !== null), [points]);
 
   const filteredPoints = useMemo(() => {
@@ -103,6 +105,10 @@ export default function SealedPriceChart({
     () => chartData.reduce((count, pt) => count + (pt.tcgDollars !== null ? 1 : 0), 0),
     [chartData]
   );
+  const tcgLowPointCount = useMemo(
+    () => chartData.reduce((count, pt) => count + (pt.tcgLowDollars !== null ? 1 : 0), 0),
+    [chartData]
+  );
   const ebayPointCount = useMemo(
     () => chartData.reduce((count, pt) => count + (pt.ebayDollars !== null ? 1 : 0), 0),
     [chartData]
@@ -124,42 +130,65 @@ export default function SealedPriceChart({
             <button
               type="button"
               onClick={() => setShowTcg((v) => !v)}
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors ${
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer ${
                 showTcg
-                  ? 'border-chocobo-gold/50 bg-chocobo-gold/15 text-chocobo-gold'
-                  : 'border-white/10 bg-white/5 text-chocobo-light/45'
+                  ? 'border-chocobo-gold/55 bg-chocobo-gold/15 text-white'
+                  : 'border-white/10 bg-white/[0.03] text-chocobo-muted'
               }`}
             >
-              <span className="h-2 w-2 rounded-full bg-chocobo-gold" />
+              <span
+                className="h-2 w-2 rounded-full bg-chocobo-gold"
+                style={showTcg ? { boxShadow: '0 0 8px rgba(255,90,31,0.85)' } : undefined}
+              />
               TCGplayer Market
+            </button>
+          )}
+          {hasTcgLow && !compact && (
+            <button
+              type="button"
+              onClick={() => setShowTcgLow((v) => !v)}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer ${
+                showTcgLow
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                  : 'border-white/10 bg-white/[0.03] text-chocobo-muted'
+              }`}
+            >
+              <span
+                className="h-2 w-2 rounded-full bg-sky-400"
+                style={showTcgLow ? { boxShadow: '0 0 8px rgba(56,189,248,0.85)' } : undefined}
+              />
+              TCG Low (Buy Floor)
             </button>
           )}
           {hasEbay && (
             <button
               type="button"
               onClick={() => setShowEbay((v) => !v)}
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors ${
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer ${
                 showEbay
-                  ? 'border-orange-400/50 bg-orange-400/15 text-orange-300'
-                  : 'border-white/10 bg-white/5 text-chocobo-light/45'
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                  : 'border-white/10 bg-white/[0.03] text-chocobo-muted'
               }`}
             >
-              <span className="h-2 w-2 rounded-full bg-orange-400" />
+              <span
+                className="h-2 w-2 rounded-full bg-emerald-400"
+                style={showEbay ? { boxShadow: '0 0 8px rgba(52,211,153,0.85)' } : undefined}
+              />
               eBay Sold (PriceCharting)
             </button>
           )}
         </div>
 
-        <div className="inline-flex rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 p-0.5 text-xs">
+        <div className="neon-recessed inline-flex rounded-full p-0.5 font-mono text-xs">
           {(['30D', '90D', '6M', '1Y', 'ALL'] as TimeRange[]).map((tf) => (
             <button
               key={tf}
               type="button"
               onClick={() => setRange(tf)}
-              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              className={`rounded-full px-2.5 py-1 font-medium transition-all cursor-pointer ${
                 range === tf
-                  ? 'bg-chocobo-gold text-chocobo-dark'
-                  : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                  ? 'neon-pill-ember'
+                  : 'text-chocobo-muted hover:text-white'
               }`}
             >
               {tf}
@@ -171,20 +200,20 @@ export default function SealedPriceChart({
       <div className={compact ? 'h-56 w-full' : 'h-72 sm:h-80 w-full'}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(212,175,55,0.12)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
             <XAxis
               dataKey="ts"
               type="number"
               scale="time"
               domain={['dataMin', 'dataMax']}
               tickFormatter={(val: number) => formatTickTs(val, spansMultipleYears)}
-              stroke="rgba(245,235,214,0.45)"
-              tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+              stroke="rgba(255,255,255,0.18)"
+              tick={{ fontSize: 11, fill: '#8a929e' }}
               minTickGap={28}
             />
             <YAxis
-              stroke="rgba(245,235,214,0.45)"
-              tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+              stroke="rgba(255,255,255,0.18)"
+              tick={{ fontSize: 11, fill: '#8a929e' }}
               tickFormatter={(val: number) =>
                 val >= 1000 ? `$${(val / 1000).toFixed(1)}k` : `$${Math.round(val)}`
               }
@@ -193,11 +222,12 @@ export default function SealedPriceChart({
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#16130e',
-                border: '1px solid rgba(212,175,55,0.35)',
-                borderRadius: '0.5rem',
-                color: '#f5ebd6',
+                backgroundColor: '#090b0e',
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: '0.75rem',
+                color: '#f4f5f8',
                 fontSize: '12px',
+                boxShadow: '0 14px 32px rgba(0,0,0,0.75)',
               }}
               labelFormatter={(label) => {
                 const num = typeof label === 'number' ? label : Number(label);
@@ -216,7 +246,7 @@ export default function SealedPriceChart({
               <ReferenceLine
                 key={`${m.date}-${m.label}`}
                 x={Date.parse(`${m.date}T00:00:00Z`)}
-                stroke="rgba(245,158,11,0.55)"
+                stroke="rgba(255,90,31,0.55)"
                 strokeDasharray="4 4"
               />
             ))}
@@ -226,10 +256,25 @@ export default function SealedPriceChart({
                 type="monotone"
                 dataKey="tcgDollars"
                 name="TCGplayer Market"
-                stroke="#e0b341"
+                stroke="#ff5a1f"
                 strokeWidth={2.25}
                 dot={tcgPointCount <= 15}
-                activeDot={{ r: 5, fill: '#e0b341' }}
+                activeDot={{ r: 5, fill: '#ff5a1f' }}
+                connectNulls
+                isAnimationActive={false}
+              />
+            )}
+
+            {showTcgLow && hasTcgLow && !compact && (
+              <Line
+                type="monotone"
+                dataKey="tcgLowDollars"
+                name="TCG Low (Buy Floor)"
+                stroke="#3b82f6"
+                strokeWidth={1.75}
+                strokeDasharray="4 3"
+                dot={tcgLowPointCount <= 15}
+                activeDot={{ r: 4, fill: '#3b82f6' }}
                 connectNulls
                 isAnimationActive={false}
               />
@@ -240,10 +285,10 @@ export default function SealedPriceChart({
                 type="monotone"
                 dataKey="ebayDollars"
                 name="eBay Sold (PriceCharting)"
-                stroke="#f97316"
+                stroke="#10b981"
                 strokeWidth={2.25}
                 dot={ebayPointCount <= 15}
-                activeDot={{ r: 5, fill: '#f97316' }}
+                activeDot={{ r: 5, fill: '#10b981' }}
                 connectNulls
                 isAnimationActive={false}
               />

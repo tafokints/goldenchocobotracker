@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline';
+import HeaderBoxQuickSearch from '@/components/HeaderBoxQuickSearch';
+import type { QuickSearchBoxItem } from '@/lib/sealed-store';
 import { useDialogAccessibility } from '@/lib/useDialogAccessibility';
 
 export interface SiteNavItem {
@@ -19,6 +21,7 @@ export interface SiteHeaderProps {
   submitHref?: string | null;
   submitLabel?: string;
   hasTopBanner?: boolean;
+  quickSearchBoxes?: QuickSearchBoxItem[];
 }
 
 const DEFAULT_NAV_ITEMS: SiteNavItem[] = [
@@ -35,6 +38,7 @@ export default function SiteHeader({
   submitHref = null,
   submitLabel = 'Submit Update',
   hasTopBanner = false,
+  quickSearchBoxes = [],
 }: SiteHeaderProps = {}) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -119,22 +123,28 @@ export default function SiteHeader({
             )}
           </nav>
 
-          {/* Mobile Hamburger Toggle (< sm) */}
-          <button
-            ref={toggleBtnRef}
-            type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-primary-nav"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="sm:hidden inline-flex items-center justify-center min-w-[42px] min-h-[42px] -mr-1 rounded-md border border-chocobo-gold/25 bg-chocobo-surface/80 text-chocobo-gold hover:border-chocobo-gold/60 hover:bg-chocobo-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
-          >
-            {mobileMenuOpen ? (
-              <XMarkIcon className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Bars3Icon className="h-5 w-5" aria-hidden="true" />
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            {quickSearchBoxes.length > 0 ? (
+              <HeaderBoxQuickSearch boxes={quickSearchBoxes} />
+            ) : null}
+
+            {/* Mobile Hamburger Toggle (< sm) */}
+            <button
+              ref={toggleBtnRef}
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-primary-nav"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="sm:hidden inline-flex items-center justify-center min-w-[42px] min-h-[42px] -mr-1 rounded-md border border-chocobo-gold/25 bg-chocobo-surface/80 text-chocobo-gold hover:border-chocobo-gold/60 hover:bg-chocobo-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chocobo-gold"
+            >
+              {mobileMenuOpen ? (
+                <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Bars3Icon className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
 

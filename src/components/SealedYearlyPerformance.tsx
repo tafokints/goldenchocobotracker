@@ -42,18 +42,18 @@ export default function SealedYearlyPerformance({
   return (
     <section
       aria-label="Year-to-Year Collector Box Performance"
-      className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-4 sm:p-6 space-y-5"
+      className="neon-bento rounded-2xl p-4 sm:p-6 space-y-5"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-chocobo-gold/15 pb-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.07] pb-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-chocobo-gold">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-chocobo-gold">
             Annual &amp; Vintage Benchmarks
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-chocobo-light">
+          <h2 className="text-xl sm:text-2xl font-bold text-white">
             Year-to-Year Collector Box Performance
           </h2>
         </div>
-        <p className="text-xs text-chocobo-light/55">
+        <p className="text-xs text-chocobo-muted">
           Same-basket English Collector Booster Boxes (TCGplayer Market)
         </p>
       </div>

@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeMyBoxesTotals,
+  decodeBagParam,
+  encodeBagParam,
+  formatMyBoxesCsv,
+  type MyBoxEntry,
+} from '@/lib/my-boxes-store';
+import type { SealedProductRecord } from '@/lib/sealed-store';
+
+function makeMockProduct(overrides: Partial<SealedProductRecord>): SealedProductRecord {
+  return {
+    id: 'prod-1',
+    slug: 'final-fantasy-collector-booster-box',
+    setCode: 'FIN',
+    setName: 'Final Fantasy',
+    name: 'Final Fantasy Collector Booster Box',
+    productType: 'collector_box',
+    language: 'en',
+    edition: 'standard',
+    packsPerUnit: 12,
+    releaseDate: '2025-06-13',
+    msrpCents: 45588,
+    isUniversesBeyond: true,
+    hasSerializedCards: true,
+    serializedNote: 'Golden Chocobo /77',
+    topHitsJson: [],
+    imageUrl: null,
+    trackerId: null,
+    trackerSlug: null,
+    trackerName: null,
+    tcgplayerProductId: 618893,
+    tcgplayerGroupId: 23800,
+    pricechartingId: null,
+    latestTcgMarketCents: 50000,
+    latestTcgLowCents: 47500,
+    latestEbayMarketCents: 48000,
+    latestSalesVolume: 25,
+    change7dPct: 2.5,
+    change30dPct: 8.4,
+    change90dPct: 15.0,
+    allTimeHighCents: 55000,
+    allTimeLowCents: 42000,
+    lastSyncedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('my-boxes-store', () => {
+  it('round-trips ?bag= URL params and drops malformed slugs', () => {
+    const entries: MyBoxEntry[] = [
+      {
+        slug: 'final-fantasy-collector-booster-box',
+        qty: 2,
+        costCents: 40000,
+        addedAt: '2026-12-01',
+      },
+      {
+        slug: 'bloomburrow-play-booster-box',
+        qty: 1,
+        costCents: null,
+        addedAt: '2026-12-01',
+      },
+    ];
+
+    const encoded = encodeBagParam(entries);
+    expect(encoded).toBe(
+      'final-fantasy-collector-booster-box:2:40000,bloomburrow-play-booster-box:1'
+    );
+
+    const decoded = decodeBagParam(`${encoded},INVALID_SLUG!!:5:100`);
+    expect(decoded).toHaveLength(2);
+    expect(decoded[0]).toMatchObject({
+      slug: 'final-fantasy-collector-booster-box',
+      qty: 2,
+      costCents: 40000,
+    });
+    expect(decoded[1]).toMatchObject({
+      slug: 'bloomburrow-play-booster-box',
+      qty: 1,
+      costCents: null,
+    });
+  });
+
+  it('computes market totals, -13% net payout, and P&L across mixed cost-basis rows', () => {
+    const p1 = makeMockProduct({
+      slug: 'final-fantasy-collector-booster-box',
+      latestTcgMarketCents: 50000,
+    });
+    const p2 = makeMockProduct({
+      id: 'prod-2',
+      slug: 'bloomburrow-play-booster-box',
+      productType: 'play_box',
+      latestTcgMarketCents: 15000,
+    });
+    const bySlug = new Map<string, SealedProductRecord>([
+      [p1.slug, p1],
+      [p2.slug, p2],
+    ]);
+
+    const entries: MyBoxEntry[] = [
+      // 2 × $500 = $1,000 market; cost 2 × $400 = $800 -> +$200 (+25%)
+      {
+        slug: 'final-fantasy-collector-booster-box',
+        qty: 2,
+        costCents: 40000,
+        addedAt: '2026-12-01',
+      },
+      // 1 × $150 = $150 market; no cost basis entered -> excluded from unrealizedGainCents
+      {
+        slug: 'bloomburrow-play-booster-box',
+        qty: 1,
+        costCents: null,
+        addedAt: '2026-12-01',
+      },
+    ];
+
+    const totals = computeMyBoxesTotals(entries, bySlug);
+    expect(totals).toEqual({
+      starredCount: 2,
+      totalUnits: 3,
+      totalMarketCents: 115000, // $1,150.00
+      totalNetSellerCents: 100050, // 87% of $1,150 = $1,000.50
+      costBasisCoveredMarketCents: 100000,
+      totalCostBasisCents: 80000,
+      unrealizedGainCents: 20000, // +$200.00
+      unrealizedGainPct: 25,
+      pricedWithCostCount: 1,
+    });
+  });
+
+  it('exports RFC-4180 compliant CSV with escaped commas and quotes', () => {
+    const prod = makeMockProduct({
+      slug: 'ltr-box',
+      name: 'The Lord of the Rings, "Special" Collector Box',
+      setName: 'Tales of Middle-earth',
+      setCode: 'LTR',
+      latestTcgMarketCents: 60000,
+      latestEbayMarketCents: 58000,
+    });
+
+    const csv = formatMyBoxesCsv(
+      [{ slug: 'ltr-box', qty: 1, costCents: 50000, addedAt: '2026-12-01' }],
+      new Map([[prod.slug, prod]])
+    );
+
+    const lines = csv.split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('Product,Set,Set Code,Type,Qty');
+    expect(lines[1]).toContain('"The Lord of the Rings, ""Special"" Collector Box"');
+    expect(lines[1]).toContain('600.00,580.00,600.00,522.00,100.00,20.0');
+  });
+});

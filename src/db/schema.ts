@@ -313,7 +313,11 @@ export type SealedProductType =
   | 'collector_box'
   | 'collector_pack'
   | 'collector_case'
-  | 'omega_box';
+  | 'omega_box'
+  | 'play_box'
+  | 'set_box'
+  | 'draft_box'
+  | 'gift_bundle';
 
 export type SealedLanguage = 'en' | 'ja' | 'other';
 

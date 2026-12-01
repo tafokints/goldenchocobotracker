@@ -11,8 +11,19 @@ export interface SealedClassification {
   packsPerUnit: number;
 }
 
-const EXCLUDED_NAME_PATTERN =
-  /\b(sample|empty|art card|promotional|promo pack|theme booster|set booster|play booster|draft booster|jumpstart|bundle|gift bundle|commander deck|starter kit|prerelease|scene box|fat pack|display case empty|wrapper)\b/i;
+const EXCLUDED_COLLECTOR_NAME_PATTERN =
+  /\b(sample|empty|art card|promotional|promo pack|theme booster|set booster|play booster|draft booster|jumpstart|bundle|gift bundle|commander deck|commander decks|starter kit|prerelease|scene box|fat pack|display case empty|wrapper)\b/i;
+
+const EXCLUDED_BOOSTER_BOX_NAME_PATTERN =
+  /\b(sample|empty|art card|promotional|promo pack|theme booster|jumpstart|bundle|gift bundle|commander deck|commander decks|starter kit|prerelease|scene box|fat pack|display case empty|wrapper|case|minimal packaging|hanger|sleeved|omega|beyond booster|epilogue booster|value booster|welcome booster|box topper|clue edition)\b/i;
+
+export const COLLECTOR_ERA_MIN_RELEASE_DATE = '2019-10-01';
+
+export function isBoosterBoxType(
+  type: SealedProductType
+): type is 'play_box' | 'set_box' | 'draft_box' {
+  return type === 'play_box' || type === 'set_box' || type === 'draft_box';
+}
 
 export function slugifySealedProduct(input: string): string {
   return input
@@ -41,14 +52,10 @@ export function classifySealedProduct(input: {
   category?: string | null;
   subtype?: string | null;
   packCountHint?: number | null;
+  releaseDate?: string | null;
 }): SealedClassification | null {
   const name = input.name.trim();
   if (!name) return null;
-
-  const isCollectorSubtype = input.subtype?.toLowerCase() === 'collector';
-  const hasCollectorInName = /\bcollector\b/i.test(name);
-  if (!isCollectorSubtype && !hasCollectorInName) return null;
-  if (EXCLUDED_NAME_PATTERN.test(name)) return null;
 
   // Determine language
   let language: SealedLanguage = 'en';
@@ -67,46 +74,119 @@ export function classifySealedProduct(input: {
     ? 'special_edition'
     : 'standard';
 
-  // Determine productType & default packsPerUnit
   const cat = (input.category || '').toLowerCase();
+  const sub = (input.subtype || '').toLowerCase();
   const hint =
     typeof input.packCountHint === 'number' && input.packCountHint > 0
       ? Math.round(input.packCountHint)
       : null;
 
-  if (/\bomega\b/i.test(name)) {
+  const isPreCollectorEra =
+    typeof input.releaseDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(input.releaseDate) &&
+    input.releaseDate < COLLECTOR_ERA_MIN_RELEASE_DATE;
+
+  // 1. Gift / Finish Line / Collector-pack Bundles (English, 2019-10-01+)
+  if (
+    /\b(gift bundle|gift edition bundle|finish line bundle|chocobo bundle)\b/i.test(name) &&
+    !/\b(case|empty|sample|wrapper)\b/i.test(name)
+  ) {
+    if (language !== 'en' || isPreCollectorEra) return null;
     return {
-      productType: 'omega_box',
-      language,
+      productType: 'gift_bundle',
+      language: 'en',
       edition,
-      packsPerUnit: hint ?? 1,
+      packsPerUnit: hint ?? 9,
     };
   }
 
-  if (cat === 'booster_case' || /\bcase\b/i.test(name)) {
+  // 2. Collector Ecosystem (Boxes, Cases, Packs, Omega across EN/JP/Intl)
+  const isCollectorSubtype = sub === 'collector';
+  const hasCollectorInName = /\bcollector\b/i.test(name);
+  if (isCollectorSubtype || hasCollectorInName) {
+    if (EXCLUDED_COLLECTOR_NAME_PATTERN.test(name)) return null;
+
+    if (/\bomega\b/i.test(name)) {
+      return {
+        productType: 'omega_box',
+        language,
+        edition,
+        packsPerUnit: hint ?? 1,
+      };
+    }
+
+    if (cat === 'booster_case' || /\bcase\b/i.test(name)) {
+      return {
+        productType: 'collector_case',
+        language,
+        edition,
+        packsPerUnit: hint ?? 72,
+      };
+    }
+
+    if (cat === 'booster_box' || /\b(box|display)\b/i.test(name)) {
+      return {
+        productType: 'collector_box',
+        language,
+        edition,
+        packsPerUnit: hint ?? 12,
+      };
+    }
+
+    if (cat === 'booster_pack' || /\b(pack|booster)\b/i.test(name)) {
+      return {
+        productType: 'collector_pack',
+        language,
+        edition,
+        packsPerUnit: hint ?? 1,
+      };
+    }
+
+    return null;
+  }
+
+  // 3. Flagship Non-Collector Booster Boxes: Play, Set, and Draft Displays (English, 2019-10-01+)
+  if (language !== 'en' || isPreCollectorEra) return null;
+  if (EXCLUDED_BOOSTER_BOX_NAME_PATTERN.test(name)) return null;
+  if (cat && cat !== 'booster_box') return null;
+
+  const hasExplicitBoxWord = /\b(booster box|booster display|boosters box|play box|set box|draft box)\b/i.test(
+    name
+  );
+  if (cat !== 'booster_box' && !hasExplicitBoxWord) return null;
+  if (/\b(booster pack|loose pack|single pack|sleeved booster)\b/i.test(name)) return null;
+
+  if (sub === 'play' || /\bplay booster/i.test(name)) {
     return {
-      productType: 'collector_case',
-      language,
+      productType: 'play_box',
+      language: 'en',
       edition,
-      packsPerUnit: hint ?? 72,
+      packsPerUnit: hint ?? 36,
     };
   }
 
-  if (cat === 'booster_box' || /\b(box|display)\b/i.test(name)) {
+  if (sub === 'set' || /\bset booster/i.test(name)) {
     return {
-      productType: 'collector_box',
-      language,
+      productType: 'set_box',
+      language: 'en',
       edition,
-      packsPerUnit: hint ?? 12,
+      packsPerUnit: hint ?? 30,
     };
   }
 
-  if (cat === 'booster_pack' || /\b(pack|booster)\b/i.test(name)) {
+  if (
+    sub === 'draft' ||
+    /\bdraft booster/i.test(name) ||
+    (cat === 'booster_box' &&
+      (sub === 'default' || sub === '') &&
+      typeof input.releaseDate === 'string' &&
+      input.releaseDate >= COLLECTOR_ERA_MIN_RELEASE_DATE)
+  ) {
     return {
-      productType: 'collector_pack',
-      language,
+      productType: 'draft_box',
+      language: 'en',
       edition,
-      packsPerUnit: hint ?? 1,
+      packsPerUnit: hint ?? 36,
     };
   }
 
@@ -559,19 +639,23 @@ export interface CollectorBoxIndexPoint {
   ubIdx: number | null;
   inUniverseIdx: number | null;
   serializedIdx: number | null;
+  boosterIdx: number | null;
   allMedianCents: number | null;
   ubMedianCents: number | null;
   inUniverseMedianCents: number | null;
   serializedMedianCents: number | null;
+  boosterMedianCents: number | null;
 }
 
 /**
  * Computes chain-linked equal-weighted Base-100 % Return Index AND Median price (cents)
- * across post-release English Collector Boxes for each cohort (all, ub, inUniverse, serialized).
+ * across post-release English Collector Boxes (all, ub, inUniverse, serialized) AND
+ * flagship English Booster Boxes (play_box | set_box | draft_box).
  */
 export function computeCollectorBoxIndexSeries(
   boxes: Array<{
     id: string;
+    productType?: SealedProductType;
     releaseDate: string | null;
     isUniversesBeyond: boolean;
     hasSerializedCards: boolean;
@@ -589,6 +673,7 @@ export function computeCollectorBoxIndexSeries(
     }
     return {
       id: box.id,
+      productType: box.productType ?? 'collector_box',
       isUniversesBeyond: box.isUniversesBeyond,
       hasSerializedCards: box.hasSerializedCards,
       byDate,
@@ -604,12 +689,16 @@ export function computeCollectorBoxIndexSeries(
   const dates = Array.from(allDatesSet).sort((a, b) => a.localeCompare(b));
   if (dates.length === 0) return [];
 
-  type CohortKey = 'all' | 'ub' | 'inUniverse' | 'serialized';
+  const collectorPrepared = prepared.filter((b) => b.productType === 'collector_box');
+  const boosterPrepared = prepared.filter((b) => isBoosterBoxType(b.productType));
+
+  type CohortKey = 'all' | 'ub' | 'inUniverse' | 'serialized' | 'booster';
   const cohorts: Record<CohortKey, typeof prepared> = {
-    all: prepared,
-    ub: prepared.filter((b) => b.isUniversesBeyond),
-    inUniverse: prepared.filter((b) => !b.isUniversesBeyond),
-    serialized: prepared.filter((b) => b.hasSerializedCards),
+    all: collectorPrepared,
+    ub: collectorPrepared.filter((b) => b.isUniversesBeyond),
+    inUniverse: collectorPrepared.filter((b) => !b.isUniversesBeyond),
+    serialized: collectorPrepared.filter((b) => b.hasSerializedCards),
+    booster: boosterPrepared,
   };
 
   const lastPrice = new Map<string, number>();
@@ -618,6 +707,7 @@ export function computeCollectorBoxIndexSeries(
     ub: null,
     inUniverse: null,
     serialized: null,
+    booster: null,
   };
 
   const results: CollectorBoxIndexPoint[] = [];
@@ -675,6 +765,7 @@ export function computeCollectorBoxIndexSeries(
     const ubStep = computeCohortStep('ub');
     const inUniverseStep = computeCohortStep('inUniverse');
     const serializedStep = computeCohortStep('serialized');
+    const boosterStep = computeCohortStep('booster');
 
     results.push({
       date,
@@ -682,10 +773,12 @@ export function computeCollectorBoxIndexSeries(
       ubIdx: ubStep.idx,
       inUniverseIdx: inUniverseStep.idx,
       serializedIdx: serializedStep.idx,
+      boosterIdx: boosterStep.idx,
       allMedianCents: allStep.medianCents,
       ubMedianCents: ubStep.medianCents,
       inUniverseMedianCents: inUniverseStep.medianCents,
       serializedMedianCents: serializedStep.medianCents,
+      boosterMedianCents: boosterStep.medianCents,
     });
   }
 
@@ -698,6 +791,10 @@ export interface CollectorMathSummary {
   tcgVsEbaySpreadPct: number | null;
   boxVsPackSavingsPct: number | null;
   caseVsBoxSpreadPct: number | null;
+  collectorToBoosterRatio: number | null;
+  pairedBoxLabel: string | null;
+  pairedBoxPriceCents: number | null;
+  pairedBoxSlug: string | null;
 }
 
 export function computeCollectorMath(input: {
@@ -707,6 +804,15 @@ export function computeCollectorMath(input: {
   packsPerUnit: number;
   siblingPackPriceCents?: number | null;
   siblingBoxPriceCents?: number | null;
+  pairedBoosterBox?: {
+    priceCents: number | null;
+    label: string;
+    slug: string;
+  } | null;
+  pairedCollectorBox?: {
+    priceCents: number | null;
+    slug: string;
+  } | null;
   productType: SealedProductType;
 }): CollectorMathSummary {
   const pricePerPackCents =
@@ -748,17 +854,266 @@ export function computeCollectorMath(input: {
       Math.round(((input.primaryPriceCents - sixBoxesCost) / sixBoxesCost) * 1000) / 10;
   }
 
+  let collectorToBoosterRatio: number | null = null;
+  let pairedBoxLabel: string | null = null;
+  let pairedBoxPriceCents: number | null = null;
+  let pairedBoxSlug: string | null = null;
+
+  if (
+    input.productType === 'collector_box' &&
+    input.primaryPriceCents &&
+    input.pairedBoosterBox?.priceCents &&
+    input.pairedBoosterBox.priceCents > 0
+  ) {
+    collectorToBoosterRatio =
+      Math.round((input.primaryPriceCents / input.pairedBoosterBox.priceCents) * 10) / 10;
+    pairedBoxLabel = input.pairedBoosterBox.label;
+    pairedBoxPriceCents = input.pairedBoosterBox.priceCents;
+    pairedBoxSlug = input.pairedBoosterBox.slug;
+  } else if (
+    isBoosterBoxType(input.productType) &&
+    input.primaryPriceCents &&
+    input.primaryPriceCents > 0 &&
+    input.pairedCollectorBox?.priceCents &&
+    input.pairedCollectorBox.priceCents > 0
+  ) {
+    collectorToBoosterRatio =
+      Math.round((input.pairedCollectorBox.priceCents / input.primaryPriceCents) * 10) / 10;
+    pairedBoxLabel = 'Collector Box';
+    pairedBoxPriceCents = input.pairedCollectorBox.priceCents;
+    pairedBoxSlug = input.pairedCollectorBox.slug;
+  }
+
   return {
     pricePerPackCents,
     tcgVsEbaySpreadCents,
     tcgVsEbaySpreadPct,
     boxVsPackSavingsPct,
     caseVsBoxSpreadPct,
+    collectorToBoosterRatio,
+    pairedBoxLabel,
+    pairedBoxPriceCents,
+    pairedBoxSlug,
   };
+}
+
+export const NET_SELLER_PAYOUT_MULTIPLIER = 0.87;
+
+/**
+ * Estimates net seller take-home in cents after standard ~13% TCGplayer/eBay marketplace fees.
+ */
+export function computeNetSellerCents(cents: number | null | undefined): number | null {
+  if (cents === null || cents === undefined || !Number.isFinite(cents) || cents <= 0) {
+    return null;
+  }
+  return Math.round(cents * NET_SELLER_PAYOUT_MULTIPLIER);
+}
+
+export type LiquidityTier = 'high' | 'moderate' | 'thin';
+
+export interface LiquidityInfo {
+  tier: LiquidityTier;
+  label: string;
+  detail: string;
+}
+
+export function computeLiquidityInfo(input: {
+  salesVolume: number | null;
+  tcgLowCents: number | null;
+  tcgMarketCents: number | null;
+}): LiquidityInfo {
+  const { salesVolume, tcgLowCents, tcgMarketCents } = input;
+  const lowGapRatio =
+    tcgLowCents && tcgMarketCents && tcgMarketCents > 0
+      ? Math.abs(tcgMarketCents - tcgLowCents) / tcgMarketCents
+      : null;
+
+  if (
+    (salesVolume !== null && salesVolume >= 15) ||
+    (salesVolume === null && lowGapRatio !== null && lowGapRatio <= 0.08)
+  ) {
+    return {
+      tier: 'high',
+      label: 'Active Liquidity',
+      detail:
+        salesVolume !== null
+          ? `${salesVolume} recent tracked sales · tight market depth`
+          : 'Tight TCG Low-to-Market spread (≤8%)',
+    };
+  }
+
+  if (
+    (salesVolume !== null && salesVolume >= 4) ||
+    (salesVolume === null && lowGapRatio !== null && lowGapRatio <= 0.18)
+  ) {
+    return {
+      tier: 'moderate',
+      label: 'Moderate Volume',
+      detail:
+        salesVolume !== null
+          ? `${salesVolume} recent tracked sales`
+          : 'Moderate TCG Low-to-Market spread',
+    };
+  }
+
+  return {
+    tier: 'thin',
+    label: 'Thin Market',
+    detail:
+      salesVolume !== null
+        ? `${salesVolume} recent tracked sales · verify live asks before overpaying`
+        : 'Wide or sparse listing depth · check recent comps',
+  };
+}
+
+export interface TopHitsSummary {
+  hitCount: number;
+  top5SumCents: number;
+  topNonSerializedHitCents: number | null;
+  top5ToBoxRatioPct: number | null;
+}
+
+export function computeTopHitsSummary(
+  topHits: Array<{ marketCents: number; isSerialized?: boolean }>,
+  boxPriceCents: number | null
+): TopHitsSummary | null {
+  const valid = topHits
+    .filter((h) => Number.isFinite(h.marketCents) && h.marketCents > 0)
+    .slice(0, 5);
+  if (valid.length === 0) return null;
+
+  const top5SumCents = valid.reduce((sum, h) => sum + Math.round(h.marketCents), 0);
+  const nonSerialized = valid.filter((h) => !h.isSerialized);
+  const topNonSerializedHitCents =
+    nonSerialized.length > 0
+      ? Math.max(...nonSerialized.map((h) => Math.round(h.marketCents)))
+      : null;
+  const top5ToBoxRatioPct =
+    boxPriceCents && boxPriceCents > 0
+      ? Math.round((top5SumCents / boxPriceCents) * 1000) / 10
+      : null;
+
+  return {
+    hitCount: valid.length,
+    top5SumCents,
+    topNonSerializedHitCents,
+    top5ToBoxRatioPct,
+  };
+}
+
+/**
+ * Downsamples sorted snapshot history to a compact array of cent values (default max 14 points
+ * across the trailing 90 days, falling back to full history if sparse) for inline SVG sparklines.
+ */
+export function downsampleSparkline(
+  snapshots: SnapshotPoint[],
+  maxPoints = 14,
+  windowDays = 90
+): number[] {
+  const valid = snapshots
+    .filter((s) => s.marketCents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate))
+    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+
+  if (valid.length < 2 || maxPoints < 2) {
+    return valid.map((v) => v.marketCents);
+  }
+
+  const latestIso = valid[valid.length - 1].snapshotDate;
+  const cutoffIso = shiftIsoDate(latestIso, -windowDays);
+  const windowed = valid.filter((s) => s.snapshotDate >= cutoffIso);
+  const source = windowed.length >= 3 ? windowed : valid;
+
+  if (source.length <= maxPoints) {
+    return source.map((s) => s.marketCents);
+  }
+
+  const sampled: number[] = [];
+  const lastIdx = source.length - 1;
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = Math.round((i * lastIdx) / (maxPoints - 1));
+    sampled.push(source[idx].marketCents);
+  }
+  return sampled;
+}
+
+const SET_QUERY_ALIASES: Record<string, string[]> = {
+  ff: ['fin', 'final fantasy'],
+  finalfantasy: ['fin', 'final fantasy'],
+  chocobo: ['fin', 'final fantasy'],
+  lotr: ['ltr', 'lord of the rings'],
+  ltr: ['ltr', 'lord of the rings'],
+  ring: ['ltr', 'lord of the rings'],
+  '40k': ['40k', 'warhammer'],
+  wh40k: ['40k', 'warhammer'],
+  warhammer: ['40k', 'warhammer'],
+  mh3: ['mh3', 'modern horizons 3'],
+  mh2: ['mh2', 'modern horizons 2'],
+  blb: ['blb', 'bloomburrow'],
+  dsk: ['dsk', 'duskmourn'],
+  woe: ['woe', 'wilds of eldraine'],
+  eld: ['eld', 'throne of eldraine'],
+  lci: ['lci', 'lost caverns of ixalan'],
+  cmm: ['cmm', 'commander masters'],
+  '2x2': ['2x2', 'double masters 2022'],
+  '2xm': ['2xm', 'double masters'],
+  rvr: ['rvr', 'ravnica remastered'],
+  dmr: ['dmr', 'dominaria remastered'],
+  inr: ['inr', 'innistrad remastered'],
+  pip: ['pip', 'fallout'],
+  who: ['who', 'doctor who'],
+  acr: ['acr', 'assassins creed'],
+  tdm: ['tdm', 'tarkir dragonstorm'],
+  fdn: ['fdn', 'foundations'],
+  dft: ['dft', 'aetherdrift'],
+  mkm: ['mkm', 'murders at karlov manor'],
+  otj: ['otj', 'outlaws of thunder junction'],
+  neo: ['neo', 'kamigawa neon dynasty'],
+  one: ['one', 'phyrexia all will be one'],
+  mom: ['mom', 'march of the machine'],
+  bro: ['bro', 'brothers war'],
+  eoe: ['eoe', 'edge of eternities'],
+  tla: ['tla', 'avatar'],
+};
+
+export function matchesBoxQuery(
+  product: {
+    name: string;
+    setName: string;
+    setCode: string;
+    serializedNote?: string | null;
+  },
+  rawQuery: string
+): boolean {
+  const cleaned = rawQuery.trim().toLowerCase();
+  if (!cleaned) return true;
+
+  const haystack = `${product.name} ${product.setName} ${product.setCode} ${
+    product.serializedNote ?? ''
+  }`
+    .toLowerCase()
+    .replace(/['’]/g, '');
+
+  const tokens = cleaned
+    .replace(/['’]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  return tokens.every((token) => {
+    if (haystack.includes(token)) return true;
+    const aliases = SET_QUERY_ALIASES[token];
+    if (aliases) {
+      return aliases.some((alias) => haystack.includes(alias));
+    }
+    return false;
+  });
 }
 
 export const SEALED_PRODUCT_TYPE_LABELS: Record<SealedProductType, string> = {
   collector_box: 'Collector Box',
+  play_box: 'Play Box',
+  set_box: 'Set Box',
+  draft_box: 'Draft Box',
+  gift_bundle: 'Gift Bundle',
   collector_pack: 'Single Pack',
   collector_case: 'Sealed Case',
   omega_box: 'Omega Box',

@@ -32,7 +32,7 @@ const RANGE_DAYS: Record<Exclude<TimeRange, 'ALL'>, number> = {
   '1Y': 365,
 };
 
-const LINE_COLORS = ['#e0b341', '#f97316', '#38bdf8', '#c084fc'] as const;
+const LINE_COLORS = ['#ff5a1f', '#3b82f6', '#10b981', '#a855f7'] as const;
 const MAX_BOXES = 4;
 
 export interface BoxOption {
@@ -407,20 +407,20 @@ export default function BoxComparator({
           <div className="h-72 sm:h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 10, right: 14, left: 4, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(212,175,55,0.12)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis
                   dataKey="ts"
                   type="number"
                   scale="time"
                   domain={['dataMin', 'dataMax']}
                   tickFormatter={(val: number) => formatTickTs(val, spansMultipleYears)}
-                  stroke="rgba(245,235,214,0.45)"
-                  tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+                  stroke="rgba(255,255,255,0.18)"
+                  tick={{ fontSize: 11, fill: '#8a929e' }}
                   minTickGap={28}
                 />
                 <YAxis
-                  stroke="rgba(245,235,214,0.45)"
-                  tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+                  stroke="rgba(255,255,255,0.18)"
+                  tick={{ fontSize: 11, fill: '#8a929e' }}
                   tickFormatter={(val: number) =>
                     mode === 'return'
                       ? `${val > 0 ? '+' : ''}${Math.round(val)}%`
@@ -434,17 +434,18 @@ export default function BoxComparator({
                 {mode === 'return' && (
                   <ReferenceLine
                     y={0}
-                    stroke="rgba(245,235,214,0.25)"
+                    stroke="rgba(255,255,255,0.16)"
                     strokeDasharray="4 4"
                   />
                 )}
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#16130e',
-                    border: '1px solid rgba(212,175,55,0.35)',
-                    borderRadius: '0.5rem',
-                    color: '#f5ebd6',
+                    backgroundColor: '#090b0e',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    borderRadius: '0.75rem',
+                    color: '#f4f5f8',
                     fontSize: '12px',
+                    boxShadow: '0 14px 32px rgba(0,0,0,0.75)',
                   }}
                   labelFormatter={(label) => {
                     const num = typeof label === 'number' ? label : Number(label);
@@ -492,7 +493,7 @@ export default function BoxComparator({
 
       {/* Side-by-Side Comparison Table */}
       {initialProducts.length > 0 && (
-        <section className="overflow-x-auto rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75">
+        <section className="neon-bento overflow-x-auto rounded-2xl">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-chocobo-gold/15">

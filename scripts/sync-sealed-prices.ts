@@ -94,7 +94,7 @@ async function fetchPriceChartingRows() {
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
-    if (!line || !/collector/i.test(line)) continue;
+    if (!line || !/collector|booster|bundle|display/i.test(line)) continue;
     const row = parsePriceChartingRow(headerIndex, parseCsvLine(line));
     if (!row) continue;
 

@@ -8,12 +8,18 @@ import {
   computeCalendarYearPerformance,
   computeCollectorBoxIndexSeries,
   computeCollectorMath,
+  computeLiquidityInfo,
   computeMsrpMultiple,
+  computeNetSellerCents,
   computeOneYearChangePct,
   computePriceMetrics,
   computeReleaseYearCohorts,
+  computeTopHitsSummary,
+  downsampleSparkline,
   formatSiblingVariantLabel,
   getPrintStatus,
+  isBoosterBoxType,
+  matchesBoxQuery,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
@@ -98,7 +104,91 @@ describe('sealed-pricing', () => {
     expect(
       classifySealedProduct({ name: 'Commander Collector Booster Sample Pack' })
     ).toBeNull();
-    expect(classifySealedProduct({ name: 'Final Fantasy Play Booster Box' })).toBeNull();
+    expect(
+      classifySealedProduct({ name: 'Final Fantasy Play Booster Pack', category: 'booster_pack' })
+    ).toBeNull();
+    expect(
+      classifySealedProduct({ name: 'Final Fantasy Bundle', category: 'bundle' })
+    ).toBeNull();
+    expect(
+      classifySealedProduct({ name: 'Final Fantasy Play Booster Box Case', category: 'booster_case' })
+    ).toBeNull();
+    expect(
+      classifySealedProduct({
+        name: 'War of the Spark Booster Box',
+        category: 'booster_box',
+        subtype: 'draft',
+        releaseDate: '2019-05-03',
+      })
+    ).toBeNull();
+    expect(
+      classifySealedProduct({
+        name: 'Final Fantasy Play Booster Box (Japanese)',
+        category: 'booster_box',
+        subtype: 'play',
+        releaseDate: '2025-06-13',
+      })
+    ).toBeNull();
+
+    // Included 2019+ English Play, Set, Draft Booster Boxes & Gift Bundles
+    expect(
+      classifySealedProduct({
+        name: 'Final Fantasy Play Booster Box',
+        category: 'booster_box',
+        subtype: 'play',
+        packCountHint: 36,
+        releaseDate: '2025-06-13',
+      })
+    ).toEqual({
+      productType: 'play_box',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 36,
+    });
+
+    expect(
+      classifySealedProduct({
+        name: 'Commander Masters Set Booster Box',
+        category: 'booster_box',
+        subtype: 'set',
+        packCountHint: 24,
+        releaseDate: '2023-08-04',
+      })
+    ).toEqual({
+      productType: 'set_box',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 24,
+    });
+
+    expect(
+      classifySealedProduct({
+        name: 'Throne of Eldraine Booster Box',
+        category: 'booster_box',
+        subtype: 'default',
+        releaseDate: '2019-10-04',
+      })
+    ).toEqual({
+      productType: 'draft_box',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 36,
+    });
+
+    expect(
+      classifySealedProduct({
+        name: 'Final Fantasy Gift Bundle',
+        category: 'bundle',
+        subtype: 'gift_bundle',
+        packCountHint: 10,
+        releaseDate: '2025-06-27',
+      })
+    ).toEqual({
+      productType: 'gift_bundle',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 10,
+    });
   });
 
   it('parses RFC-4180 CSV lines and PriceCharting sealed rows accurately', () => {
@@ -476,6 +566,17 @@ describe('sealed-pricing', () => {
           { snapshotDate: '2024-12-01', marketCents: 72000 }, // +20%
         ],
       },
+      {
+        id: 'play-1',
+        productType: 'play_box',
+        releaseDate: '2024-06-01',
+        isUniversesBeyond: true,
+        hasSerializedCards: false,
+        snapshots: [
+          { snapshotDate: '2024-06-01', marketCents: 14000 },
+          { snapshotDate: '2024-12-01', marketCents: 15400 }, // +10%
+        ],
+      },
     ]);
 
     expect(series).toHaveLength(3);
@@ -485,10 +586,12 @@ describe('sealed-pricing', () => {
       ubIdx: null,
       inUniverseIdx: 100,
       serializedIdx: null,
+      boosterIdx: null,
       allMedianCents: 20000,
       ubMedianCents: null,
       inUniverseMedianCents: 20000,
       serializedMedianCents: null,
+      boosterMedianCents: null,
     });
     expect(series[1]).toEqual({
       date: '2024-06-01',
@@ -496,10 +599,12 @@ describe('sealed-pricing', () => {
       ubIdx: 100,
       inUniverseIdx: 120,
       serializedIdx: 100,
+      boosterIdx: 100,
       allMedianCents: 42000, // median([24000, 60000])
       ubMedianCents: 60000,
       inUniverseMedianCents: 24000,
       serializedMedianCents: 60000,
+      boosterMedianCents: 14000,
     });
     // Step 2024-06-01 -> 2024-12-01: iu-1 +25%, ub-ser-1 +20% -> avg +22.5% -> 120 * 1.225 = 147
     expect(series[2]).toEqual({
@@ -508,10 +613,85 @@ describe('sealed-pricing', () => {
       ubIdx: 120,
       inUniverseIdx: 150,
       serializedIdx: 120,
+      boosterIdx: 110,
       allMedianCents: 51000, // median([30000, 72000])
       ubMedianCents: 72000,
       inUniverseMedianCents: 30000,
       serializedMedianCents: 72000,
+      boosterMedianCents: 15400,
     });
+  });
+
+  it('computes net seller payout, liquidity confidence, chase coverage, sparklines, and set aliases', () => {
+    expect(isBoosterBoxType('play_box')).toBe(true);
+    expect(isBoosterBoxType('set_box')).toBe(true);
+    expect(isBoosterBoxType('draft_box')).toBe(true);
+    expect(isBoosterBoxType('collector_box')).toBe(false);
+
+    expect(computeNetSellerCents(100000)).toBe(87000);
+    expect(computeNetSellerCents(null)).toBeNull();
+
+    const ratioMath = computeCollectorMath({
+      primaryPriceCents: 48000,
+      tcgMarketCents: 48000,
+      ebayMarketCents: 46000,
+      packsPerUnit: 12,
+      pairedBoosterBox: {
+        priceCents: 15000,
+        label: 'Play Box',
+        slug: 'final-fantasy-play-booster-box',
+      },
+      productType: 'collector_box',
+    });
+    expect(ratioMath.collectorToBoosterRatio).toBe(3.2);
+    expect(ratioMath.pairedBoxLabel).toBe('Play Box');
+    expect(ratioMath.pairedBoxSlug).toBe('final-fantasy-play-booster-box');
+
+    expect(
+      computeLiquidityInfo({ salesVolume: 22, tcgLowCents: 45000, tcgMarketCents: 48000 }).tier
+    ).toBe('high');
+    expect(
+      computeLiquidityInfo({ salesVolume: 6, tcgLowCents: 40000, tcgMarketCents: 48000 }).tier
+    ).toBe('moderate');
+    expect(
+      computeLiquidityInfo({ salesVolume: 1, tcgLowCents: 35000, tcgMarketCents: 50000 }).tier
+    ).toBe('thin');
+
+    const hits = computeTopHitsSummary(
+      [
+        { marketCents: 150000, isSerialized: true },
+        { marketCents: 30000, isSerialized: false },
+        { marketCents: 20000, isSerialized: false },
+      ],
+      50000
+    );
+    expect(hits).toEqual({
+      hitCount: 3,
+      top5SumCents: 200000,
+      topNonSerializedHitCents: 30000,
+      top5ToBoxRatioPct: 400,
+    });
+
+    const spark = downsampleSparkline(
+      Array.from({ length: 30 }, (_, idx) => ({
+        snapshotDate: `2026-11-${String(idx + 1).padStart(2, '0')}`,
+        marketCents: 10000 + idx * 100,
+      })),
+      10,
+      90
+    );
+    expect(spark).toHaveLength(10);
+    expect(spark[0]).toBe(10000);
+    expect(spark[spark.length - 1]).toBe(12900);
+
+    const ffBox = {
+      name: 'Final Fantasy Collector Booster Box',
+      setName: 'Final Fantasy',
+      setCode: 'FIN',
+      serializedNote: 'Golden Chocobo /77',
+    };
+    expect(matchesBoxQuery(ffBox, 'ff collector')).toBe(true);
+    expect(matchesBoxQuery(ffBox, 'chocobo')).toBe(true);
+    expect(matchesBoxQuery(ffBox, 'lotr')).toBe(false);
   });
 });

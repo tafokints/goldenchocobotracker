@@ -1,4 +1,5 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { unstable_cache } from 'next/cache';
 import {
   getDb,
   hasDatabaseEnv,
@@ -20,11 +21,16 @@ import {
   computeCollectorMath,
   computeOneYearChangePct,
   computeReleaseYearCohorts,
+  downsampleSparkline,
+  isBoosterBoxType,
+  SEALED_PRODUCT_TYPE_LABELS,
   type CalendarYearPerformance,
   type CollectorBoxIndexPoint,
   type CollectorMathSummary,
   type ReleaseYearCohort,
 } from './sealed-pricing';
+
+export const SEALED_BOXES_CACHE_TAG = 'sealed-boxes';
 
 export interface SealedProductRecord {
   id: string;
@@ -57,6 +63,7 @@ export interface SealedProductRecord {
   change30dPct: number | null;
   change90dPct: number | null;
   change1yPct?: number | null;
+  sparklineCents?: number[];
   allTimeHighCents: number | null;
   allTimeLowCents: number | null;
   lastSyncedAt: string | null;
@@ -215,11 +222,17 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
     return {
       ...p,
       change1yPct: snaps ? computeOneYearChangePct(snaps) : null,
+      sparklineCents: snaps ? downsampleSparkline(snaps, 14, 90) : [],
     };
   });
 
   const enBoxes = enrichedProducts.filter(
     (p) => p.productType === 'collector_box' && p.language === 'en'
+  );
+  const enIndexBoxes = enrichedProducts.filter(
+    (p) =>
+      p.language === 'en' &&
+      (p.productType === 'collector_box' || isBoosterBoxType(p.productType))
   );
 
   const calendarYears = computeCalendarYearPerformance(
@@ -242,8 +255,9 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
   );
 
   const indexSeries = computeCollectorBoxIndexSeries(
-    enBoxes.map((b) => ({
+    enIndexBoxes.map((b) => ({
       id: b.id,
+      productType: b.productType,
       releaseDate: b.releaseDate,
       isUniversesBeyond: b.isUniversesBeyond,
       hasSerializedCards: b.hasSerializedCards,
@@ -397,12 +411,20 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
   const siblingPack =
     matchingPacks.find((s) => !/minimal packaging|hanger|omega/i.test(s.name)) ??
     matchingPacks[0];
-  const siblingBox = siblings.find(
-    (s) =>
-      s.productType === 'collector_box' &&
-      s.language === product.language &&
-      s.edition === product.edition
-  );
+  const siblingBox =
+    siblings.find(
+      (s) =>
+        s.productType === 'collector_box' &&
+        s.language === product.language &&
+        s.edition === product.edition
+    ) ??
+    siblings.find((s) => s.productType === 'collector_box' && s.language === 'en');
+
+  // Prefer English Play Box -> Set Box -> Draft Box when pairing against Collector Box
+  const boosterPriority: SealedProductType[] = ['play_box', 'set_box', 'draft_box'];
+  const pairedBooster = boosterPriority
+    .map((t) => siblings.find((s) => s.productType === t && s.language === 'en'))
+    .find((s): s is SealedProductRecord => Boolean(s));
 
   const math = computeCollectorMath({
     primaryPriceCents: product.latestTcgMarketCents ?? product.latestEbayMarketCents,
@@ -411,6 +433,20 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
     packsPerUnit: product.packsPerUnit,
     siblingPackPriceCents: siblingPack?.latestTcgMarketCents ?? siblingPack?.latestEbayMarketCents,
     siblingBoxPriceCents: siblingBox?.latestTcgMarketCents ?? siblingBox?.latestEbayMarketCents,
+    pairedBoosterBox: pairedBooster
+      ? {
+          priceCents:
+            pairedBooster.latestTcgMarketCents ?? pairedBooster.latestEbayMarketCents,
+          label: SEALED_PRODUCT_TYPE_LABELS[pairedBooster.productType],
+          slug: pairedBooster.slug,
+        }
+      : null,
+    pairedCollectorBox: siblingBox
+      ? {
+          priceCents: siblingBox.latestTcgMarketCents ?? siblingBox.latestEbayMarketCents,
+          slug: siblingBox.slug,
+        }
+      : null,
     productType: product.productType,
   });
 
@@ -519,14 +555,27 @@ export async function getSealedProductsForComparison(slugs: string[]): Promise<{
 
   const allProducts = await listSealedProducts();
   const allEnBoxes = allProducts
-    .filter((p) => p.productType === 'collector_box' && p.language === 'en')
-    .map((p) => ({
-      slug: p.slug,
-      name: p.name,
-      setName: `${p.setName}${p.edition === 'special_edition' ? ' (Special Edition)' : ''}`,
-      setCode: p.setCode,
-      latestTcgMarketCents: p.latestTcgMarketCents,
-    }));
+    .filter(
+      (p) =>
+        p.language === 'en' &&
+        (p.productType === 'collector_box' ||
+          isBoosterBoxType(p.productType) ||
+          p.productType === 'gift_bundle')
+    )
+    .map((p) => {
+      const editionSuffix = p.edition === 'special_edition' ? ' (Special Edition)' : '';
+      const typeSuffix =
+        p.productType === 'collector_box'
+          ? ''
+          : ` · ${SEALED_PRODUCT_TYPE_LABELS[p.productType]}`;
+      return {
+        slug: p.slug,
+        name: p.name,
+        setName: `${p.setName}${editionSuffix}${typeSuffix}`,
+        setCode: p.setCode,
+        latestTcgMarketCents: p.latestTcgMarketCents ?? p.latestEbayMarketCents,
+      };
+    });
 
   const uniqueSlugs = Array.from(new Set(slugs.map((s) => s.trim()).filter(Boolean))).slice(0, 6);
   const bySlug = new Map(allProducts.map((p) => [p.slug, p]));
@@ -571,4 +620,156 @@ export async function getSealedProductsForComparison(slugs: string[]): Promise<{
   });
 
   return { products, seriesBySlug, allEnBoxes };
+}
+
+export interface QuickSearchBoxItem {
+  slug: string;
+  name: string;
+  setName: string;
+  setCode: string;
+  productType: SealedProductType;
+  language: SealedLanguage;
+  edition: SealedEdition;
+  serializedNote: string | null;
+  primaryPriceCents: number | null;
+  change30dPct: number | null;
+}
+
+export interface HubBoxMoverItem {
+  slug: string;
+  name: string;
+  setName: string;
+  setCode: string;
+  productType: SealedProductType;
+  primaryPriceCents: number | null;
+  pctChange: number;
+}
+
+export interface HubBoxMoversSummary {
+  totalSkus: number;
+  collectorBoxCount: number;
+  boosterBoxCount: number;
+  medianCollectorCents: number | null;
+  medianBoosterCents: number | null;
+  moverWindow: '30D' | '90D';
+  topGainer: HubBoxMoverItem | null;
+  topDip: HubBoxMoverItem | null;
+}
+
+function medianSortedCents(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+const getCachedQuickSearchBoxes = unstable_cache(
+  async (): Promise<QuickSearchBoxItem[]> => {
+    if (!hasDatabaseEnv()) return [];
+    const products = await listSealedProducts();
+    return products.map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      setName: p.setName,
+      setCode: p.setCode,
+      productType: p.productType,
+      language: p.language,
+      edition: p.edition,
+      serializedNote: p.serializedNote,
+      primaryPriceCents: p.latestTcgMarketCents ?? p.latestEbayMarketCents,
+      change30dPct: p.change30dPct,
+    }));
+  },
+  ['sealed-quick-search-boxes-v1'],
+  { revalidate: 3600, tags: [SEALED_BOXES_CACHE_TAG] }
+);
+
+export async function getQuickSearchBoxes(): Promise<QuickSearchBoxItem[]> {
+  try {
+    return await getCachedQuickSearchBoxes();
+  } catch {
+    return [];
+  }
+}
+
+const getCachedHubBoxMoversSummary = unstable_cache(
+  async (): Promise<HubBoxMoversSummary | null> => {
+    if (!hasDatabaseEnv()) return null;
+    const products = await listSealedProducts();
+    if (products.length === 0) return null;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const enCollectorBoxes = products.filter(
+      (p) => p.productType === 'collector_box' && p.language === 'en'
+    );
+    const enBoosterBoxes = products.filter(
+      (p) => isBoosterBoxType(p.productType) && p.language === 'en'
+    );
+
+    const collectorPrices = enCollectorBoxes
+      .map((p) => p.latestTcgMarketCents ?? p.latestEbayMarketCents)
+      .filter((v): v is number => v !== null && v > 0);
+    const boosterPrices = enBoosterBoxes
+      .map((p) => p.latestTcgMarketCents ?? p.latestEbayMarketCents)
+      .filter((v): v is number => v !== null && v > 0);
+
+    const releasedFlagship = products.filter(
+      (p) =>
+        p.language === 'en' &&
+        (p.productType === 'collector_box' || isBoosterBoxType(p.productType)) &&
+        (!p.releaseDate || p.releaseDate <= todayIso)
+    );
+
+    const pickWindow = (
+      windowLabel: '30D' | '90D',
+      getter: (p: SealedProductRecord) => number | null
+    ) => {
+      const candidates = releasedFlagship
+        .map((p) => ({ p, pct: getter(p) }))
+        .filter((x): x is { p: SealedProductRecord; pct: number } => x.pct !== null);
+      if (candidates.length === 0) return null;
+      const best = candidates.reduce((a, b) => (b.pct > a.pct ? b : a));
+      const worst = candidates.reduce((a, b) => (b.pct < a.pct ? b : a));
+      const toItem = ({ p, pct }: { p: SealedProductRecord; pct: number }): HubBoxMoverItem => ({
+        slug: p.slug,
+        name: p.name,
+        setName: p.setName,
+        setCode: p.setCode,
+        productType: p.productType,
+        primaryPriceCents: p.latestTcgMarketCents ?? p.latestEbayMarketCents,
+        pctChange: pct,
+      });
+      return {
+        moverWindow: windowLabel,
+        topGainer: toItem(best),
+        topDip: toItem(worst),
+      };
+    };
+
+    const movers =
+      pickWindow('30D', (p) => p.change30dPct) ?? pickWindow('90D', (p) => p.change90dPct);
+
+    return {
+      totalSkus: products.length,
+      collectorBoxCount: enCollectorBoxes.length,
+      boosterBoxCount: enBoosterBoxes.length,
+      medianCollectorCents: medianSortedCents(collectorPrices),
+      medianBoosterCents: medianSortedCents(boosterPrices),
+      moverWindow: movers?.moverWindow ?? '30D',
+      topGainer: movers?.topGainer ?? null,
+      topDip: movers?.topDip ?? null,
+    };
+  },
+  ['sealed-hub-box-movers-v1'],
+  { revalidate: 3600, tags: [SEALED_BOXES_CACHE_TAG] }
+);
+
+export async function getHubBoxMoversSummary(): Promise<HubBoxMoversSummary | null> {
+  try {
+    return await getCachedHubBoxMoversSummary();
+  } catch {
+    return null;
+  }
 }

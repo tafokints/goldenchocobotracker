@@ -2,9 +2,17 @@ import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
 import { eq } from 'drizzle-orm';
-import { getDb, sealedProducts, trackers, type SealedEdition, type SealedTopHit } from '../src/db';
+import {
+  getDb,
+  sealedProducts,
+  trackers,
+  type SealedEdition,
+  type SealedProductType,
+  type SealedTopHit,
+} from '../src/db';
 import {
   classifySealedProduct,
+  isBoosterBoxType,
   normalizeMatchKey,
   parseCsvLine,
   parsePriceChartingRow,
@@ -79,18 +87,44 @@ const CURATED_SERIALIZED_FALLBACK_SETS = new Set([
   'TDM',
 ]);
 
+const CURATED_BOOSTER_BOX_MSRP_CENTS: Record<string, number> = {
+  FIN: 20964,
+  TLA: 20964,
+  MH3: 25000,
+  CMM: 32000,
+  MH2: 24000,
+  LTR: 19500,
+  BLB: 16200,
+  DSK: 16200,
+  FDN: 16200,
+  TDM: 16200,
+  EOE: 16200,
+  DFT: 16200,
+  MKM: 16200,
+  OTJ: 16200,
+  WOE: 13500,
+  LCI: 13500,
+  ELD: 12000,
+};
+
 function getCuratedMsrpCents(
   setCode: string,
   edition: SealedEdition,
-  productType: 'collector_box' | 'collector_pack' | 'collector_case' | 'omega_box',
+  productType: SealedProductType,
   language: 'en' | 'ja' | 'other'
 ): number | null {
-  if (productType !== 'collector_box' || language !== 'en') return null;
-  return (
-    CURATED_COLLECTOR_BOX_MSRP_CENTS[`${setCode}:${edition}`] ??
-    CURATED_COLLECTOR_BOX_MSRP_CENTS[setCode] ??
-    null
-  );
+  if (language !== 'en') return null;
+  if (productType === 'collector_box') {
+    return (
+      CURATED_COLLECTOR_BOX_MSRP_CENTS[`${setCode}:${edition}`] ??
+      CURATED_COLLECTOR_BOX_MSRP_CENTS[setCode] ??
+      null
+    );
+  }
+  if (isBoosterBoxType(productType)) {
+    return CURATED_BOOSTER_BOX_MSRP_CENTS[setCode] ?? null;
+  }
+  return null;
 }
 
 function getCuratedSerializedNote(setCode: string, edition: SealedEdition): string | null {
@@ -127,6 +161,17 @@ interface MtgjsonSet {
 function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedProduct[]): number | null {
   const sealedContents = sp.contents?.sealed;
   if (!sealedContents || sealedContents.length === 0) return null;
+
+  if (sp.category === 'bundle' || /\bgift|finish line|chocobo bundle\b/i.test(sp.name)) {
+    const packSum = sealedContents.reduce((acc, item) => {
+      if (item.count && item.count > 0 && /booster|pack/i.test(item.name ?? '')) {
+        return acc + item.count;
+      }
+      return acc;
+    }, 0);
+    if (packSum > 0) return packSum;
+  }
+
   const first = sealedContents[0];
   if (!first?.count || first.count <= 0) return null;
 
@@ -307,7 +352,7 @@ async function fetchPriceChartingLookup(): Promise<{
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
-    if (!line || !/collector/i.test(line)) continue;
+    if (!line || !/collector|booster|bundle|display/i.test(line)) continue;
     const row = parsePriceChartingRow(headerIndex, parseCsvLine(line));
     if (!row) continue;
 
@@ -349,7 +394,7 @@ async function main() {
     setCode: string;
     setName: string;
     name: string;
-    productType: 'collector_box' | 'collector_pack' | 'collector_case' | 'omega_box';
+    productType: SealedProductType;
     language: 'en' | 'ja' | 'other';
     edition: 'standard' | 'special_edition';
     packsPerUnit: number;
@@ -369,12 +414,14 @@ async function main() {
   for (const set of sets) {
     if (!set.sealedProduct || set.sealedProduct.length === 0) continue;
     for (const sp of set.sealedProduct) {
+      const effectiveReleaseDate = sp.releaseDate || set.releaseDate || null;
       const packHint = inferPackCountHint(sp, set.sealedProduct);
       const classified = classifySealedProduct({
         name: sp.name,
         category: sp.category,
         subtype: sp.subtype,
         packCountHint: packHint,
+        releaseDate: effectiveReleaseDate,
       });
       if (!classified) continue;
 

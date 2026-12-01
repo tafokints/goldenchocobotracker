@@ -15,7 +15,7 @@ import { formatCentsUsd, type CollectorBoxIndexPoint } from '@/lib/sealed-pricin
 
 type TimeRange = '90D' | '1Y' | 'ALL';
 type ChartMode = 'index' | 'median';
-type CohortKey = 'all' | 'ub' | 'inUniverse' | 'serialized';
+type CohortKey = 'all' | 'ub' | 'inUniverse' | 'serialized' | 'booster';
 
 const RANGE_DAYS: Record<Exclude<TimeRange, 'ALL'>, number> = {
   '90D': 90,
@@ -28,11 +28,15 @@ interface CohortConfig {
   color: string;
   idxField: keyof Pick<
     CollectorBoxIndexPoint,
-    'allIdx' | 'ubIdx' | 'inUniverseIdx' | 'serializedIdx'
+    'allIdx' | 'ubIdx' | 'inUniverseIdx' | 'serializedIdx' | 'boosterIdx'
   >;
   medianField: keyof Pick<
     CollectorBoxIndexPoint,
-    'allMedianCents' | 'ubMedianCents' | 'inUniverseMedianCents' | 'serializedMedianCents'
+    | 'allMedianCents'
+    | 'ubMedianCents'
+    | 'inUniverseMedianCents'
+    | 'serializedMedianCents'
+    | 'boosterMedianCents'
   >;
 }
 
@@ -40,30 +44,37 @@ const COHORTS: CohortConfig[] = [
   {
     key: 'all',
     label: 'All Collector Boxes',
-    color: '#e0b341',
+    color: '#ff5a1f',
     idxField: 'allIdx',
     medianField: 'allMedianCents',
   },
   {
     key: 'ub',
     label: 'Universes Beyond',
-    color: '#f97316',
+    color: '#f59e0b',
     idxField: 'ubIdx',
     medianField: 'ubMedianCents',
   },
   {
     key: 'inUniverse',
     label: 'In-Universe',
-    color: '#38bdf8',
+    color: '#3b82f6',
     idxField: 'inUniverseIdx',
     medianField: 'inUniverseMedianCents',
   },
   {
     key: 'serialized',
     label: 'Serialized Sets',
-    color: '#c084fc',
+    color: '#a855f7',
     idxField: 'serializedIdx',
     medianField: 'serializedMedianCents',
+  },
+  {
+    key: 'booster',
+    label: 'Booster Boxes (Play/Set/Draft)',
+    color: '#10b981',
+    idxField: 'boosterIdx',
+    medianField: 'boosterMedianCents',
   },
 ];
 
@@ -99,6 +110,7 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
     ub: true,
     inUniverse: true,
     serialized: true,
+    booster: true,
   });
 
   const filteredPoints = useMemo(() => {
@@ -126,6 +138,7 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
       ub: false,
       inUniverse: false,
       serialized: false,
+      booster: false,
     };
     for (const c of COHORTS) {
       avail[c.key] = filteredPoints.some(
@@ -141,6 +154,7 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
       ub: null,
       inUniverse: null,
       serialized: null,
+      booster: null,
     };
 
     for (const c of COHORTS) {
@@ -179,6 +193,7 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
       ub: null,
       inUniverse: null,
       serialized: null,
+      booster: null,
     };
     for (const c of COHORTS) {
       const base = baseIdx[c.key];
@@ -206,33 +221,33 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
   return (
     <section
       aria-label="Collector Booster Box Market Index"
-      className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-4 sm:p-6 space-y-4"
+      className="neon-bento rounded-2xl p-4 sm:p-6 space-y-4"
     >
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-chocobo-gold/15 pb-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-white/[0.07] pb-3.5">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-chocobo-gold">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-chocobo-gold">
             Sealed Market Benchmark
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-chocobo-light">
-            Collector Box Market Index
+          <h2 className="text-xl sm:text-2xl font-bold text-white">
+            MTG Sealed Box Market Index
           </h2>
-          <p className="mt-0.5 text-xs text-chocobo-light/60">
+          <p className="mt-0.5 text-xs text-chocobo-muted">
             {mode === 'index'
-              ? 'Chain-linked equal-weighted return index (rebased to 100 at range start) across post-release English Collector Boxes.'
-              : 'Median TCGplayer Market box price ($) across post-release English Collector Boxes by cohort.'}
+              ? 'Chain-linked equal-weighted return index (rebased to 100 at range start) across English Collector & Booster Boxes.'
+              : 'Median TCGplayer Market box price ($) across post-release English Collector & Booster Boxes by cohort.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Mode Toggle */}
-          <div className="inline-flex rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 p-0.5 text-xs">
+          <div className="neon-recessed inline-flex rounded-full p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setMode('index')}
-              className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+              className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
                 mode === 'index'
-                  ? 'bg-chocobo-gold text-chocobo-dark'
-                  : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                  ? 'neon-pill-cobalt'
+                  : 'text-chocobo-muted hover:text-white'
               }`}
             >
               Base-100 Index
@@ -240,10 +255,10 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
             <button
               type="button"
               onClick={() => setMode('median')}
-              className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+              className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
                 mode === 'median'
-                  ? 'bg-chocobo-gold text-chocobo-dark'
-                  : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                  ? 'neon-pill-cobalt'
+                  : 'text-chocobo-muted hover:text-white'
               }`}
             >
               Median Price $
@@ -251,16 +266,16 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
           </div>
 
           {/* Timeframe Toggle */}
-          <div className="inline-flex rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 p-0.5 text-xs">
+          <div className="neon-recessed inline-flex rounded-full p-0.5 font-mono text-xs">
             {(['90D', '1Y', 'ALL'] as TimeRange[]).map((tf) => (
               <button
                 key={tf}
                 type="button"
                 onClick={() => setRange(tf)}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                className={`rounded-full px-2.5 py-1 font-medium transition-all cursor-pointer ${
                   range === tf
-                    ? 'bg-chocobo-gold text-chocobo-dark'
-                    : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                    ? 'neon-pill-ember'
+                    : 'text-chocobo-muted hover:text-white'
                 }`}
               >
                 {tf}
@@ -282,25 +297,28 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
               onClick={() => toggleCohort(c.key)}
               className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer ${
                 isOn
-                  ? 'border-white/25 bg-chocobo-dark/85 text-chocobo-light'
-                  : 'border-white/10 bg-white/5 text-chocobo-light/40'
+                  ? 'border-white/18 bg-white/[0.04] text-white'
+                  : 'border-white/[0.06] bg-white/[0.02] text-chocobo-muted/60'
               }`}
             >
               <span
-                className="h-2.5 w-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: isOn ? c.color : 'rgba(245,235,214,0.25)' }}
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{
+                  backgroundColor: isOn ? c.color : 'rgba(255,255,255,0.2)',
+                  boxShadow: isOn ? `0 0 8px ${c.color}` : undefined,
+                }}
               />
               <span>{c.label}</span>
               {ret !== null && (
                 <span
-                  className={`tabular-nums text-[11px] font-semibold ${
+                  className={`font-mono tabular-nums text-[11px] font-semibold ${
                     !isOn
-                      ? 'text-chocobo-light/35'
+                      ? 'text-white/30'
                       : ret > 0
                         ? 'text-emerald-300'
                         : ret < 0
-                          ? 'text-rose-300'
-                          : 'text-chocobo-light/60'
+                           ? 'text-rose-300'
+                          : 'text-chocobo-muted'
                   }`}
                 >
                   {ret > 0 ? '+' : ''}
@@ -316,20 +334,20 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
       <div className="h-72 sm:h-80 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 10, right: 14, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(212,175,55,0.12)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
             <XAxis
               dataKey="ts"
               type="number"
               scale="time"
               domain={['dataMin', 'dataMax']}
               tickFormatter={(val: number) => formatTickTs(val, spansMultipleYears)}
-              stroke="rgba(245,235,214,0.45)"
-              tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+              stroke="rgba(255,255,255,0.18)"
+              tick={{ fontSize: 11, fill: '#8a929e' }}
               minTickGap={28}
             />
             <YAxis
-              stroke="rgba(245,235,214,0.45)"
-              tick={{ fontSize: 11, fill: 'rgba(245,235,214,0.65)' }}
+              stroke="rgba(255,255,255,0.18)"
+              tick={{ fontSize: 11, fill: '#8a929e' }}
               tickFormatter={(val: number) =>
                 mode === 'index'
                   ? `${Math.round(val)}`
@@ -343,17 +361,18 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
             {mode === 'index' && (
               <ReferenceLine
                 y={100}
-                stroke="rgba(245,235,214,0.25)"
+                stroke="rgba(255,255,255,0.16)"
                 strokeDasharray="4 4"
               />
             )}
             <Tooltip
               contentStyle={{
-                backgroundColor: '#16130e',
-                border: '1px solid rgba(212,175,55,0.35)',
-                borderRadius: '0.5rem',
-                color: '#f5ebd6',
+                backgroundColor: '#090b0e',
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: '0.75rem',
+                color: '#f4f5f8',
                 fontSize: '12px',
+                boxShadow: '0 14px 32px rgba(0,0,0,0.75)',
               }}
               labelFormatter={(label) => {
                 const num = typeof label === 'number' ? label : Number(label);

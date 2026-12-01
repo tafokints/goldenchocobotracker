@@ -1,5 +1,6 @@
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
+import { SEALED_BOXES_CACHE_TAG } from '@/lib/sealed-store';
 
 export async function POST(request: Request) {
   const secret = process.env.REVALIDATE_SECRET?.trim();
@@ -15,6 +16,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  revalidateTag(SEALED_BOXES_CACHE_TAG);
+  revalidatePath('/');
   revalidatePath('/boxes');
   revalidatePath('/boxes/[slug]', 'page');
   revalidatePath('/golden-chocobo/stats');

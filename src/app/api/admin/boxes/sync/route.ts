@@ -1,6 +1,7 @@
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { SEALED_BOXES_CACHE_TAG } from '@/lib/sealed-store';
 
 export async function POST() {
   const session = await auth();
@@ -43,6 +44,8 @@ export async function POST() {
       'ISR cache revalidated. Set GITHUB_DISPATCH_TOKEN in Vercel to trigger the GitHub Actions sync directly from here.';
   }
 
+  revalidateTag(SEALED_BOXES_CACHE_TAG);
+  revalidatePath('/');
   revalidatePath('/boxes');
   revalidatePath('/boxes/[slug]', 'page');
   revalidatePath('/golden-chocobo/stats');

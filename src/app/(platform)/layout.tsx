@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import SiteFooter from '@/components/SiteFooter';
 import SiteHeader, { type SiteNavItem } from '@/components/SiteHeader';
+import { getQuickSearchBoxes } from '@/lib/sealed-store';
 import { SITE_BRAND_NAME } from '@/lib/site-config';
 
 const PLATFORM_NAV_ITEMS: SiteNavItem[] = [
@@ -14,7 +15,9 @@ const PLATFORM_NAV_ITEMS: SiteNavItem[] = [
 const PLATFORM_IP_NOTICE =
   'Unofficial community fan tracker — not affiliated with, endorsed, or sponsored by Wizards of the Coast, Square Enix, or Middle-earth Enterprises. Magic: The Gathering, Final Fantasy, and The Lord of the Rings are trademarks of their respective owners.';
 
-export default function PlatformLayout({ children }: { children: ReactNode }) {
+export default async function PlatformLayout({ children }: { children: ReactNode }) {
+  const quickSearchBoxes = await getQuickSearchBoxes();
+
   return (
     <div className="min-h-screen flex flex-col bg-chocobo-dark text-chocobo-light">
       <SiteHeader
@@ -22,6 +25,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
         brandHref="/"
         navItems={PLATFORM_NAV_ITEMS}
         submitHref={null}
+        quickSearchBoxes={quickSearchBoxes}
       />
       <div className="flex-1 flex flex-col">{children}</div>
       <SiteFooter

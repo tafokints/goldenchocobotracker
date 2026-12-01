@@ -3,6 +3,8 @@ import Link from 'next/link';
 import HubAdminLink from '@/components/HubAdminLink';
 import HubDirectory from '@/components/HubDirectory';
 import { listPublishedTrackers } from '@/lib/multi-tracker';
+import { formatCentsUsd, SEALED_PRODUCT_TYPE_LABELS } from '@/lib/sealed-pricing';
+import { getHubBoxMoversSummary } from '@/lib/sealed-store';
 import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 
@@ -44,7 +46,10 @@ export const metadata: Metadata = {
 };
 
 export default async function HubHomePage() {
-  const trackerList = await listPublishedTrackers();
+  const [trackerList, boxPulse] = await Promise.all([
+    listPublishedTrackers(),
+    getHubBoxMoversSummary(),
+  ]);
   const siteUrl = getSiteUrl();
 
   const structuredData = {
@@ -99,28 +104,134 @@ export default async function HubHomePage() {
           <HubAdminLink />
         </div>
 
-        <Link
-          href="/boxes"
-          className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-chocobo-gold/30 bg-chocobo-surface/90 hover:border-chocobo-gold/65 hover:bg-chocobo-surface px-4 py-3.5 sm:px-5 sm:py-4 transition-colors"
+        <section
+          aria-label="MTG Booster Box Market Pulse"
+          className="rounded-xl border border-chocobo-gold/30 bg-chocobo-surface/90 p-4 sm:p-5 space-y-3.5"
         >
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded bg-chocobo-recessed border border-chocobo-gold/30 text-chocobo-gold">
-                Sealed Market Index
-              </span>
-              <h2 className="font-display text-base sm:text-lg font-bold text-chocobo-gold group-hover:text-chocobo-gold-bright transition-colors">
-                Collector Booster Box Index
-              </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded bg-chocobo-recessed border border-chocobo-gold/30 text-chocobo-gold">
+                  Sealed Market Pulse
+                </span>
+                <h2 className="font-display text-base sm:text-lg font-bold text-chocobo-gold">
+                  MTG Booster Box Prices &amp; Metrics
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-chocobo-muted">
+                {boxPulse
+                  ? `Track ${boxPulse.totalSkus} MTG sealed SKUs across Collector Boxes, Play/Set/Draft Boxes, Gift Bundles, Packs, and Cases — press "/" anywhere to jump to a box.`
+                  : 'Track MTG Collector & Play/Set/Draft Booster Boxes with daily TCGplayer Market, TCG Low, eBay Sold spreads, and per-pack math.'}
+              </p>
             </div>
-            <p className="text-xs sm:text-sm text-chocobo-muted">
-              Track 197 MTG Collector SKUs with daily dual-source TCGplayer &amp; eBay sold pricing,
-              price-per-pack math, and historical charts.
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/boxes"
+                className="inline-flex items-center justify-center rounded-md bg-chocobo-gold px-3.5 py-2 text-xs font-bold text-chocobo-dark hover:bg-chocobo-gold/90 transition-colors whitespace-nowrap"
+              >
+                Collector Boxes &rarr;
+              </Link>
+              <Link
+                href="/boxes?type=booster"
+                className="inline-flex items-center justify-center rounded-md border border-chocobo-gold/40 bg-chocobo-gold/10 px-3 py-2 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors whitespace-nowrap"
+              >
+                Booster Boxes
+              </Link>
+              <Link
+                href="/boxes?view=my-boxes"
+                className="inline-flex items-center justify-center rounded-md border border-white/15 bg-chocobo-dark/70 px-3 py-2 text-xs font-medium text-chocobo-light/85 hover:border-chocobo-gold/40 hover:text-chocobo-gold transition-colors whitespace-nowrap"
+              >
+                ★ My Boxes
+              </Link>
+            </div>
           </div>
-          <span className="inline-flex items-center justify-center self-start sm:self-center shrink-0 rounded-md border border-chocobo-gold/45 bg-chocobo-gold/10 group-hover:bg-chocobo-gold group-hover:text-chocobo-dark px-3.5 py-2 text-xs font-semibold text-chocobo-gold transition-colors whitespace-nowrap">
-            Explore Boxes &rarr;
-          </span>
-        </Link>
+
+          {boxPulse ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+              <Link
+                href="/boxes"
+                className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+              >
+                <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                  Median Collector Box
+                </div>
+                <div className="mt-0.5 font-display text-base sm:text-lg font-bold text-chocobo-gold tabular-nums">
+                  {formatCentsUsd(boxPulse.medianCollectorCents)}
+                </div>
+                <div className="text-[11px] text-chocobo-light/50 tabular-nums">
+                  {boxPulse.collectorBoxCount} English boxes
+                </div>
+              </Link>
+
+              <Link
+                href="/boxes?type=booster"
+                className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+              >
+                <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                  Median Booster Box
+                </div>
+                <div className="mt-0.5 font-display text-base sm:text-lg font-bold text-chocobo-light tabular-nums">
+                  {boxPulse.medianBoosterCents !== null
+                    ? formatCentsUsd(boxPulse.medianBoosterCents)
+                    : 'Seed Ready'}
+                </div>
+                <div className="text-[11px] text-chocobo-light/50 tabular-nums">
+                  {boxPulse.boosterBoxCount > 0
+                    ? `${boxPulse.boosterBoxCount} Play/Set/Draft`
+                    : 'Play / Set / Draft'}
+                </div>
+              </Link>
+
+              {boxPulse.topGainer ? (
+                <Link
+                  href={`/boxes/${boxPulse.topGainer.slug}`}
+                  className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                    Top {boxPulse.moverWindow} Gainer
+                  </div>
+                  <div className="mt-0.5 truncate text-xs sm:text-sm font-semibold text-chocobo-light">
+                    {boxPulse.topGainer.setName}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums">
+                    <span className="font-semibold text-emerald-300">
+                      +{boxPulse.topGainer.pctChange.toFixed(1)}%
+                    </span>
+                    <span className="text-chocobo-light/50">·</span>
+                    <span className="text-chocobo-gold">
+                      {formatCentsUsd(boxPulse.topGainer.primaryPriceCents)}
+                    </span>
+                  </div>
+                </Link>
+              ) : null}
+
+              {boxPulse.topDip ? (
+                <Link
+                  href={`/boxes/${boxPulse.topDip.slug}`}
+                  className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                    Biggest {boxPulse.moverWindow} Dip
+                  </div>
+                  <div className="mt-0.5 truncate text-xs sm:text-sm font-semibold text-chocobo-light">
+                    {boxPulse.topDip.setName}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums">
+                    <span className="font-semibold text-rose-300">
+                      {boxPulse.topDip.pctChange > 0 ? '+' : ''}
+                      {boxPulse.topDip.pctChange.toFixed(1)}%
+                    </span>
+                    <span className="text-chocobo-light/50">·</span>
+                    <span className="text-chocobo-light/70">
+                      {SEALED_PRODUCT_TYPE_LABELS[boxPulse.topDip.productType]}
+                    </span>
+                  </div>
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
 
         <HubDirectory trackers={trackerList} defaultTrackerSlug={DEFAULT_TRACKER_SLUG} />
       </main>
