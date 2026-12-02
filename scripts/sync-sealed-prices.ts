@@ -27,6 +27,22 @@ interface TcgPriceRecord {
   marketPrice: number | null;
 }
 
+/**
+ * Resolves TCGplayer Market price in cents while preventing unsold troll `midPrice` asks
+ * (e.g., $1,025 mid vs $50 low on zero-sale packs) from inflating Market & ATH when `marketPrice` is null.
+ */
+function resolveSafeTcgMarketCents(rec: TcgPriceRecord | undefined): number | null {
+  if (!rec) return null;
+  const market = parsePriceToCents(rec.marketPrice);
+  if (market) return market;
+  const low = parsePriceToCents(rec.lowPrice);
+  const mid = parsePriceToCents(rec.midPrice);
+  if (low && mid) {
+    return mid <= Math.round(low * 1.6) ? mid : low;
+  }
+  return low ?? mid;
+}
+
 async function fetchTcgcsvPrices(groupIds: number[]): Promise<Map<number, TcgPriceRecord>> {
   const byProductId = new Map<number, TcgPriceRecord>();
   const CONCURRENCY = 5;
@@ -161,7 +177,7 @@ async function main() {
     for (const p of products) {
       if (p.tcgplayerProductId) {
         const rec = tcgPrices.get(p.tcgplayerProductId);
-        const marketCents = parsePriceToCents(rec?.marketPrice ?? rec?.midPrice ?? rec?.lowPrice);
+        const marketCents = resolveSafeTcgMarketCents(rec);
         const lowCents = parsePriceToCents(rec?.lowPrice);
         const midCents = parsePriceToCents(rec?.midPrice);
         const highCents = parsePriceToCents(rec?.highPrice);
@@ -254,10 +270,12 @@ async function main() {
       const primarySnaps = tcgSnaps.length > 0 ? tcgSnaps : pcSnaps;
       if (primarySnaps.length === 0) continue;
 
-      const metrics = computePriceMetrics(primarySnaps);
-      const pcMetrics = pcSnaps.length > 0 ? computePriceMetrics(pcSnaps) : null;
+      const filterOpts = { releaseDate: p.releaseDate, todayIso: today };
+      const metrics = computePriceMetrics(primarySnaps, filterOpts);
+      const pcMetrics = pcSnaps.length > 0 ? computePriceMetrics(pcSnaps, filterOpts) : null;
       const pcLatest = pcLatestMap.get(p.id);
       const tcgLow = tcgLatestLowMap.get(p.id);
+      const syncedThisRun = tcgLatestLowMap.has(p.id) || pcLatestMap.has(p.id);
       let newPcId: string | undefined;
       if (!p.pricechartingId && pcLatest?.matchedPcId && !claimedPcIds.has(pcLatest.matchedPcId)) {
         claimedPcIds.add(pcLatest.matchedPcId);
@@ -283,7 +301,7 @@ async function main() {
           change90dPct: metrics.change90dPct,
           allTimeHighCents: metrics.allTimeHighCents,
           allTimeLowCents: metrics.allTimeLowCents,
-          lastSyncedAt: new Date(),
+          ...(syncedThisRun ? { lastSyncedAt: new Date() } : {}),
           updatedAt: new Date(),
         })
         .where(eq(sealedProducts.id, p.id));

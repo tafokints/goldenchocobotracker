@@ -51,6 +51,8 @@ export default function BoxesWorkspace({
 
       if (view === 'index' || view === 'my-boxes' || view === 'directory') {
         setActiveTab(view);
+      } else {
+        setActiveTab('directory');
       }
     };
 
@@ -58,6 +60,16 @@ export default function BoxesWorkspace({
     window.addEventListener('popstate', syncFromUrl);
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, []);
+
+  const latestSyncIso = (() => {
+    let best = '';
+    for (const p of products) {
+      if (p.lastSyncedAt && p.lastSyncedAt.slice(0, 10) > best) {
+        best = p.lastSyncedAt.slice(0, 10);
+      }
+    }
+    return best || null;
+  })();
 
   const switchTab = (tab: BoxesViewTab) => {
     setActiveTab(tab);
@@ -138,7 +150,7 @@ export default function BoxesWorkspace({
             <span>★ My Boxes</span>
             {myBoxes.length > 0 ? (
               <span
-                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
                   activeTab === 'my-boxes'
                     ? 'bg-black/25 text-white'
                     : 'bg-white/10 text-white/90'
@@ -150,9 +162,14 @@ export default function BoxesWorkspace({
           </button>
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-chocobo-muted">
+        <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-chocobo-muted tabular-nums">
+          <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-white/80">
+            USD
+          </span>
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          <span>TCGCSV + PriceCharting Sync</span>
+          <span>
+            {latestSyncIso ? `Snapshots as of ${latestSyncIso}` : 'TCGCSV + PriceCharting Sync'}
+          </span>
         </div>
       </div>
 

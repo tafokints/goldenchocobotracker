@@ -1,7 +1,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
-import { eq } from 'drizzle-orm';
+import { eq, lt } from 'drizzle-orm';
 import {
   getDb,
   sealedProducts,
@@ -12,7 +12,9 @@ import {
 } from '../src/db';
 import {
   classifySealedProduct,
+  COLLECTOR_ERA_MIN_RELEASE_DATE,
   isBoosterBoxType,
+  isSerializedCardName,
   normalizeMatchKey,
   parseCsvLine,
   parsePriceChartingRow,
@@ -25,6 +27,27 @@ const FETCH_HEADERS = {
 
 const SEALED_SINGLE_EXCLUDE_PATTERN =
   /booster|box|case|bundle|deck|pack|kit|display|tin|sleeve/i;
+
+const COLLECTOR_EXCLUSIVE_HIT_PATTERN =
+  /\b(surge foil|textured foil|neon ink|fracture foil|raised foil|galaxy foil|halo foil|gilded foil|confetti foil|mana foil|poster|scrolls of middle-earth|chocobo track foil)\b/i;
+
+const LTR_HOLIDAY_EXCLUSIVE_HIT_PATTERN =
+  /\b(borderless poster|poster|scrolls of middle-earth|silver foil| Hildebrandt)\b/i;
+
+const CURATED_UB_SET_CODES = new Set([
+  'FIN',
+  'LTR',
+  'PIP',
+  'WHO',
+  'ACR',
+  'TLA',
+  'SPM',
+  'TMT',
+  'TRK',
+  'HOB',
+  'MDD',
+  'MAR',
+]);
 
 /**
  * Curated official WotC MSRP / launch retail baselines (in USD cents) for flagship English Collector Boxes.
@@ -41,6 +64,10 @@ const CURATED_COLLECTOR_BOX_MSRP_CENTS: Record<string, number> = {
   TDM: 30000,
   EOE: 30000,
   TLA: 45588,
+  SPM: 45588,
+  TMT: 45588,
+  TRK: 45588,
+  HOB: 45588,
   WHO: 30000,
   ACR: 30000,
   CMM: 22000,
@@ -56,7 +83,7 @@ const CURATED_COLLECTOR_BOX_MSRP_CENTS: Record<string, number> = {
 const CURATED_SERIALIZED_NOTES: Record<string, string> = {
   FIN: 'Golden Chocobo /77',
   'LTR:special_edition': 'Poster Ring /100 + Sol Rings',
-  'LTR:standard': 'The One Ring 1/1 + Sol Rings',
+  'LTR:standard': 'One Ring 1/1 (Pulled) + Sol Rings',
   BRO: 'Retro Artifacts /500',
   MOM: 'Multiverse Legends /500',
   RVR: 'Retro Frame /500',
@@ -88,8 +115,12 @@ const CURATED_SERIALIZED_FALLBACK_SETS = new Set([
 ]);
 
 const CURATED_BOOSTER_BOX_MSRP_CENTS: Record<string, number> = {
-  FIN: 20964,
-  TLA: 20964,
+  FIN: 20970,
+  TLA: 20970,
+  SPM: 20970,
+  TMT: 20970,
+  TRK: 20970,
+  HOB: 20970,
   MH3: 25000,
   CMM: 32000,
   MH2: 24000,
@@ -97,9 +128,9 @@ const CURATED_BOOSTER_BOX_MSRP_CENTS: Record<string, number> = {
   BLB: 16200,
   DSK: 16200,
   FDN: 16200,
-  TDM: 16200,
-  EOE: 16200,
-  DFT: 16200,
+  TDM: 16470,
+  EOE: 16470,
+  DFT: 16470,
   MKM: 16200,
   OTJ: 16200,
   WOE: 13500,
@@ -158,13 +189,34 @@ interface MtgjsonSet {
   sealedProduct?: MtgjsonSealedProduct[];
 }
 
+function isActualBoosterPackContent(itemName: string | undefined): boolean {
+  if (!itemName) return false;
+  return (
+    /\b(booster|pack)\b/i.test(itemName) &&
+    !/\b(topper|promo|sample|welcome|art card|land pack)\b/i.test(itemName)
+  );
+}
+
+function extractBoxBoosterCount(sp: MtgjsonSealedProduct | undefined): number | null {
+  const sealedContents = sp?.contents?.sealed;
+  if (!sealedContents || sealedContents.length === 0) return null;
+  const packEntry =
+    sealedContents.find(
+      (item) => item.count && item.count > 0 && isActualBoosterPackContent(item.name)
+    ) ?? sealedContents.find((item) => item.count && item.count >= 4);
+  return packEntry?.count && packEntry.count > 0 ? packEntry.count : null;
+}
+
 function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedProduct[]): number | null {
   const sealedContents = sp.contents?.sealed;
   if (!sealedContents || sealedContents.length === 0) return null;
 
-  if (sp.category === 'bundle' || /\bgift|finish line|chocobo bundle\b/i.test(sp.name)) {
+  if (
+    sp.category === 'bundle' ||
+    /\b(gift|finish line|chocobo|nightmare|compleat|commander'?s|codex) bundle\b/i.test(sp.name)
+  ) {
     const packSum = sealedContents.reduce((acc, item) => {
-      if (item.count && item.count > 0 && /booster|pack/i.test(item.name ?? '')) {
+      if (item.count && item.count > 0 && isActualBoosterPackContent(item.name)) {
         return acc + item.count;
       }
       return acc;
@@ -172,18 +224,19 @@ function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedPro
     if (packSum > 0) return packSum;
   }
 
+  if (sp.category === 'booster_box') {
+    return extractBoxBoosterCount(sp);
+  }
+
   const first = sealedContents[0];
   if (!first?.count || first.count <= 0) return null;
 
-  if (sp.category === 'booster_box') {
-    return first.count;
-  }
   if (sp.category === 'booster_case') {
-    // Cases usually contain N boxes (e.g., 6 boxes × 12 packs = 72)
+    // Cases usually contain N boxes (e.g., 6 boxes × 12 packs = 72, or 6 × 4 = 24 for CMM)
     const boxInSet = allInSet.find(
       (other) => other.category === 'booster_box' && other.subtype === 'collector'
     );
-    const packsPerBox = boxInSet?.contents?.sealed?.[0]?.count ?? 12;
+    const packsPerBox = extractBoxBoosterCount(boxInSet) ?? 12;
     return first.count * packsPerBox;
   }
   return first.count;
@@ -226,12 +279,41 @@ async function fetchScryfallSerializedSets(): Promise<Set<string>> {
   return serializedSets;
 }
 
-async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
+interface TcgcsvGroupProduct {
+  productId: number;
+  name: string;
+  imageUrl: string | null;
+}
+
+function buildTop5WithNonSerializedFloor(
+  sortedHits: Array<SealedTopHit & { _sortPrice: number }>
+): SealedTopHit[] {
+  const top5 = sortedHits.slice(0, 5);
+  if (top5.length === 0) return [];
+  // Ensure at least 1 non-serialized card appears in Top 5 when available so
+  // `Top Non-Serialized Hit` never degrades to 'Serialized Only' (e.g., RVR).
+  if (top5.length === 5 && top5.every((h) => h.isSerialized)) {
+    const bestNonSerialized = sortedHits.find((h) => !h.isSerialized);
+    if (bestNonSerialized) {
+      top5[4] = bestNonSerialized;
+    }
+  }
+  return top5.map(({ _sortPrice: _ignored, ...hit }) => hit);
+}
+
+async function fetchTcgcsvCatalogDataByGroup(
+  groupMeta: Map<number, { setCode: string }>
+): Promise<{
   imageByProductId: Map<number, string>;
-  topHitsByGroupId: Map<number, SealedTopHit[]>;
+  collectorTopHitsByKey: Map<string, SealedTopHit[]>;
+  boosterTopHitsByGroupId: Map<number, SealedTopHit[]>;
+  jpProductsByGroupId: Map<number, TcgcsvGroupProduct[]>;
 }> {
   const imageByProductId = new Map<number, string>();
-  const topHitsByGroupId = new Map<number, SealedTopHit[]>();
+  const collectorTopHitsByKey = new Map<string, SealedTopHit[]>();
+  const boosterTopHitsByGroupId = new Map<number, SealedTopHit[]>();
+  const jpProductsByGroupId = new Map<number, TcgcsvGroupProduct[]>();
+  const groupIds = Array.from(groupMeta.keys());
   const CONCURRENCY = 5;
 
   for (let i = 0; i < groupIds.length; i += CONCURRENCY) {
@@ -239,6 +321,7 @@ async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
     await Promise.all(
       batch.map(async (groupId) => {
         try {
+          const setCode = (groupMeta.get(groupId)?.setCode ?? '').toUpperCase();
           const [prodRes, priceRes] = await Promise.all([
             fetch(`https://tcgcsv.com/tcgplayer/1/${groupId}/products`, {
               headers: FETCH_HEADERS,
@@ -252,10 +335,21 @@ async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
             results?: Array<{ productId?: number; name?: string; imageUrl?: string }>;
           };
           const products = prodJson.results ?? [];
+          const jpItems: TcgcsvGroupProduct[] = [];
           for (const item of products) {
             if (item.productId && item.imageUrl) {
               imageByProductId.set(item.productId, item.imageUrl);
             }
+            if (item.productId && item.name && /\b(japanese|jpn)\b/i.test(item.name)) {
+              jpItems.push({
+                productId: item.productId,
+                name: item.name,
+                imageUrl: item.imageUrl ?? null,
+              });
+            }
+          }
+          if (jpItems.length > 0) {
+            jpProductsByGroupId.set(groupId, jpItems);
           }
 
           if (!priceRes.ok) return;
@@ -281,27 +375,54 @@ async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
             }
           }
 
-          const hits: Array<SealedTopHit & { _sortPrice: number }> = [];
+          const allHits: Array<SealedTopHit & { _sortPrice: number }> = [];
           for (const item of products) {
             if (!item.productId || !item.name) continue;
             if (SEALED_SINGLE_EXCLUDE_PATTERN.test(item.name)) continue;
             const priceInfo = bestPriceByProductId.get(item.productId);
             if (!priceInfo) continue;
-            hits.push({
+            allHits.push({
               name: item.name,
               marketCents: Math.round(priceInfo.marketPrice * 100),
               imageUrl: item.imageUrl ?? null,
               tcgplayerProductId: item.productId,
-              isSerialized: /serialized/i.test(item.name),
+              isSerialized: isSerializedCardName(item.name),
               treatment: priceInfo.subTypeName,
               _sortPrice: priceInfo.marketPrice,
             });
           }
 
-          hits.sort((a, b) => b._sortPrice - a._sortPrice);
-          const top5: SealedTopHit[] = hits.slice(0, 5).map(({ _sortPrice: _ignored, ...hit }) => hit);
-          if (top5.length > 0) {
-            topHitsByGroupId.set(groupId, top5);
+          allHits.sort((a, b) => b._sortPrice - a._sortPrice);
+
+          if (setCode === 'LTR') {
+            // Isolate Holiday Special Edition Poster/Scroll hits from June 2023 Standard LTR
+            const standardHits = allHits.filter(
+              (h) => !LTR_HOLIDAY_EXCLUSIVE_HIT_PATTERN.test(h.name)
+            );
+            const specialHits = allHits;
+            const stdTop5 = buildTop5WithNonSerializedFloor(standardHits);
+            const seTop5 = buildTop5WithNonSerializedFloor(specialHits);
+            if (stdTop5.length > 0) collectorTopHitsByKey.set(`${groupId}:standard`, stdTop5);
+            if (seTop5.length > 0) collectorTopHitsByKey.set(`${groupId}:special_edition`, seTop5);
+          } else {
+            const top5 = buildTop5WithNonSerializedFloor(allHits);
+            if (top5.length > 0) {
+              collectorTopHitsByKey.set(`${groupId}:standard`, top5);
+              collectorTopHitsByKey.set(`${groupId}:special_edition`, top5);
+            }
+          }
+
+          const boosterPullable = allHits.filter(
+            (h) =>
+              !h.isSerialized &&
+              !COLLECTOR_EXCLUSIVE_HIT_PATTERN.test(h.name) &&
+              !COLLECTOR_EXCLUSIVE_HIT_PATTERN.test(h.treatment ?? '')
+          );
+          const boosterTop5 = boosterPullable
+            .slice(0, 5)
+            .map(({ _sortPrice: _ignored, ...hit }) => hit);
+          if (boosterTop5.length > 0) {
+            boosterTopHitsByGroupId.set(groupId, boosterTop5);
           }
         } catch {
           // Non-fatal: box art image and top hits will just be omitted for this group
@@ -309,7 +430,12 @@ async function fetchTcgcsvCatalogDataByGroup(groupIds: number[]): Promise<{
       })
     );
   }
-  return { imageByProductId, topHitsByGroupId };
+  return {
+    imageByProductId,
+    collectorTopHitsByKey,
+    boosterTopHitsByGroupId,
+    jpProductsByGroupId,
+  };
 }
 
 async function fetchPriceChartingLookup(): Promise<{
@@ -374,9 +500,30 @@ async function fetchPriceChartingLookup(): Promise<{
 async function main() {
   const db = getDb();
 
-  // 1. Load existing trackers so we can link matching sets
-  const existingTrackers = await db.select().from(trackers);
+  // 1. Load existing trackers + existing sealed_products rows to prevent unique constraint collisions
+  const [existingTrackers, existingProducts] = await Promise.all([
+    db.select().from(trackers),
+    db
+      .select({
+        slug: sealedProducts.slug,
+        tcgplayerProductId: sealedProducts.tcgplayerProductId,
+        pricechartingId: sealedProducts.pricechartingId,
+        mtgjsonUuid: sealedProducts.mtgjsonUuid,
+      })
+      .from(sealedProducts),
+  ]);
   const trackerBySlug = new Map(existingTrackers.map((t) => [t.slug, t.id]));
+  const existingUuidBySlug = new Map(existingProducts.map((r) => [r.slug, r.mtgjsonUuid]));
+  const existingUuidByTcgId = new Map(
+    existingProducts
+      .filter((r): r is typeof r & { tcgplayerProductId: number } => r.tcgplayerProductId !== null)
+      .map((r) => [r.tcgplayerProductId, r.mtgjsonUuid])
+  );
+  const existingUuidByPcId = new Map(
+    existingProducts
+      .filter((r): r is typeof r & { pricechartingId: string } => r.pricechartingId !== null)
+      .map((r) => [r.pricechartingId, r.mtgjsonUuid])
+  );
 
   // 2. Fetch MTGJSON SetList.json
   console.log('Fetching MTGJSON SetList.json...');
@@ -409,10 +556,14 @@ async function main() {
 
   const candidates: CandidateProduct[] = [];
   const usedSlugs = new Set<string>();
-  const groupIdsSet = new Set<number>();
+  const usedTcgProductIds = new Set<number>();
+  const groupMeta = new Map<number, { setCode: string; setName: string; releaseDate: string | null; isUb: boolean }>();
 
   for (const set of sets) {
     if (!set.sealedProduct || set.sealedProduct.length === 0) continue;
+    const setCodeUpper = set.code.toUpperCase();
+    const isSetUb = set.isUniversesBeyond === true || CURATED_UB_SET_CODES.has(setCodeUpper);
+
     for (const sp of set.sealedProduct) {
       const effectiveReleaseDate = sp.releaseDate || set.releaseDate || null;
       const packHint = inferPackCountHint(sp, set.sealedProduct);
@@ -427,31 +578,53 @@ async function main() {
 
       const tcgRaw = sp.identifiers?.tcgplayerProductId;
       const tcgId = tcgRaw && /^\d+$/.test(tcgRaw) ? Number(tcgRaw) : null;
-      if (!tcgId) continue; // Require a TCGplayer ID for reliable pricing
+      if (!tcgId || usedTcgProductIds.has(tcgId)) continue;
+      const ownerForTcg = existingUuidByTcgId.get(tcgId);
+      if (ownerForTcg && ownerForTcg !== sp.uuid) continue;
+      usedTcgProductIds.add(tcgId);
 
       if (set.tcgplayerGroupId) {
-        groupIdsSet.add(set.tcgplayerGroupId);
+        groupMeta.set(set.tcgplayerGroupId, {
+          setCode: set.code,
+          setName: set.name,
+          releaseDate: set.releaseDate ?? null,
+          isUb: isSetUb,
+        });
       }
 
       let slug = slugifySealedProduct(sp.name);
-      if (usedSlugs.has(slug)) {
+      if (
+        usedSlugs.has(slug) ||
+        (existingUuidBySlug.has(slug) && existingUuidBySlug.get(slug) !== sp.uuid)
+      ) {
         slug = `${slug}-${set.code.toLowerCase()}`;
       }
-      if (usedSlugs.has(slug)) {
+      if (
+        usedSlugs.has(slug) ||
+        (existingUuidBySlug.has(slug) && existingUuidBySlug.get(slug) !== sp.uuid)
+      ) {
         slug = `${slug}-${tcgId}`;
       }
       usedSlugs.add(slug);
 
-      // Link matching serialized trackers
+      // Link matching serialized trackers ONLY to eligible SKUs (English Collector / Gift Bundle for /77 Chocobo)
       let trackerId: string | null = null;
-      if (set.code === 'FIN') {
+      if (
+        setCodeUpper === 'FIN' &&
+        classified.language === 'en' &&
+        !isBoosterBoxType(classified.productType)
+      ) {
         trackerId = trackerBySlug.get('golden-chocobo') ?? null;
-      } else if (set.code === 'LTR' && classified.edition === 'special_edition') {
+      } else if (
+        setCodeUpper === 'LTR' &&
+        classified.edition === 'special_edition' &&
+        !isBoosterBoxType(classified.productType)
+      ) {
         trackerId = trackerBySlug.get('the-one-ring-poster') ?? null;
       }
 
       const releaseDate =
-        set.code === 'LTR' && classified.edition === 'special_edition'
+        setCodeUpper === 'LTR' && classified.edition === 'special_edition'
           ? '2023-11-03'
           : sp.releaseDate || set.releaseDate || null;
 
@@ -466,12 +639,12 @@ async function main() {
         packsPerUnit: classified.packsPerUnit,
         releaseDate,
         msrpCents: getCuratedMsrpCents(
-          set.code,
+          setCodeUpper,
           classified.edition,
           classified.productType,
           classified.language
         ),
-        isUniversesBeyond: set.isUniversesBeyond === true,
+        isUniversesBeyond: isSetUb,
         tcgplayerProductId: tcgId,
         tcgplayerGroupId: set.tcgplayerGroupId ?? null,
         mtgjsonUuid: sp.uuid,
@@ -481,16 +654,93 @@ async function main() {
   }
 
   console.log(
-    `Discovered ${candidates.length} Collector sealed SKUs across ${groupIdsSet.size} MTG sets.`
+    `Discovered ${candidates.length} MTGJSON sealed SKUs across ${groupMeta.size} MTG sets.`
   );
 
-  // 3. Fetch TCGCSV box art images + top hits, PriceCharting IDs, and Scryfall serialized sets in parallel
+  // 3. Fetch TCGCSV box art images + edition-scoped top hits + JP Collector SKUs, PriceCharting IDs, and Scryfall serialized sets in parallel
   const [tcgcsvData, pcLookup, serializedSetCodes] = await Promise.all([
-    fetchTcgcsvCatalogDataByGroup(Array.from(groupIdsSet)),
+    fetchTcgcsvCatalogDataByGroup(groupMeta),
     fetchPriceChartingLookup(),
     fetchScryfallSerializedSets(),
   ]);
-  const { imageByProductId, topHitsByGroupId } = tcgcsvData;
+  const {
+    imageByProductId,
+    collectorTopHitsByKey,
+    boosterTopHitsByGroupId,
+    jpProductsByGroupId,
+  } = tcgcsvData;
+
+  // 3b. Append Japanese Collector Boxes/Cases/Packs discovered via TCGCSV group products
+  let jpAddedCount = 0;
+  for (const [groupId, jpProducts] of jpProductsByGroupId.entries()) {
+    const meta = groupMeta.get(groupId);
+    if (!meta) continue;
+    const enCollectorBox = candidates.find(
+      (c) =>
+        c.setCode === meta.setCode &&
+        c.productType === 'collector_box' &&
+        c.language === 'en'
+    );
+    for (const jp of jpProducts) {
+      if (usedTcgProductIds.has(jp.productId)) continue;
+      const jpUuid = `tcgcsv-jp-${jp.productId}`;
+      const ownerForJpTcg = existingUuidByTcgId.get(jp.productId);
+      if (ownerForJpTcg && ownerForJpTcg !== jpUuid) continue;
+      const classified = classifySealedProduct({
+        name: jp.name,
+        releaseDate: meta.releaseDate,
+      });
+      if (!classified || classified.language !== 'ja') continue;
+
+      usedTcgProductIds.add(jp.productId);
+      const packsPerUnit =
+        classified.productType === 'collector_box'
+          ? (enCollectorBox?.packsPerUnit ?? classified.packsPerUnit)
+          : classified.productType === 'collector_case' && enCollectorBox
+            ? Math.round((classified.packsPerUnit / 12) * enCollectorBox.packsPerUnit)
+            : classified.packsPerUnit;
+
+      let slug = slugifySealedProduct(jp.name);
+      if (
+        usedSlugs.has(slug) ||
+        (existingUuidBySlug.has(slug) && existingUuidBySlug.get(slug) !== jpUuid)
+      ) {
+        slug = `${slug}-${meta.setCode.toLowerCase()}`;
+      }
+      if (
+        usedSlugs.has(slug) ||
+        (existingUuidBySlug.has(slug) && existingUuidBySlug.get(slug) !== jpUuid)
+      ) {
+        slug = `${slug}-${jp.productId}`;
+      }
+      usedSlugs.add(slug);
+
+      candidates.push({
+        slug,
+        setCode: meta.setCode,
+        setName: meta.setName,
+        name: jp.name,
+        productType: classified.productType,
+        language: 'ja',
+        edition: classified.edition,
+        packsPerUnit,
+        releaseDate:
+          meta.setCode.toUpperCase() === 'LTR' && classified.edition === 'special_edition'
+            ? '2023-11-03'
+            : meta.releaseDate,
+        msrpCents: null,
+        isUniversesBeyond: meta.isUb,
+        tcgplayerProductId: jp.productId,
+        tcgplayerGroupId: groupId,
+        mtgjsonUuid: jpUuid,
+        trackerId: null,
+      });
+      jpAddedCount++;
+    }
+  }
+  if (jpAddedCount > 0) {
+    console.log(`Discovered ${jpAddedCount} additional Japanese Collector SKUs via TCGCSV.`);
+  }
 
   let insertedOrUpdated = 0;
   let pcMatched = 0;
@@ -500,13 +750,17 @@ async function main() {
     let pcId: string | null = null;
     if (c.tcgplayerProductId && pcLookup.byTcgId.has(c.tcgplayerProductId)) {
       pcId = pcLookup.byTcgId.get(c.tcgplayerProductId) ?? null;
-    } else {
+    } else if (c.language === 'en') {
       const key = normalizeMatchKey(c.name);
       if (pcLookup.byNormalizedKey.has(key)) {
         pcId = pcLookup.byNormalizedKey.get(key) ?? null;
       }
     }
-    if (pcId && usedPcIds.has(pcId)) {
+    if (
+      pcId &&
+      (usedPcIds.has(pcId) ||
+        (existingUuidByPcId.has(pcId) && existingUuidByPcId.get(pcId) !== c.mtgjsonUuid))
+    ) {
       pcId = null; // Avoid unique constraint collision on pricecharting_id
     }
     if (pcId) {
@@ -514,10 +768,21 @@ async function main() {
       pcMatched++;
     }
 
+    const setCodeUpper = c.setCode.toUpperCase();
     const imageUrl = c.tcgplayerProductId ? (imageByProductId.get(c.tcgplayerProductId) ?? null) : null;
-    const hasSerializedCards = serializedSetCodes.has(c.setCode.toUpperCase());
-    const serializedNote = getCuratedSerializedNote(c.setCode.toUpperCase(), c.edition);
-    const topHitsJson = c.tcgplayerGroupId ? (topHitsByGroupId.get(c.tcgplayerGroupId) ?? []) : [];
+    // Play/Set/Draft boxes have 0% serialized odds; FIN /77 Golden Chocobo is English-exclusive
+    const isSerializedEligibleSku =
+      !isBoosterBoxType(c.productType) && !(setCodeUpper === 'FIN' && c.language !== 'en');
+    const hasSerializedCards = isSerializedEligibleSku && serializedSetCodes.has(setCodeUpper);
+    const serializedNote = hasSerializedCards
+      ? getCuratedSerializedNote(setCodeUpper, c.edition)
+      : null;
+
+    const topHitsJson = c.tcgplayerGroupId
+      ? isBoosterBoxType(c.productType)
+        ? (boosterTopHitsByGroupId.get(c.tcgplayerGroupId) ?? [])
+        : (collectorTopHitsByKey.get(`${c.tcgplayerGroupId}:${c.edition}`) ?? [])
+      : [];
 
     await db
       .insert(sealedProducts)
@@ -571,6 +836,12 @@ async function main() {
     insertedOrUpdated++;
   }
 
+  // Deactivate any legacy pre-Oct-2019 rows so Collector-era cutoff is 100% consistent
+  await db
+    .update(sealedProducts)
+    .set({ isActive: false, updatedAt: new Date() })
+    .where(lt(sealedProducts.releaseDate, COLLECTOR_ERA_MIN_RELEASE_DATE));
+
   // Ensure FIN / LTR tracker links are verified
   const finRows = await db
     .select({ slug: sealedProducts.slug, trackerId: sealedProducts.trackerId })
@@ -578,7 +849,7 @@ async function main() {
     .where(eq(sealedProducts.setCode, 'FIN'));
 
   console.log(
-    `Seed complete: ${insertedOrUpdated} SKUs upserted (${pcMatched} matched to PriceCharting, ${imageByProductId.size} TCGCSV images, ${topHitsByGroupId.size} set top-hit lists, ${finRows.length} FIN SKUs linked).`
+    `Seed complete: ${insertedOrUpdated} SKUs upserted (${pcMatched} matched to PriceCharting, ${imageByProductId.size} TCGCSV images, ${collectorTopHitsByKey.size} collector top-hit lists, ${finRows.length} FIN SKUs).`
   );
 }
 

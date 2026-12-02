@@ -19,6 +19,7 @@ export async function POST(request: Request) {
   revalidateTag(SEALED_BOXES_CACHE_TAG);
   revalidatePath('/');
   revalidatePath('/boxes');
+  revalidatePath('/boxes/compare');
   revalidatePath('/boxes/[slug]', 'page');
   revalidatePath('/golden-chocobo/stats');
   revalidatePath('/the-one-ring-poster/stats');

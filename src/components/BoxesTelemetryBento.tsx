@@ -62,12 +62,13 @@ export default function BoxesTelemetryBento({
       }));
     }
 
-    const minLog = Math.log(Math.max(100, pricedValues[0]));
-    const maxLog = Math.log(Math.max(pricedValues[0] + 100, pricedValues[pricedValues.length - 1]));
+    const sortedPrices = [...pricedValues].sort((a, b) => a - b);
+    const minLog = Math.log(Math.max(100, sortedPrices[0]));
+    const maxLog = Math.log(Math.max(sortedPrices[0] + 100, sortedPrices[sortedPrices.length - 1]));
     const span = Math.max(0.001, maxLog - minLog);
     const counts = new Array<number>(SPECTRUM_BINS).fill(0);
 
-    for (const cents of pricedValues) {
+    for (const cents of sortedPrices) {
       const norm = (Math.log(Math.max(100, cents)) - minLog) / span;
       const bucket = Math.min(SPECTRUM_BINS - 1, Math.max(0, Math.floor(norm * SPECTRUM_BINS)));
       counts[bucket]++;
@@ -91,17 +92,17 @@ export default function BoxesTelemetryBento({
         totalCount: 0,
         pathD: 'M 0,44 Q 60,42 95,12 Q 130,42 190,44',
         areaD: 'M 0,48 L 0,44 Q 60,42 95,12 Q 130,42 190,44 L 190,48 Z',
-        peakX: 95,
-        peakY: 12,
+        peakLeftPct: 50,
+        peakTopPct: 25,
       };
     }
 
     const upCount = deltaValues.filter((v) => v >= 0).length;
     const positivePct = Math.round((upCount / deltaValues.length) * 100);
 
-    // Clamp extreme outliers to [-35%, +65%] for clean bell visualization
-    const minD = -35;
-    const maxD = 65;
+    // Adapt clamping domain to timeframe so 1Y gainers don't pile into the rightmost bin
+    const minD = moverWindow === '1Y' ? -50 : moverWindow === '90D' ? -40 : -35;
+    const maxD = moverWindow === '1Y' ? 160 : moverWindow === '90D' ? 95 : 65;
     const rawBins = new Array<number>(BINS).fill(0);
     for (const d of deltaValues) {
       const clamped = Math.min(maxD, Math.max(minD, d));
@@ -149,17 +150,16 @@ export default function BoxesTelemetryBento({
       totalCount: deltaValues.length,
       pathD,
       areaD,
-      peakX: pts[peakIdx].x,
-      peakY: pts[peakIdx].y,
+      peakLeftPct: Number(((pts[peakIdx].x / W) * 100).toFixed(1)),
+      peakTopPct: Number(((pts[peakIdx].y / H) * 100).toFixed(1)),
     };
-  }, [deltaValues]);
+  }, [deltaValues, moverWindow]);
 
-  // 3. Dusk Arc Orb position representing Universes Beyond share of Collector Boxes
+  // 3. Exact Quadratic Bézier position along `M 8,36 Q 90,-8 172,36` for UB share
   const ubShare =
     enCollectorCount > 0 ? Math.min(0.88, Math.max(0.18, ubBoxCount / enCollectorCount)) : 0.45;
-  const arcX = Number((18 + ubShare * 144).toFixed(1));
-  const arcNorm = (ubShare - 0.5) * 2; // -1..1
-  const arcY = Number((14 + arcNorm * arcNorm * 22).toFixed(1));
+  const arcX = Number((8 + ubShare * 164).toFixed(1));
+  const arcY = Number((36 - 88 * ubShare * (1 - ubShare)).toFixed(1));
 
   const breadthPositive = (breadth.positivePct ?? 50) >= 50;
   const curveColor = breadthPositive ? '#10b981' : '#ff5a1f';
@@ -210,18 +210,27 @@ export default function BoxesTelemetryBento({
             >
               {breadth.positivePct !== null ? `${breadth.positivePct}%` : '—'}
             </div>
-            <div className="mt-1.5 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
+            <div
+              title="Share of released boxes flat or positive over this window"
+              className="mt-1.5 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted"
+            >
               {moverWindow} Breadth (≥0%)
             </div>
           </div>
           {breadth.totalCount > 0 ? (
-            <span className="rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300 tabular-nums">
+            <span
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] tabular-nums ${
+                breadthPositive
+                  ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-400/25 bg-amber-500/10 text-amber-200'
+              }`}
+            >
               {breadth.upCount}/{breadth.totalCount} up
             </span>
           ) : null}
         </div>
 
-        <div className="mt-2 h-12 w-full" aria-hidden="true">
+        <div className="relative mt-2 h-12 w-full" aria-hidden="true">
           <svg viewBox="0 0 190 48" preserveAspectRatio="none" className="h-full w-full overflow-visible">
             <defs>
               <linearGradient id={curveGradId} x1="0" y1="0" x2="0" y2="1">
@@ -235,16 +244,19 @@ export default function BoxesTelemetryBento({
               fill="none"
               stroke={curveColor}
               strokeWidth="1.75"
+              vectorEffect="non-scaling-stroke"
               strokeLinecap="round"
             />
-            <circle
-              cx={breadth.peakX}
-              cy={breadth.peakY}
-              r="3"
-              fill={curveColor}
-              style={{ filter: `drop-shadow(0 0 6px ${curveColor})` }}
-            />
           </svg>
+          <span
+            style={{
+              left: `${breadth.peakLeftPct}%`,
+              top: `${breadth.peakTopPct}%`,
+              backgroundColor: curveColor,
+              boxShadow: `0 0 8px ${curveColor}`,
+            }}
+            className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          />
         </div>
       </div>
 
@@ -303,7 +315,11 @@ export default function BoxesTelemetryBento({
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                <span className="text-rose-300 font-semibold">
+                <span
+                  className={`font-semibold ${
+                    topDip.pct < 0 ? 'text-rose-300' : 'text-emerald-300'
+                  }`}
+                >
                   {topDip.pct > 0 ? '+' : ''}
                   {topDip.pct.toFixed(1)}%
                 </span>
@@ -354,8 +370,10 @@ export default function BoxesTelemetryBento({
             />
           </svg>
           <div className="flex items-center justify-between font-mono text-[10px] text-amber-100/65 tabular-nums">
-            <span>UB {ubBoxCount}</span>
-            <span>SERIAL {serializedBoxCount}</span>
+            <span title="Universes Beyond crossover Collector Boxes">UB {ubBoxCount}</span>
+            <span title="Collector Boxes containing serialized 1/N cards">
+              SERIAL {serializedBoxCount}
+            </span>
           </div>
         </div>
       </div>

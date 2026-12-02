@@ -88,6 +88,8 @@ export interface TrackerProgressSummary {
   foundCount: number;
   totalCount: number;
   remainingCount: number;
+  unattributedSlabs: number;
+  maxEstSealed: number | null;
 }
 
 export interface SealedProductDetail {
@@ -203,26 +205,31 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
     db
       .select({
         productId: sealedPriceSnapshots.productId,
+        source: sealedPriceSnapshots.source,
         snapshotDate: sealedPriceSnapshots.snapshotDate,
         marketCents: sealedPriceSnapshots.marketCents,
       })
-      .from(sealedPriceSnapshots)
-      .where(eq(sealedPriceSnapshots.source, 'tcgplayer')),
+      .from(sealedPriceSnapshots),
   ]);
 
-  const snapsByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
+  const tcgSnapsByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
+  const pcSnapsByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
   for (const s of snapRows) {
-    const arr = snapsByProd.get(s.productId) ?? [];
+    const targetMap = s.source === 'tcgplayer' ? tcgSnapsByProd : pcSnapsByProd;
+    const arr = targetMap.get(s.productId) ?? [];
     arr.push({ snapshotDate: s.snapshotDate, marketCents: s.marketCents });
-    snapsByProd.set(s.productId, arr);
+    targetMap.set(s.productId, arr);
   }
 
   const enrichedProducts = products.map((p) => {
-    const snaps = snapsByProd.get(p.id);
+    const tcgSnaps = tcgSnapsByProd.get(p.id);
+    const pcSnaps = pcSnapsByProd.get(p.id);
+    const snaps = tcgSnaps && tcgSnaps.length > 0 ? tcgSnaps : pcSnaps;
+    const filterOpts = { releaseDate: p.releaseDate };
     return {
       ...p,
-      change1yPct: snaps ? computeOneYearChangePct(snaps) : null,
-      sparklineCents: snaps ? downsampleSparkline(snaps, 14, 90) : [],
+      change1yPct: snaps ? computeOneYearChangePct(snaps, filterOpts) : null,
+      sparklineCents: snaps ? downsampleSparkline(snaps, 14, 90, filterOpts) : [],
     };
   });
 
@@ -240,7 +247,8 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
       id: b.id,
       slug: b.slug,
       setName: `${b.setName}${b.edition === 'special_edition' ? ' (Special Edition)' : ''}`,
-      snapshots: snapsByProd.get(b.id) ?? [],
+      releaseDate: b.releaseDate,
+      snapshots: tcgSnapsByProd.get(b.id) ?? pcSnapsByProd.get(b.id) ?? [],
     }))
   );
 
@@ -261,7 +269,7 @@ export async function getSealedBoxesIndexData(): Promise<SealedBoxesIndexData> {
       releaseDate: b.releaseDate,
       isUniversesBeyond: b.isUniversesBeyond,
       hasSerializedCards: b.hasSerializedCards,
-      snapshots: snapsByProd.get(b.id) ?? [],
+      snapshots: tcgSnapsByProd.get(b.id) ?? pcSnapsByProd.get(b.id) ?? [],
     }))
   );
 
@@ -293,7 +301,12 @@ async function fetchTrackerMilestonesAndProgress(
 }> {
   const db = getDb();
   const seriesRows = await db
-    .select({ id: series.id, serialMin: series.serialMin, serialMax: series.serialMax })
+    .select({
+      id: series.id,
+      serialMin: series.serialMin,
+      serialMax: series.serialMax,
+      registryCensus: series.registryCensus,
+    })
     .from(series)
     .where(eq(series.trackerId, trackerId));
   if (seriesRows.length === 0) return { milestones: [], trackerProgress: null };
@@ -306,6 +319,7 @@ async function fetchTrackerMilestonesAndProgress(
       seriesId: serialItems.seriesId,
       dateFound: serialItems.dateFound,
       status: serialItems.status,
+      gradingService: serialItems.gradingService,
     })
     .from(serialItems)
     .where(inArray(serialItems.seriesId, seriesIds));
@@ -317,8 +331,34 @@ async function fetchTrackerMilestonesAndProgress(
   const totalCount = Math.max(seriesTotal, items.length);
   const foundCount = items.filter((i) => i.status === 'verified').length;
   const remainingCount = Math.max(0, totalCount - foundCount);
+
+  let unattributedSlabs = 0;
+  let maxEstSealed: number | null = null;
+  const primaryCensus = seriesRows[0]?.registryCensus;
+  if (primaryCensus && Array.isArray(primaryCensus.entries) && primaryCensus.entries.length > 0) {
+    const auditedServices = new Set(
+      primaryCensus.entries.map((entry) => entry.service.trim().toUpperCase())
+    );
+    const totalAuditedPop = primaryCensus.entries.reduce(
+      (sum, entry) => sum + Math.max(0, entry.totalGraded),
+      0
+    );
+    const trackedInAuditedServices = items.filter(
+      (i) =>
+        i.status === 'verified' &&
+        i.gradingService &&
+        auditedServices.has(i.gradingService.trim().toUpperCase())
+    ).length;
+    unattributedSlabs = Math.max(0, totalAuditedPop - trackedInAuditedServices);
+    if (unattributedSlabs > 0) {
+      maxEstSealed = Math.max(0, totalCount - foundCount - unattributedSlabs);
+    }
+  }
+
   const trackerProgress: TrackerProgressSummary | null =
-    totalCount > 0 ? { foundCount, totalCount, remainingCount } : null;
+    totalCount > 0
+      ? { foundCount, totalCount, remainingCount, unattributedSlabs, maxEstSealed }
+      : null;
 
   const itemIds = items.map((i) => i.id);
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -388,9 +428,13 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
   const tcgSnaps = snapRows
     .filter((s) => s.source === 'tcgplayer')
     .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+  const pcSnaps = snapRows
+    .filter((s) => s.source === 'pricecharting')
+    .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+  const primarySnaps = tcgSnaps.length > 0 ? tcgSnaps : pcSnaps;
   const product: SealedProductRecord = {
     ...mapProductRow(row, trackerMap),
-    change1yPct: computeOneYearChangePct(tcgSnaps),
+    change1yPct: computeOneYearChangePct(primarySnaps, { releaseDate: row.releaseDate }),
   };
   const siblings = siblingRows.filter((s) => s.isActive).map((s) => mapProductRow(s, trackerMap));
   const chartPoints = mergeSnapshotsToChartPoints(snapRows);
@@ -411,20 +455,29 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
   const siblingPack =
     matchingPacks.find((s) => !/minimal packaging|hanger|omega/i.test(s.name)) ??
     matchingPacks[0];
-  const siblingBox =
-    siblings.find(
-      (s) =>
-        s.productType === 'collector_box' &&
-        s.language === product.language &&
-        s.edition === product.edition
-    ) ??
-    siblings.find((s) => s.productType === 'collector_box' && s.language === 'en');
+  const sameLangBox = siblings.find(
+    (s) =>
+      s.productType === 'collector_box' &&
+      s.language === product.language &&
+      s.edition === product.edition
+  );
+  const enCollectorBox = siblings.find(
+    (s) =>
+      s.productType === 'collector_box' &&
+      s.language === 'en' &&
+      s.edition === product.edition
+  );
+  const isHangerCase = product.productType === 'collector_case' && /\bhanger\b/i.test(product.name);
+  const caseSiblingBox = !isHangerCase ? sameLangBox : undefined;
 
-  // Prefer English Play Box -> Set Box -> Draft Box when pairing against Collector Box
+  // Prefer English Play Box -> Set Box -> Draft Box when pairing against English Collector Box
   const boosterPriority: SealedProductType[] = ['play_box', 'set_box', 'draft_box'];
-  const pairedBooster = boosterPriority
-    .map((t) => siblings.find((s) => s.productType === t && s.language === 'en'))
-    .find((s): s is SealedProductRecord => Boolean(s));
+  const pairedBooster =
+    product.language === 'en'
+      ? boosterPriority
+          .map((t) => siblings.find((s) => s.productType === t && s.language === 'en'))
+          .find((s): s is SealedProductRecord => Boolean(s))
+      : undefined;
 
   const math = computeCollectorMath({
     primaryPriceCents: product.latestTcgMarketCents ?? product.latestEbayMarketCents,
@@ -432,7 +485,9 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
     ebayMarketCents: product.latestEbayMarketCents,
     packsPerUnit: product.packsPerUnit,
     siblingPackPriceCents: siblingPack?.latestTcgMarketCents ?? siblingPack?.latestEbayMarketCents,
-    siblingBoxPriceCents: siblingBox?.latestTcgMarketCents ?? siblingBox?.latestEbayMarketCents,
+    siblingBoxPriceCents:
+      caseSiblingBox?.latestTcgMarketCents ?? caseSiblingBox?.latestEbayMarketCents,
+    siblingBoxPacksPerUnit: caseSiblingBox?.packsPerUnit ?? null,
     pairedBoosterBox: pairedBooster
       ? {
           priceCents:
@@ -441,10 +496,10 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
           slug: pairedBooster.slug,
         }
       : null,
-    pairedCollectorBox: siblingBox
+    pairedCollectorBox: enCollectorBox
       ? {
-          priceCents: siblingBox.latestTcgMarketCents ?? siblingBox.latestEbayMarketCents,
-          slug: siblingBox.slug,
+          priceCents: enCollectorBox.latestTcgMarketCents ?? enCollectorBox.latestEbayMarketCents,
+          slug: enCollectorBox.slug,
         }
       : null,
     productType: product.productType,
@@ -554,24 +609,29 @@ export async function getSealedProductsForComparison(slugs: string[]): Promise<{
   }
 
   const allProducts = await listSealedProducts();
-  const allEnBoxes = allProducts
-    .filter(
-      (p) =>
-        p.language === 'en' &&
-        (p.productType === 'collector_box' ||
-          isBoosterBoxType(p.productType) ||
-          p.productType === 'gift_bundle')
-    )
+  const typeRank = (t: SealedProductType): number => {
+    if (t === 'collector_box') return 0;
+    if (isBoosterBoxType(t)) return 1;
+    if (t === 'gift_bundle') return 2;
+    if (t === 'collector_case') return 3;
+    if (t === 'omega_box') return 4;
+    return 5;
+  };
+  const allEnBoxes = [...allProducts]
+    .sort((a, b) => {
+      const rankDiff = typeRank(a.productType) - typeRank(b.productType);
+      if (rankDiff !== 0) return rankDiff;
+      if (a.language !== b.language) return a.language === 'en' ? -1 : 1;
+      return (b.releaseDate ?? '').localeCompare(a.releaseDate ?? '');
+    })
     .map((p) => {
       const editionSuffix = p.edition === 'special_edition' ? ' (Special Edition)' : '';
-      const typeSuffix =
-        p.productType === 'collector_box'
-          ? ''
-          : ` · ${SEALED_PRODUCT_TYPE_LABELS[p.productType]}`;
+      const langSuffix = p.language !== 'en' ? ` [${p.language.toUpperCase()}]` : '';
+      const typeSuffix = ` · ${SEALED_PRODUCT_TYPE_LABELS[p.productType]}`;
       return {
         slug: p.slug,
         name: p.name,
-        setName: `${p.setName}${editionSuffix}${typeSuffix}`,
+        setName: `${p.setName}${editionSuffix}${typeSuffix}${langSuffix}`,
         setCode: p.setCode,
         latestTcgMarketCents: p.latestTcgMarketCents ?? p.latestEbayMarketCents,
       };
@@ -613,9 +673,13 @@ export async function getSealedProductsForComparison(slugs: string[]): Promise<{
     const tcgSnaps = rows
       .filter((s) => s.source === 'tcgplayer')
       .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+    const pcSnaps = rows
+      .filter((s) => s.source === 'pricecharting')
+      .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+    const primarySnaps = tcgSnaps.length > 0 ? tcgSnaps : pcSnaps;
     return {
       ...p,
-      change1yPct: computeOneYearChangePct(tcgSnaps),
+      change1yPct: computeOneYearChangePct(primarySnaps, { releaseDate: p.releaseDate }),
     };
   });
 
@@ -701,11 +765,20 @@ const getCachedHubBoxMoversSummary = unstable_cache(
     if (products.length === 0) return null;
 
     const todayIso = new Date().toISOString().slice(0, 10);
+    const isReleased = (releaseDate: string | null) => !releaseDate || releaseDate <= todayIso;
+    const hasPostReleaseAgeDays = (releaseDate: string | null, minDays: number) => {
+      if (!releaseDate || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return true;
+      if (releaseDate > todayIso) return false;
+      const ageDays =
+        (Date.parse(`${todayIso}T00:00:00Z`) - Date.parse(`${releaseDate}T00:00:00Z`)) / 86_400_000;
+      return ageDays >= minDays;
+    };
+
     const enCollectorBoxes = products.filter(
-      (p) => p.productType === 'collector_box' && p.language === 'en'
+      (p) => p.productType === 'collector_box' && p.language === 'en' && isReleased(p.releaseDate)
     );
     const enBoosterBoxes = products.filter(
-      (p) => isBoosterBoxType(p.productType) && p.language === 'en'
+      (p) => isBoosterBoxType(p.productType) && p.language === 'en' && isReleased(p.releaseDate)
     );
 
     const collectorPrices = enCollectorBoxes
@@ -719,14 +792,16 @@ const getCachedHubBoxMoversSummary = unstable_cache(
       (p) =>
         p.language === 'en' &&
         (p.productType === 'collector_box' || isBoosterBoxType(p.productType)) &&
-        (!p.releaseDate || p.releaseDate <= todayIso)
+        isReleased(p.releaseDate)
     );
 
     const pickWindow = (
       windowLabel: '30D' | '90D',
+      minAgeDays: number,
       getter: (p: SealedProductRecord) => number | null
     ) => {
       const candidates = releasedFlagship
+        .filter((p) => hasPostReleaseAgeDays(p.releaseDate, minAgeDays))
         .map((p) => ({ p, pct: getter(p) }))
         .filter((x): x is { p: SealedProductRecord; pct: number } => x.pct !== null);
       if (candidates.length === 0) return null;
@@ -749,7 +824,8 @@ const getCachedHubBoxMoversSummary = unstable_cache(
     };
 
     const movers =
-      pickWindow('30D', (p) => p.change30dPct) ?? pickWindow('90D', (p) => p.change90dPct);
+      pickWindow('30D', 30, (p) => p.change30dPct) ??
+      pickWindow('90D', 90, (p) => p.change90dPct);
 
     return {
       totalSkus: products.length,

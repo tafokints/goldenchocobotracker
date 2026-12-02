@@ -16,6 +16,7 @@ import {
   formatCentsUsd,
   formatSiblingVariantLabel,
   getPrintStatus,
+  isSerializedCardName,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -48,7 +49,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: `${title} | ${SITE_BRAND_NAME}`,
       description,
       url,
-      images: product.imageUrl ? [{ url: product.imageUrl, alt: product.name }] : undefined,
+      images: product.imageUrl
+        ? [{ url: product.imageUrl, alt: product.name }]
+        : [{ url: '/api/og?view=hub', width: 1200, height: 630, alt: product.name }],
+    },
+    twitter: {
+      card: product.imageUrl ? 'summary' : 'summary_large_image',
+      title: `${title} | ${SITE_BRAND_NAME}`,
+      description,
+      images: [product.imageUrl ?? '/api/og?view=hub'],
     },
   };
 }
@@ -62,8 +71,19 @@ export default async function BoxDetailPage({ params }: PageProps) {
   const baseUrl = getSiteUrl();
   const disclosureShort = getAffiliateDisclosureShort(['Amazon', 'eBay', 'TCGplayer']);
 
-  const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${product.name}`, {
+  const ebayQuerySuffix =
+    product.productType === 'collector_box' ||
+    product.productType === 'play_box' ||
+    product.productType === 'set_box' ||
+    product.productType === 'draft_box'
+      ? ' -empty -case'
+      : '';
+  const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${product.name}${ebayQuerySuffix}`, {
     customId: `box-${product.slug.slice(0, 56)}`,
+  });
+  const ebaySoldUrl = buildEbayAffiliateSearchUrl(`MTG ${product.name}${ebayQuerySuffix}`, {
+    customId: `sold-${product.slug.slice(0, 55)}`,
+    soldOnly: true,
   });
   const tcgUrl = product.tcgplayerProductId
     ? buildTcgplayerAffiliateProductUrl(product.tcgplayerProductId)
@@ -93,33 +113,68 @@ export default async function BoxDetailPage({ params }: PageProps) {
   const topHits = (product.topHitsJson ?? []).slice(0, 5);
   const hitsSummary = computeTopHitsSummary(topHits, primaryCents);
 
+  const offerCount =
+    (product.latestTcgMarketCents ? 1 : 0) + (product.latestEbayMarketCents ? 1 : 0) + 1;
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    image: product.imageUrl ?? undefined,
-    sku: product.tcgplayerProductId ? `TCG-${product.tcgplayerProductId}` : product.slug,
-    brand: {
-      '@type': 'Brand',
-      name: 'Magic: The Gathering',
-    },
-    ...(primaryCents
-      ? {
-          offers: {
-            '@type': 'AggregateOffer',
-            priceCurrency: 'USD',
-            lowPrice: ((product.latestTcgLowCents ?? primaryCents) / 100).toFixed(2),
-            highPrice: (
-              Math.max(
-                product.latestTcgMarketCents ?? primaryCents,
-                product.latestEbayMarketCents ?? primaryCents
-              ) / 100
-            ).toFixed(2),
-            url: `${baseUrl}/boxes/${product.slug}`,
+    '@graph': [
+      {
+        '@type': 'Product',
+        name: product.name,
+        image: product.imageUrl ?? undefined,
+        sku: product.tcgplayerProductId ? `TCG-${product.tcgplayerProductId}` : product.slug,
+        brand: {
+          '@type': 'Brand',
+          name: 'Magic: The Gathering',
+        },
+        ...(primaryCents
+          ? {
+              offers: {
+                '@type': 'AggregateOffer',
+                priceCurrency: 'USD',
+                offerCount,
+                lowPrice: (
+                  Math.min(product.latestTcgLowCents ?? primaryCents, primaryCents) / 100
+                ).toFixed(2),
+                highPrice: (
+                  Math.max(
+                    product.latestTcgMarketCents ?? primaryCents,
+                    product.latestEbayMarketCents ?? primaryCents,
+                    product.latestTcgLowCents ?? primaryCents
+                  ) / 100
+                ).toFixed(2),
+                url: `${baseUrl}/boxes/${product.slug}`,
+              },
+            }
+          : {}),
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Sealed Boxes', item: `${baseUrl}/boxes` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: product.setName,
+            item: `${baseUrl}/boxes?type=all&q=${encodeURIComponent(product.setCode)}`,
           },
-        }
-      : {}),
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: product.name,
+            item: `${baseUrl}/boxes/${product.slug}`,
+          },
+        ],
+      },
+    ],
   };
+
+  const remainingSupplyLabel =
+    trackerProgress && trackerProgress.totalCount > 0
+      ? trackerProgress.maxEstSealed !== null
+        ? `≤${trackerProgress.maxEstSealed} est. sealed`
+        : `${trackerProgress.remainingCount} unpulled`
+      : null;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -141,7 +196,12 @@ export default async function BoxDetailPage({ params }: PageProps) {
             ← All Sealed Boxes
           </Link>
           <span>/</span>
-          <span className="text-chocobo-light/85">{product.setName}</span>
+          <Link
+            href={`/boxes?type=all&q=${encodeURIComponent(product.setCode)}`}
+            className="text-chocobo-light/85 hover:text-chocobo-gold transition-colors"
+          >
+            {product.setName}
+          </Link>
           <span>/</span>
           <span className="text-chocobo-gold">
             {SEALED_PRODUCT_TYPE_LABELS[product.productType]}
@@ -190,17 +250,25 @@ export default async function BoxDetailPage({ params }: PageProps) {
                   {printStatusMeta.label}
                 </span>
                 {product.isUniversesBeyond ? (
-                  <span className="rounded border border-orange-400/40 bg-orange-400/15 px-2 py-0.5 font-semibold text-orange-200">
+                  <Link
+                    href="/boxes?tag=ub"
+                    className="rounded border border-orange-400/40 bg-orange-400/15 px-2 py-0.5 font-semibold text-orange-200 hover:bg-orange-400/25 transition-colors"
+                  >
                     Universes Beyond
-                  </span>
+                  </Link>
                 ) : null}
                 {product.hasSerializedCards ? (
-                  <span className="rounded border border-purple-400/40 bg-purple-400/15 px-2 py-0.5 font-semibold text-purple-200">
+                  <Link
+                    href="/boxes?tag=serialized"
+                    className="rounded border border-purple-400/40 bg-purple-400/15 px-2 py-0.5 font-semibold text-purple-200 hover:bg-purple-400/25 transition-colors"
+                  >
                     Serialized{product.serializedNote ? ` · ${product.serializedNote}` : ''}
-                  </span>
+                  </Link>
                 ) : null}
                 {product.releaseDate ? (
-                  <span className="text-chocobo-light/55">Released {product.releaseDate}</span>
+                  <span className="text-chocobo-light/55">
+                    {printStatus === 'pre_release' ? 'Releases' : 'Released'} {product.releaseDate}
+                  </span>
                 ) : null}
               </div>
 
@@ -260,10 +328,9 @@ export default async function BoxDetailPage({ params }: PageProps) {
                   Linked Serialized Chase Ledger
                 </span>
                 {trackerProgress && trackerProgress.totalCount > 0 ? (
-                  <span className="rounded-full border border-white/12 bg-black/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-white">
+                  <span className="rounded-full border border-white/[0.12] bg-black/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-white">
                     {trackerProgress.foundCount} / {trackerProgress.totalCount} found ·{' '}
-                    {trackerProgress.remainingCount}{' '}
-                    {product.trackerSlug === 'the-one-ring-poster' ? 'untracked' : 'unpulled'}
+                    {remainingSupplyLabel}
                   </span>
                 ) : null}
               </div>
@@ -353,15 +420,21 @@ export default async function BoxDetailPage({ params }: PageProps) {
                   <div className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
                     Top-{hitsSummary.hitCount} Sum vs. Unit Price
                   </div>
-                  <div className="mt-0.5 text-base font-bold text-emerald-300 tabular-nums">
+                  <div
+                    className={`mt-0.5 text-base font-bold tabular-nums ${
+                      hitsSummary.top5ToBoxRatioPct !== null && hitsSummary.top5ToBoxRatioPct < 100
+                        ? 'text-rose-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
                     {hitsSummary.top5ToBoxRatioPct !== null
                       ? `${hitsSummary.top5ToBoxRatioPct.toFixed(0)}% of unit cost`
                       : '—'}
                   </div>
-                  {trackerProgress && trackerProgress.totalCount > 0 ? (
+                  {trackerProgress && trackerProgress.totalCount > 0 && remainingSupplyLabel ? (
                     <div className="font-mono text-[11px] text-chocobo-gold tabular-nums">
-                      {trackerProgress.remainingCount} / {trackerProgress.totalCount} serialized
-                      remaining
+                      {remainingSupplyLabel} ({trackerProgress.foundCount}/{trackerProgress.totalCount}{' '}
+                      tracked)
                     </div>
                   ) : null}
                 </div>
@@ -376,13 +449,16 @@ export default async function BoxDetailPage({ params }: PageProps) {
                       customId: `hit-${product.slug.slice(0, 52)}`,
                     });
                 const isTcgLink = Boolean(hit.tcgplayerProductId);
+                const hitIsSerialized = Boolean(
+                  hit.isSerialized || isSerializedCardName(hit.name)
+                );
 
                 return (
                   <article
                     key={`${hit.tcgplayerProductId ?? hit.name}-${idx}`}
-                    className="flex flex-col rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/75 p-3 hover:border-chocobo-gold/45 transition-colors"
+                    className="neon-recessed flex flex-col rounded-xl p-3 hover:border-white/20 transition-colors"
                   >
-                    <div className="relative mb-3 aspect-[5/7] w-full overflow-hidden rounded-md border border-white/10 bg-chocobo-dark/90 flex items-center justify-center p-1.5">
+                    <div className="relative mb-3 aspect-[5/7] w-full overflow-hidden rounded-lg border border-white/10 bg-[#07080A] flex items-center justify-center p-1.5">
                       {hit.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -398,9 +474,9 @@ export default async function BoxDetailPage({ params }: PageProps) {
                       )}
                     </div>
 
-                    {hit.isSerialized || hit.treatment ? (
+                    {hitIsSerialized || hit.treatment ? (
                       <div className="mb-1.5 flex flex-wrap gap-1">
-                        {hit.isSerialized ? (
+                        {hitIsSerialized ? (
                           <span className="rounded border border-purple-400/40 bg-purple-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
                             Serialized
                           </span>
@@ -413,22 +489,22 @@ export default async function BoxDetailPage({ params }: PageProps) {
                       </div>
                     ) : null}
 
-                    <h3 className="text-xs font-semibold text-chocobo-light leading-snug line-clamp-2">
+                    <h3 className="text-xs font-semibold text-white leading-snug line-clamp-2">
                       {hit.name}
                     </h3>
 
                     <div className="mt-auto pt-3 space-y-2">
-                      <div className="font-display text-base font-bold text-chocobo-gold tabular-nums">
+                      <div className="text-base font-bold text-white tabular-nums">
                         {formatCentsUsd(hit.marketCents)}
                       </div>
                       <a
                         href={hitUrl}
                         target="_blank"
                         rel="noopener noreferrer sponsored"
-                        className={`flex min-h-[44px] w-full items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                        className={`flex min-h-[40px] w-full items-center justify-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                           isTcgLink
                             ? 'border-chocobo-gold/40 bg-chocobo-gold/15 text-chocobo-gold hover:bg-chocobo-gold/25'
-                            : 'border-orange-400/35 bg-orange-400/10 text-orange-300 hover:bg-orange-400/20'
+                            : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
                         }`}
                       >
                         <span>{isTcgLink ? 'TCGplayer' : 'eBay'}</span>
@@ -443,23 +519,33 @@ export default async function BoxDetailPage({ params }: PageProps) {
         ) : null}
 
         {/* Buy Now Affiliate Strip */}
-        <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/80 p-5 sm:p-6 space-y-4">
+        <section className="neon-bento rounded-2xl p-5 sm:p-6 space-y-4">
           <aside
             aria-label="Affiliate disclosure"
-            className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-chocobo-light/70"
+            className="neon-recessed rounded-xl px-3.5 py-2.5 text-[11px] leading-relaxed text-chocobo-muted"
           >
             {disclosureShort}
           </aside>
-          <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            Compare Live Listings (Paid Links)
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-white">
+              Compare Live Listings (Paid Links)
+            </h2>
+            <a
+              href={ebaySoldUrl}
+              target="_blank"
+              rel="noopener noreferrer sponsored"
+              className="font-mono text-xs text-emerald-300 hover:underline"
+            >
+              View eBay Sold Comps ↗
+            </a>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {tcgUrl ? (
               <a
                 href={tcgUrl}
                 target="_blank"
                 rel="noopener noreferrer sponsored"
-                className="flex min-h-[44px] items-center justify-between rounded-lg border border-chocobo-gold/35 bg-chocobo-gold/10 px-4 py-3 text-sm font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors"
+                className="flex min-h-[44px] items-center justify-between rounded-xl neon-pill-ember px-4 py-3 text-sm font-semibold transition-opacity hover:opacity-95"
               >
                 <span>Shop on TCGplayer</span>
                 <span className="tabular-nums">{formatCentsUsd(tcgBuyAnchorCents)} →</span>
@@ -470,12 +556,12 @@ export default async function BoxDetailPage({ params }: PageProps) {
               href={ebayUrl}
               target="_blank"
               rel="noopener noreferrer sponsored"
-              className="flex min-h-[44px] items-center justify-between rounded-lg border border-orange-400/35 bg-orange-400/10 px-4 py-3 text-sm font-semibold text-orange-300 hover:bg-orange-400/20 transition-colors"
+              className="flex min-h-[44px] items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
             >
               <span>Shop on eBay</span>
               <span className="tabular-nums">
                 {product.latestEbayMarketCents
-                  ? `${formatCentsUsd(product.latestEbayMarketCents)} →`
+                  ? `Sold avg ${formatCentsUsd(product.latestEbayMarketCents)} →`
                   : 'View Listings →'}
               </span>
             </a>
@@ -484,7 +570,7 @@ export default async function BoxDetailPage({ params }: PageProps) {
               href={amazonUrl}
               target="_blank"
               rel="noopener noreferrer sponsored"
-              className="flex min-h-[44px] items-center justify-between rounded-lg border border-white/20 bg-white/5 px-4 py-3 text-sm font-semibold text-chocobo-light hover:border-chocobo-gold/40 hover:text-chocobo-gold transition-colors"
+              className="flex min-h-[44px] items-center justify-between rounded-xl border border-white/[0.14] bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white hover:border-white/30 transition-colors"
             >
               <span>Check Amazon</span>
               <span>View Live Price →</span>

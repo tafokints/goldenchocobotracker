@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import {
   formatCentsUsd,
+  getOutOfScopeSearchHint,
   matchesBoxQuery,
+  scoreBoxQueryMatch,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -32,6 +34,7 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const closeDialog = useCallback(() => {
     setOpen(false);
@@ -55,11 +58,13 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
       }
       if (
         e.key === '/' &&
+        !e.defaultPrevented &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
         !open &&
-        !isEditableElement(document.activeElement)
+        !isEditableElement(document.activeElement) &&
+        !document.querySelector('input[placeholder^="Search #"]')
       ) {
         e.preventDefault();
         setOpen(true);
@@ -98,12 +103,44 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
         .slice(0, 8);
     }
 
-    return boxes.filter((b) => matchesBoxQuery(b, trimmed)).slice(0, 10);
+    return boxes
+      .filter((b) => matchesBoxQuery(b, trimmed))
+      .sort((a, b) => {
+        const scoreDiff = scoreBoxQueryMatch(b, trimmed) - scoreBoxQueryMatch(a, trimmed);
+        if (scoreDiff !== 0) return scoreDiff;
+        return (b.primaryPriceCents ?? 0) - (a.primaryPriceCents ?? 0);
+      })
+      .slice(0, 10);
   }, [boxes, query]);
+
+  const outOfScopeHint = useMemo(
+    () => (matches.length === 0 && query.trim() ? getOutOfScopeSearchHint(query) : null),
+    [matches.length, query]
+  );
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const activeEl = listRef.current.querySelector<HTMLElement>(
+      `[data-quick-search-idx="${activeIndex}"]`
+    );
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open]);
 
   const navigateToSlug = (slug: string) => {
     setOpen(false);
     router.push(`/boxes/${slug}`);
+  };
+
+  const navigateToFullDirectory = () => {
+    const q = query.trim();
+    setOpen(false);
+    const targetUrl = q ? `/boxes?type=all&q=${encodeURIComponent(q)}` : '/boxes';
+    if (typeof window !== 'undefined' && window.location.pathname === '/boxes') {
+      window.history.pushState(null, '', targetUrl);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return;
+    }
+    router.push(targetUrl);
   };
 
   if (boxes.length === 0) {
@@ -118,21 +155,21 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Quick search MTG booster boxes (press /)"
-        className="inline-flex items-center gap-2 rounded-lg border border-chocobo-gold/25 bg-chocobo-surface/80 hover:border-chocobo-gold/55 hover:bg-chocobo-surface px-2.5 py-1.5 min-h-[38px] text-xs text-chocobo-light/75 transition-colors cursor-pointer shrink-0"
+        className="inline-flex items-center gap-2 rounded-lg border border-chocobo-gold/25 bg-chocobo-surface/80 hover:border-chocobo-gold/55 hover:bg-chocobo-surface px-2.5 py-1.5 min-h-[40px] text-xs text-chocobo-light/75 transition-colors cursor-pointer shrink-0"
       >
         <MagnifyingGlassIcon className="h-4 w-4 text-chocobo-gold shrink-0" aria-hidden="true" />
         <span className="hidden md:inline text-chocobo-light/65">Jump to box…</span>
-        <kbd className="hidden md:inline-flex items-center justify-center rounded border border-chocobo-gold/30 bg-chocobo-dark px-1.5 py-0.2 font-mono text-[10px] text-chocobo-gold">
+        <kbd className="hidden md:inline-flex items-center justify-center rounded border border-chocobo-gold/30 bg-chocobo-dark px-1.5 py-0.5 font-mono text-[10px] text-chocobo-gold">
           /
         </kbd>
       </button>
 
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-16 sm:pt-24">
+        <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-6 sm:pt-20">
           <div
             aria-hidden="true"
             onClick={closeDialog}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
           />
 
           <div
@@ -180,13 +217,16 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
                 type="button"
                 onClick={closeDialog}
                 aria-label="Close box search"
-                className="rounded p-1 text-chocobo-light/50 hover:text-chocobo-gold transition-colors cursor-pointer"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded p-1.5 text-chocobo-light/50 hover:text-chocobo-gold transition-colors cursor-pointer"
               >
                 <XMarkIcon className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="max-h-80 overflow-y-auto divide-y divide-chocobo-gold/10">
+            <div
+              ref={listRef}
+              className="max-h-[54vh] sm:max-h-80 overflow-y-auto divide-y divide-chocobo-gold/10"
+            >
               {matches.map((item, idx) => {
                 const isActive = idx === activeIndex;
                 const pos = (item.change30dPct ?? 0) > 0;
@@ -196,6 +236,7 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
                   <button
                     key={item.slug}
                     type="button"
+                    data-quick-search-idx={idx}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => navigateToSlug(item.slug)}
                     className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
@@ -210,6 +251,11 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
                         <span className="font-mono text-chocobo-gold">{item.setCode}</span>
                         <span>·</span>
                         <span>{SEALED_PRODUCT_TYPE_LABELS[item.productType]}</span>
+                        {item.edition === 'special_edition' ? (
+                          <span className="rounded border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+                            Holiday SE
+                          </span>
+                        ) : null}
                         {item.language !== 'en' ? (
                           <>
                             <span>·</span>
@@ -243,24 +289,28 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
               })}
 
               {matches.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs sm:text-sm text-chocobo-light/55">
-                  No boxes matched &ldquo;{query}&rdquo;. Try a set name or code like{' '}
-                  <span className="font-mono text-chocobo-gold">FIN</span>,{' '}
-                  <span className="font-mono text-chocobo-gold">LTR</span>, or{' '}
-                  <span className="font-mono text-chocobo-gold">MH3</span>.
+                <div className="px-4 py-6 text-center text-xs sm:text-sm text-chocobo-light/55 space-y-2">
+                  <div>
+                    No boxes matched &ldquo;{query}&rdquo;. Try a set name or code like{' '}
+                    <span className="font-mono text-chocobo-gold">FIN</span>,{' '}
+                    <span className="font-mono text-chocobo-gold">LTR</span>, or{' '}
+                    <span className="font-mono text-chocobo-gold">MH3</span>.
+                  </div>
+                  {outOfScopeHint ? (
+                    <div className="mx-auto max-w-md rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/90">
+                      {outOfScopeHint}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
 
             <div className="flex items-center justify-between border-t border-chocobo-gold/15 bg-chocobo-dark/80 px-4 py-2 text-[11px] text-chocobo-light/50">
-              <span>↑↓ Navigate · Enter to open · Esc to close</span>
+              <span className="hidden sm:inline">↑↓ Navigate · Enter to open · Esc to close</span>
+              <span className="sm:hidden">USD market prices</span>
               <button
                 type="button"
-                onClick={() => {
-                  const q = query.trim();
-                  setOpen(false);
-                  router.push(q ? `/boxes?q=${encodeURIComponent(q)}` : '/boxes');
-                }}
+                onClick={navigateToFullDirectory}
                 className="text-chocobo-gold hover:underline cursor-pointer"
               >
                 Full Directory →

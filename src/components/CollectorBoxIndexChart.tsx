@@ -196,13 +196,28 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
       booster: null,
     };
     for (const c of COHORTS) {
-      const base = baseIdx[c.key];
-      if (!base || base <= 0) continue;
-      for (let i = filteredPoints.length - 1; i >= 0; i--) {
-        const val = filteredPoints[i][c.idxField];
-        if (val !== null && val > 0) {
-          returns[c.key] = Math.round(((val - base) / base) * 1000) / 10;
-          break;
+      if (mode === 'median') {
+        let firstMed: number | null = null;
+        let lastMed: number | null = null;
+        for (const pt of filteredPoints) {
+          const val = pt[c.medianField];
+          if (val !== null && val > 0) {
+            if (firstMed === null) firstMed = val;
+            lastMed = val;
+          }
+        }
+        if (firstMed !== null && lastMed !== null && firstMed > 0) {
+          returns[c.key] = Math.round(((lastMed - firstMed) / firstMed) * 1000) / 10;
+        }
+      } else {
+        const base = baseIdx[c.key];
+        if (!base || base <= 0) continue;
+        for (let i = filteredPoints.length - 1; i >= 0; i--) {
+          const val = filteredPoints[i][c.idxField];
+          if (val !== null && val > 0) {
+            returns[c.key] = Math.round(((val - base) / base) * 1000) / 10;
+            break;
+          }
         }
       }
     }
@@ -297,8 +312,8 @@ export default function CollectorBoxIndexChart({ series }: CollectorBoxIndexChar
               onClick={() => toggleCohort(c.key)}
               className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer ${
                 isOn
-                  ? 'border-white/18 bg-white/[0.04] text-white'
-                  : 'border-white/[0.06] bg-white/[0.02] text-chocobo-muted/60'
+                  ? 'border-white/[0.18] bg-white/[0.04] text-white'
+                  : 'border-white/[0.08] bg-white/[0.02] text-chocobo-muted/75'
               }`}
             >
               <span

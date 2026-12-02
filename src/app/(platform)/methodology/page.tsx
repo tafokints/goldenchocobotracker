@@ -252,10 +252,34 @@ export default function MethodologyPage() {
           </p>
         </section>
 
+        <section className="space-y-3">
+          <h2 className="font-display text-lg font-semibold text-chocobo-gold">
+            7. Sealed Booster Box Pricing, Indices &amp; Collector-Era Scope
+          </h2>
+          <p className="text-sm text-chocobo-light/90 leading-relaxed">
+            Our{' '}
+            <Link href="/boxes" className="text-chocobo-gold hover:underline font-medium">
+              MTG Sealed Box Tracker (/boxes)
+            </Link>{' '}
+            covers Collector-era Magic: The Gathering releases from{' '}
+            <strong>Throne of Eldraine (October 2019) to present</strong> across Collector Boxes,
+            English Play/Set/Draft Booster Boxes, Collector-pack Gift Bundles, Cases, and Collector
+            Packs. All prices are reported in <strong>USD</strong> (pre-tax) from daily TCGplayer
+            Market &amp; TCG Low snapshots (via TCGCSV) alongside realized eBay sold comps and
+            volume (via PriceCharting). Pre-release presale prices are excluded from post-launch
+            ATH/ATL, movers, and our chain-linked equal-weighted Base-100 Market Index, and trailing
+            7D/30D/90D/1Y deltas enforce strict backward staleness windows rather than interpolating
+            across missing dates.
+          </p>
+        </section>
+
         <footer className="pt-4 border-t border-chocobo-gold/15 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4">
             <Link href="/" className="text-chocobo-gold hover:underline font-medium py-1">
               &larr; All Trackers Hub
+            </Link>
+            <Link href="/boxes" className="text-chocobo-muted hover:text-chocobo-gold py-1">
+              Sealed Box Tracker
             </Link>
             <Link
               href="/golden-chocobo/stats"

@@ -15,14 +15,18 @@ import {
   computePriceMetrics,
   computeReleaseYearCohorts,
   computeTopHitsSummary,
+  computeVenueSpread,
   downsampleSparkline,
   formatSiblingVariantLabel,
+  getOutOfScopeSearchHint,
   getPrintStatus,
   isBoosterBoxType,
+  isSerializedCardName,
   matchesBoxQuery,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
+  scoreBoxQueryMatch,
   slugifySealedProduct,
 } from '@/lib/sealed-pricing';
 
@@ -688,10 +692,128 @@ describe('sealed-pricing', () => {
       name: 'Final Fantasy Collector Booster Box',
       setName: 'Final Fantasy',
       setCode: 'FIN',
+      productType: 'collector_box' as const,
+      language: 'en' as const,
+      edition: 'standard' as const,
       serializedNote: 'Golden Chocobo /77',
     };
     expect(matchesBoxQuery(ffBox, 'ff collector')).toBe(true);
     expect(matchesBoxQuery(ffBox, 'chocobo')).toBe(true);
+    expect(matchesBoxQuery(ffBox, 'cbb')).toBe(true);
     expect(matchesBoxQuery(ffBox, 'lotr')).toBe(false);
+  });
+
+  it('fixes non-12-pack sealed cases (CMM 4p×6=24, 2X2 4p×8=32), (Serial Numbered) hits, zero-sale liquidity, PriceCharting loose-price, presale stripping, and exact setCode search ranking', () => {
+    // 1. 4-pack CMM case (24 packs = 6 boxes, NOT 2 boxes)
+    const cmmCaseMath = computeCollectorMath({
+      primaryPriceCents: 297500,
+      tcgMarketCents: 297500,
+      ebayMarketCents: null,
+      packsPerUnit: 24,
+      siblingBoxPriceCents: 56970,
+      siblingBoxPacksPerUnit: 4,
+      productType: 'collector_case',
+    });
+    expect(cmmCaseMath.boxesPerCase).toBe(6);
+    expect(cmmCaseMath.caseVsBoxSpreadPct).toBe(-13);
+
+    // 2. (Serial Numbered) detection + runtime computeTopHitsSummary protection
+    expect(isSerializedCardName('Sheoldred (Serial Numbered)')).toBe(true);
+    expect(isSerializedCardName('Vault Boy, Cap Collector (Serialized)')).toBe(true);
+    expect(isSerializedCardName('The One Ring (Extended Art)')).toBe(false);
+
+    const momHits = computeTopHitsSummary(
+      [
+        { name: 'Sheoldred (Serial Numbered)', marketCents: 316500, isSerialized: false },
+        { name: 'Ragavan, Nimble Pilferer', marketCents: 3064, isSerialized: false },
+      ],
+      35000
+    );
+    expect(momHits?.topNonSerializedHitCents).toBe(3064);
+
+    // 3. Zero-sale / single-ask cases must NOT receive Active Liquidity
+    expect(
+      computeLiquidityInfo({
+        salesVolume: null,
+        tcgLowCents: 2500000,
+        tcgMarketCents: 2500000, // fallback Market === Low
+      }).tier
+    ).toBe('thin');
+    expect(
+      computeLiquidityInfo({
+        salesVolume: null,
+        tcgLowCents: 46000,
+        tcgMarketCents: 48000,
+      }).tier
+    ).toBe('moderate');
+
+    // 4. PriceCharting: non-Omega SKUs prefer active loose-price over stale new-price
+    const header = parseCsvLine(
+      'id,console-name,product-name,loose-price,cib-price,new-price,sales-volume,genre,tcg-id,release-date'
+    );
+    const headerIndex = new Map(header.map((h, i) => [h, i]));
+    const packVals = parseCsvLine(
+      '9991,Magic Bloomburrow,Collector Booster Pack,$124.50,,$12.59,18,Sealed Product,555111,2024-08-02'
+    );
+    expect(parsePriceChartingRow(headerIndex, packVals)?.marketCents).toBe(12450);
+
+    // 5. Post-release presale stripping for ATH & deltas
+    const postReleaseMetrics = computePriceMetrics(
+      [
+        { snapshotDate: '2026-10-20', marketCents: 93000 }, // pre-release presale spike
+        { snapshotDate: '2026-11-13', marketCents: 56000 }, // launch day
+        { snapshotDate: '2026-11-20', marketCents: 55400 },
+      ],
+      { releaseDate: '2026-11-13', todayIso: '2026-12-01' }
+    );
+    expect(postReleaseMetrics.allTimeHighCents).toBe(56000);
+
+    // 6. Unified venue spread helper
+    const spread = computeVenueSpread({
+      tcgMarketCents: 52500,
+      ebayMarketCents: 50000,
+      salesVolume: 8,
+      productType: 'collector_box',
+    });
+    expect(spread?.spreadPct).toBe(5);
+    expect(spread?.isActionable).toBe(true);
+    expect(spread?.cheaperVenue).toBe('ebay');
+
+    // 7. QuickSearch exact setCode priority (`eld` beats `MH3` Eldrazi; `one` beats `LTR` One Ring)
+    const eldBox = {
+      name: 'Throne of Eldraine Collector Booster Box',
+      setName: 'Throne of Eldraine',
+      setCode: 'ELD',
+      productType: 'collector_box' as const,
+      language: 'en' as const,
+    };
+    const mh3Box = {
+      name: 'Modern Horizons 3 Collector Booster Box',
+      setName: 'Modern Horizons 3',
+      setCode: 'MH3',
+      productType: 'collector_box' as const,
+      language: 'en' as const,
+    };
+    expect(scoreBoxQueryMatch(eldBox, 'eld')).toBeGreaterThan(scoreBoxQueryMatch(mh3Box, 'eld'));
+
+    // 8. 30-pack Play Box default for 2025-02+ releases & flavor-named Gift Bundles
+    expect(
+      classifySealedProduct({
+        name: 'Aetherdrift Play Booster Box',
+        category: 'booster_box',
+        subtype: 'play',
+        releaseDate: '2025-02-14',
+      })?.packsPerUnit
+    ).toBe(30);
+    expect(
+      classifySealedProduct({
+        name: 'Duskmourn: House of Horror Nightmare Bundle',
+        category: 'bundle',
+        subtype: 'premium',
+        releaseDate: '2024-10-18',
+      })?.productType
+    ).toBe('gift_bundle');
+    expect(getOutOfScopeSearchHint('khans of tarkir')).toContain('Oct 2019');
+    expect(getOutOfScopeSearchHint('commander precon')).toContain('Commander precons');
   });
 });

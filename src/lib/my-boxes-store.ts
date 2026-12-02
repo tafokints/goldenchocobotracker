@@ -1,7 +1,13 @@
 'use client';
 
 import { useCallback, useSyncExternalStore } from 'react';
-import { computeNetSellerCents, SEALED_PRODUCT_TYPE_LABELS } from './sealed-pricing';
+import {
+  computeNetSellerCents,
+  normalizeMatchKey,
+  parseCsvLine,
+  parsePriceToCents,
+  SEALED_PRODUCT_TYPE_LABELS,
+} from './sealed-pricing';
 import type { SealedProductRecord } from './sealed-store';
 
 export const MY_BOXES_STORAGE_KEY = 'gct:my-boxes:v1';
@@ -191,7 +197,16 @@ export function importMyBoxesEntries(incoming: MyBoxEntry[], merge = true): void
     bySlug.set(item.slug, item);
   }
   for (const item of incoming) {
-    bySlug.set(item.slug, item);
+    const existing = bySlug.get(item.slug);
+    if (existing) {
+      bySlug.set(item.slug, {
+        ...existing,
+        qty: item.qty,
+        costCents: item.costCents ?? existing.costCents,
+      });
+    } else {
+      bySlug.set(item.slug, item);
+    }
   }
   writeMyBoxesEntries(Array.from(bySlug.values()));
 }
@@ -213,15 +228,21 @@ export function useIsBoxStarred(slug: string): boolean {
   return useSyncExternalStore(subscribeMyBoxes, getStarred, getServerStarred);
 }
 
+export const MAX_SHARE_BAG_ITEMS = 50;
+
 /**
  * Compact URL parameter codec: `slug:qty:costCents,slug2:qty`
  */
-export function encodeBagParam(entries: MyBoxEntry[]): string {
+export function encodeBagParam(
+  entries: MyBoxEntry[],
+  options?: { includeCost?: boolean }
+): string {
+  const includeCost = options?.includeCost ?? true;
   return entries
-    .slice(0, 50)
+    .slice(0, MAX_SHARE_BAG_ITEMS)
     .map((e) => {
       const base = `${e.slug}:${e.qty}`;
-      return e.costCents && e.costCents > 0 ? `${base}:${e.costCents}` : base;
+      return includeCost && e.costCents && e.costCents > 0 ? `${base}:${e.costCents}` : base;
     })
     .join(',');
 }
@@ -229,7 +250,7 @@ export function encodeBagParam(entries: MyBoxEntry[]): string {
 export function decodeBagParam(raw: string | null | undefined): MyBoxEntry[] {
   if (!raw || typeof raw !== 'string') return [];
   const today = new Date().toISOString().slice(0, 10);
-  const parts = raw.split(',').slice(0, 50);
+  const parts = raw.split(',').slice(0, MAX_SHARE_BAG_ITEMS);
   const parsed: unknown[] = [];
 
   for (const part of parts) {
@@ -262,7 +283,11 @@ export interface MyBoxesTotals {
 
 export function computeMyBoxesTotals(
   entries: MyBoxEntry[],
-  productBySlug: Map<string, Pick<SealedProductRecord, 'latestTcgMarketCents' | 'latestEbayMarketCents'>>
+  productBySlug: Map<
+    string,
+    Pick<SealedProductRecord, 'latestTcgMarketCents' | 'latestEbayMarketCents'>
+  >,
+  valuationMode: 'gross' | 'net' = 'gross'
 ): MyBoxesTotals {
   let totalUnits = 0;
   let totalMarketCents = 0;
@@ -282,11 +307,12 @@ export function computeMyBoxesTotals(
     if (unitMarket && qty > 0) {
       const rowMarket = unitMarket * qty;
       const unitNet = computeNetSellerCents(unitMarket) ?? 0;
+      const rowNet = unitNet * qty;
       totalMarketCents += rowMarket;
-      totalNetSellerCents += unitNet * qty;
+      totalNetSellerCents += rowNet;
 
       if (entry.costCents && entry.costCents > 0) {
-        costBasisCoveredMarketCents += rowMarket;
+        costBasisCoveredMarketCents += valuationMode === 'net' ? rowNet : rowMarket;
         totalCostBasisCents += entry.costCents * qty;
         pricedWithCostCount++;
       }
@@ -311,6 +337,77 @@ export function computeMyBoxesTotals(
     unrealizedGainPct,
     pricedWithCostCount,
   };
+}
+
+/**
+ * Parses a My Boxes CSV backup OR a Collectr-style sealed CSV export and maps rows
+ * back to known `SealedProductRecord` slugs.
+ */
+export function parseMyBoxesCsv(
+  csvText: string,
+  products: Array<Pick<SealedProductRecord, 'slug' | 'name' | 'setName' | 'setCode'>>
+): MyBoxEntry[] {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+  const findCol = (patterns: RegExp[]): number =>
+    header.findIndex((col) => patterns.some((rx) => rx.test(col)));
+
+  const slugCol = findCol([/^slug$/]);
+  const nameCol = findCol([/^product( name)?$/, /^item( name)?$/, /^name$/]);
+  const setCol = findCol([/^set( name)?$/]);
+  const qtyCol = findCol([/^qty$/, /^quantity$/, /^total quantity$/]);
+  const costCol = findCol([
+    /^paid/,
+    /^average cost/,
+    /^unit cost/,
+    /^cost basis/,
+    /^purchase price/,
+  ]);
+
+  if (slugCol === -1 && nameCol === -1) return [];
+
+  const bySlug = new Map(products.map((p) => [p.slug, p.slug]));
+  const byNormName = new Map<string, string>();
+  for (const p of products) {
+    byNormName.set(normalizeMatchKey(p.name), p.slug);
+    byNormName.set(normalizeMatchKey(`${p.setName} ${p.name}`), p.slug);
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const imported: MyBoxEntry[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const vals = parseCsvLine(lines[i]);
+    const rawSlug = slugCol >= 0 ? (vals[slugCol] ?? '').trim().toLowerCase() : '';
+    const rawName = nameCol >= 0 ? (vals[nameCol] ?? '').trim() : '';
+    const rawSet = setCol >= 0 ? (vals[setCol] ?? '').trim() : '';
+
+    let matchedSlug = rawSlug && bySlug.has(rawSlug) ? rawSlug : undefined;
+    if (!matchedSlug && rawName) {
+      matchedSlug =
+        byNormName.get(normalizeMatchKey(rawName)) ??
+        (rawSet ? byNormName.get(normalizeMatchKey(`${rawSet} ${rawName}`)) : undefined);
+    }
+    if (!matchedSlug) continue;
+
+    const rawQty = qtyCol >= 0 ? Number((vals[qtyCol] ?? '').trim()) : 1;
+    const qty = Number.isFinite(rawQty) && rawQty >= 0 ? Math.min(999, Math.round(rawQty)) : 1;
+    const costCents = costCol >= 0 ? parsePriceToCents(vals[costCol]) : null;
+
+    imported.push({
+      slug: matchedSlug,
+      qty,
+      costCents,
+      addedAt: today,
+    });
+  }
+
+  return sanitizeEntries(imported);
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
@@ -344,6 +441,8 @@ export function formatMyBoxesCsv(
     'Est Net Payout -13% (USD)',
     'Unrealized Gain/Loss (USD)',
     'Unrealized Gain/Loss (%)',
+    'TCGplayer Low (USD)',
+    'Slug',
   ].join(',');
 
   const rows = entries.map((entry) => {
@@ -376,6 +475,8 @@ export function formatMyBoxesCsv(
       escapeCsvCell(centsToPlainDollars(rowNet)),
       escapeCsvCell(centsToPlainDollars(gainCents)),
       escapeCsvCell(gainPct),
+      escapeCsvCell(centsToPlainDollars(prod?.latestTcgLowCents)),
+      escapeCsvCell(entry.slug),
     ].join(',');
   });
 

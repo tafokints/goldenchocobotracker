@@ -20,12 +20,15 @@ import {
   computeMsrpMultiple,
   formatCentsUsd,
   getPrintStatus,
+  matchesBoxQuery,
+  SEALED_LANGUAGE_LABELS,
+  SEALED_PRODUCT_TYPE_LABELS,
   type PrintStatus,
 } from '@/lib/sealed-pricing';
 import type { SealedChartPoint, SealedProductRecord } from '@/lib/sealed-store';
 
 type TimeRange = '90D' | '1Y' | 'ALL';
-type ChartMode = 'return' | 'price';
+type ChartMode = 'return' | 'price' | 'per_pack';
 
 const RANGE_DAYS: Record<Exclude<TimeRange, 'ALL'>, number> = {
   '90D': 90,
@@ -47,6 +50,7 @@ interface BoxComparatorProps {
   initialProducts: SealedProductRecord[];
   initialSeriesBySlug: Record<string, SealedChartPoint[]>;
   allEnBoxes: BoxOption[];
+  disclosureText?: string;
 }
 
 function formatShortDate(iso: string, includeYear = false): string {
@@ -115,12 +119,14 @@ export default function BoxComparator({
   initialProducts,
   initialSeriesBySlug,
   allEnBoxes,
+  disclosureText,
 }: BoxComparatorProps) {
   const router = useRouter();
   const [range, setRange] = useState<TimeRange>('1Y');
   const [mode, setMode] = useState<ChartMode>('return');
   const [copied, setCopied] = useState(false);
   const [pickerValue, setPickerValue] = useState('');
+  const [pickerFilter, setPickerFilter] = useState('');
 
   const selectedSlugs = useMemo(
     () => initialProducts.map((p) => p.slug),
@@ -129,13 +135,17 @@ export default function BoxComparator({
 
   const availableToAdd = useMemo(() => {
     const selectedSet = new Set(selectedSlugs);
-    return allEnBoxes.filter((b) => !selectedSet.has(b.slug));
-  }, [allEnBoxes, selectedSlugs]);
+    return allEnBoxes.filter(
+      (b) =>
+        !selectedSet.has(b.slug) &&
+        (!pickerFilter.trim() || matchesBoxQuery(b, pickerFilter))
+    );
+  }, [allEnBoxes, selectedSlugs, pickerFilter]);
 
   const navigateWithSlugs = (nextSlugs: string[]) => {
     const unique = Array.from(new Set(nextSlugs)).slice(0, MAX_BOXES);
     if (unique.length === 0) {
-      router.replace('/boxes/compare', { scroll: false });
+      router.replace('/boxes/compare?boxes=none', { scroll: false });
       return;
     }
     router.replace(`/boxes/compare?boxes=${encodeURIComponent(unique.join(','))}`, {
@@ -249,6 +259,9 @@ export default function BoxComparator({
           const base = baseCents.get(p.slug);
           row[p.slug] =
             base && base > 0 ? Math.round(((cents - base) / base) * 1000) / 10 : null;
+        } else if (mode === 'per_pack') {
+          row[p.slug] =
+            p.packsPerUnit > 0 ? Math.round((cents / p.packsPerUnit) * 100) / 10000 : null;
         } else {
           row[p.slug] = Math.round(cents) / 100;
         }
@@ -260,45 +273,47 @@ export default function BoxComparator({
       windowDates.length >= 2 &&
       windowDates[0].slice(0, 4) !== windowDates[windowDates.length - 1].slice(0, 4);
 
-    return { chartData: rows, spansMultipleYears: multiYear };
+    return {
+      chartData: rows,
+      spansMultipleYears: multiYear,
+      commonBaselineIso: windowDates[0] ?? null,
+    };
   }, [initialProducts, initialSeriesBySlug, range, mode]);
 
   const productNameBySlug = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of initialProducts) {
-      map.set(
-        p.slug,
-        p.edition === 'special_edition' ? `${p.setName} (Special Edition)` : p.setName
-      );
+      const ed = p.edition === 'special_edition' ? ' (SE)' : '';
+      const lang = p.language !== 'en' ? ` · ${SEALED_LANGUAGE_LABELS[p.language]}` : '';
+      map.set(p.slug, `${p.setName}${ed} · ${SEALED_PRODUCT_TYPE_LABELS[p.productType]}${lang}`);
     }
     return map;
   }, [initialProducts]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       {/* Selector & Share Bar */}
-      <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-4 space-y-3.5">
+      <section className="neon-bento rounded-2xl p-4 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {initialProducts.map((p, idx) => {
               const color = LINE_COLORS[idx % LINE_COLORS.length];
-              const shortLabel =
-                p.edition === 'special_edition' ? `${p.setName} (SE)` : p.setName;
+              const shortLabel = productNameBySlug.get(p.slug) ?? p.setName;
               return (
                 <span
                   key={p.slug}
-                  className="inline-flex items-center gap-2 rounded-full border border-chocobo-gold/30 bg-chocobo-dark/85 pl-3 pr-2 py-1 text-xs font-medium text-chocobo-light"
+                  className="neon-recessed inline-flex items-center gap-2 rounded-full pl-3 pr-2 py-1 text-xs font-medium text-white"
                 >
                   <span
                     className="h-2.5 w-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: color }}
+                    style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
                   />
-                  <span className="max-w-[180px] sm:max-w-[220px] truncate">{shortLabel}</span>
+                  <span className="max-w-[200px] sm:max-w-[260px] truncate">{shortLabel}</span>
                   <button
                     type="button"
                     onClick={() => handleRemoveBox(p.slug)}
                     aria-label={`Remove ${p.name} from comparison`}
-                    className="ml-0.5 rounded-full px-1 text-chocobo-light/55 hover:bg-white/10 hover:text-chocobo-light transition-colors cursor-pointer"
+                    className="ml-0.5 rounded-full px-1.5 py-0.5 text-chocobo-muted hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                   >
                     ×
                   </button>
@@ -306,8 +321,8 @@ export default function BoxComparator({
               );
             })}
             {initialProducts.length === 0 && (
-              <span className="text-xs text-chocobo-light/55">
-                Select up to {MAX_BOXES} Collector Boxes to compare side by side.
+              <span className="text-xs text-chocobo-muted">
+                Select up to {MAX_BOXES} sealed SKUs below to compare side by side.
               </span>
             )}
           </div>
@@ -315,24 +330,34 @@ export default function BoxComparator({
           <button
             type="button"
             onClick={handleCopyLink}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-chocobo-gold/35 bg-chocobo-gold/10 px-3 py-1.5 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors shrink-0 cursor-pointer"
           >
             {copied ? '✓ Share Link Copied' : 'Copy Share Link'}
           </button>
         </div>
 
-        {selectedSlugs.length < MAX_BOXES && availableToAdd.length > 0 && (
+        {selectedSlugs.length < MAX_BOXES && allEnBoxes.length > 0 && (
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <label htmlFor="add-compare-box" className="text-xs text-chocobo-light/65 shrink-0">
-              Add box ({selectedSlugs.length}/{MAX_BOXES}):
+            <label htmlFor="add-compare-box" className="font-mono text-xs text-chocobo-muted shrink-0">
+              Add SKU ({selectedSlugs.length}/{MAX_BOXES}):
             </label>
+            <input
+              type="search"
+              value={pickerFilter}
+              onChange={(e) => setPickerFilter(e.target.value)}
+              placeholder="Filter options (e.g. FF, Play, Case)…"
+              aria-label="Filter comparison SKU list"
+              className="neon-recessed sm:w-52 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder:text-chocobo-muted/60 focus:border-chocobo-gold focus:outline-none"
+            />
             <select
               id="add-compare-box"
               value={pickerValue}
               onChange={(e) => handleAddBox(e.target.value)}
-              className="flex-1 sm:max-w-md rounded-lg border border-chocobo-gold/25 bg-chocobo-dark/80 px-3 py-2 text-base sm:text-sm text-chocobo-light focus:border-chocobo-gold focus:outline-none"
+              className="neon-recessed flex-1 sm:max-w-md rounded-xl px-3 py-2 text-base sm:text-sm text-white focus:border-chocobo-gold focus:outline-none"
             >
-              <option value="">Choose an English Collector Booster Box…</option>
+              <option value="">
+                Choose a sealed box, bundle, pack, or case ({availableToAdd.length})…
+              </option>
               {availableToAdd.map((b) => (
                 <option key={b.slug} value={b.slug}>
                   {b.name} ({b.setCode})
@@ -345,28 +370,30 @@ export default function BoxComparator({
       </section>
 
       {/* Multi-Box Comparison Chart */}
-      <section className="rounded-xl border border-chocobo-gold/20 bg-chocobo-surface/75 p-4 sm:p-6 space-y-4">
+      <section className="neon-bento rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-chocobo-light">
+            <h2 className="text-lg sm:text-xl font-bold text-white">
               Historical Price Comparison
             </h2>
-            <p className="text-xs text-chocobo-light/60">
+            <p className="text-xs text-chocobo-muted">
               {mode === 'return'
-                ? 'Normalized % return from the common start date in the selected window.'
-                : 'Daily TCGplayer Market (or eBay fallback) box price in USD.'}
+                ? 'Normalized % return from the common overlapping start date in the selected window.'
+                : mode === 'per_pack'
+                  ? 'Implied USD price per booster pack across boxes and packs.'
+                  : 'Daily TCGplayer Market (or eBay Sold fallback) unit price in USD.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 p-0.5 text-xs">
+            <div className="neon-recessed inline-flex rounded-full p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setMode('return')}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
                   mode === 'return'
-                    ? 'bg-chocobo-gold text-chocobo-dark'
-                    : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                    ? 'neon-pill-cobalt'
+                    : 'text-chocobo-muted hover:text-white'
                 }`}
               >
                 % Return
@@ -374,26 +401,37 @@ export default function BoxComparator({
               <button
                 type="button"
                 onClick={() => setMode('price')}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
                   mode === 'price'
-                    ? 'bg-chocobo-gold text-chocobo-dark'
-                    : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                    ? 'neon-pill-cobalt'
+                    : 'text-chocobo-muted hover:text-white'
                 }`}
               >
-                Raw $ Price
+                Raw $
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('per_pack')}
+                className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
+                  mode === 'per_pack'
+                    ? 'neon-pill-cobalt'
+                    : 'text-chocobo-muted hover:text-white'
+                }`}
+              >
+                $/Pack
               </button>
             </div>
 
-            <div className="inline-flex rounded-lg border border-chocobo-gold/20 bg-chocobo-dark/80 p-0.5 text-xs">
+            <div className="neon-recessed inline-flex rounded-full p-0.5 font-mono text-xs">
               {(['90D', '1Y', 'ALL'] as TimeRange[]).map((tf) => (
                 <button
                   key={tf}
                   type="button"
                   onClick={() => setRange(tf)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  className={`rounded-full px-2.5 py-1 font-medium transition-all cursor-pointer ${
                     range === tf
-                      ? 'bg-chocobo-gold text-chocobo-dark'
-                      : 'text-chocobo-light/70 hover:text-chocobo-gold'
+                      ? 'neon-pill-ember'
+                      : 'text-chocobo-muted hover:text-white'
                   }`}
                 >
                   {tf}
@@ -461,6 +499,9 @@ export default function BoxComparator({
                       const sign = num > 0 ? '+' : '';
                       return [`${sign}${num.toFixed(1)}%`, displayName];
                     }
+                    if (mode === 'per_pack') {
+                      return [`${formatCentsUsd(Math.round(num * 100))}/pk`, displayName];
+                    }
                     return [formatCentsUsd(Math.round(num * 100)), displayName];
                   }}
                 />
@@ -485,232 +526,259 @@ export default function BoxComparator({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/60 p-8 text-center text-sm text-chocobo-light/60">
+          <div className="neon-recessed rounded-xl p-8 text-center text-sm text-chocobo-muted">
             Select at least one box with historical price snapshots to render the chart.
           </div>
         )}
       </section>
 
-      {/* Side-by-Side Comparison Table */}
+      {/* Side-by-Side Comparison Table + FTC Affiliate Disclosure */}
       {initialProducts.length > 0 && (
-        <section className="neon-bento overflow-x-auto rounded-2xl">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-chocobo-gold/15">
-                <th className="py-3.5 pl-4 pr-3 text-xs uppercase tracking-wider text-chocobo-light/55 w-44">
-                  Metric
-                </th>
-                {initialProducts.map((p, idx) => {
-                  const color = LINE_COLORS[idx % LINE_COLORS.length];
-                  return (
-                    <th key={p.slug} className="px-4 py-3.5 min-w-[200px] align-top">
-                      <Link
-                        href={`/boxes/${p.slug}`}
-                        className="group flex items-start gap-2.5"
-                      >
-                        <span
-                          className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: color }}
-                        />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-chocobo-light group-hover:text-chocobo-gold transition-colors leading-snug">
-                            {p.name}
+        <div className="space-y-2.5">
+          {disclosureText ? (
+            <aside
+              aria-label="Affiliate disclosure"
+              className="neon-recessed rounded-xl px-3.5 py-2 text-[11px] leading-relaxed text-chocobo-muted"
+            >
+              {disclosureText}
+            </aside>
+          ) : null}
+          <section className="neon-bento overflow-x-auto rounded-2xl">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/[0.07]">
+                  <th className="sticky left-0 z-10 bg-[#0E1015] py-3.5 pl-4 pr-3 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted w-44">
+                    Metric (USD)
+                  </th>
+                  {initialProducts.map((p, idx) => {
+                    const color = LINE_COLORS[idx % LINE_COLORS.length];
+                    return (
+                      <th key={p.slug} className="px-4 py-3.5 min-w-[200px] align-top">
+                        <Link
+                          href={`/boxes/${p.slug}`}
+                          className="group flex items-start gap-2.5"
+                        >
+                          <span
+                            className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white group-hover:text-chocobo-gold transition-colors leading-snug">
+                              {p.name}
+                            </div>
+                            <div className="mt-0.5 text-xs font-mono text-chocobo-gold/85">
+                              {p.setCode} · {SEALED_PRODUCT_TYPE_LABELS[p.productType]}
+                            </div>
                           </div>
-                          <div className="mt-0.5 text-xs font-mono text-chocobo-gold/80">
-                            {p.setCode}
-                          </div>
+                        </Link>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-xs sm:text-sm">
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    TCGplayer Market
+                  </td>
+                  {initialProducts.map((p) => (
+                    <td
+                      key={p.slug}
+                      className="px-4 py-3 text-base font-bold text-white tabular-nums"
+                    >
+                      <div>{formatCentsUsd(p.latestTcgMarketCents)}</div>
+                      {p.latestTcgLowCents ? (
+                        <div className="mt-0.5 font-mono text-[11px] font-normal text-sky-300">
+                          Low {formatCentsUsd(p.latestTcgLowCents)}
                         </div>
-                      </Link>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-chocobo-gold/10 text-xs sm:text-sm">
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">
-                  TCGplayer Market
-                </td>
-                {initialProducts.map((p) => (
-                  <td
-                    key={p.slug}
-                    className="px-4 py-3 font-display text-base font-bold text-chocobo-gold tabular-nums"
-                  >
-                    {formatCentsUsd(p.latestTcgMarketCents)}
-                  </td>
-                ))}
-              </tr>
-
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">
-                  eBay Sold (PC)
-                </td>
-                {initialProducts.map((p) => (
-                  <td key={p.slug} className="px-4 py-3 font-semibold text-orange-300 tabular-nums">
-                    {formatCentsUsd(p.latestEbayMarketCents)}
-                  </td>
-                ))}
-              </tr>
-
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">Per-Pack</td>
-                {initialProducts.map((p) => {
-                  const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
-                  const perPack =
-                    primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
-                  return (
-                    <td key={p.slug} className="px-4 py-3 text-chocobo-light/85 tabular-nums">
-                      {formatCentsUsd(perPack)}
-                      <span className="ml-1 text-xs text-chocobo-light/45">
-                        ({p.packsPerUnit}p)
-                      </span>
+                      ) : null}
                     </td>
-                  );
-                })}
-              </tr>
+                  ))}
+                </tr>
 
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">90D / 1Y %</td>
-                {initialProducts.map((p) => (
-                  <td key={p.slug} className="px-4 py-3 tabular-nums">
-                    <div className="flex items-center gap-2">
-                      <DeltaText pct={p.change90dPct} />
-                      <span className="text-chocobo-light/30">/</span>
-                      <DeltaText pct={p.change1yPct ?? null} />
-                    </div>
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    eBay Sold Comps
                   </td>
-                ))}
-              </tr>
+                  {initialProducts.map((p) => (
+                    <td key={p.slug} className="px-4 py-3 font-semibold text-emerald-300 tabular-nums">
+                      {formatCentsUsd(p.latestEbayMarketCents)}
+                    </td>
+                  ))}
+                </tr>
 
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">
-                  ATH &amp; % off ATH
-                </td>
-                {initialProducts.map((p) => {
-                  const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
-                  const drawdown = computeAthDrawdownPct(primary, p.allTimeHighCents);
-                  return (
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    Per-Pack
+                  </td>
+                  {initialProducts.map((p) => {
+                    const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+                    const perPack =
+                      primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
+                    return (
+                      <td key={p.slug} className="px-4 py-3 text-white/90 tabular-nums">
+                        {formatCentsUsd(perPack)}
+                        <span className="ml-1 text-xs text-chocobo-muted">
+                          ({p.packsPerUnit}p)
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    90D / 1Y %
+                  </td>
+                  {initialProducts.map((p) => (
                     <td key={p.slug} className="px-4 py-3 tabular-nums">
-                      <div className="font-semibold text-chocobo-light">
-                        {formatCentsUsd(p.allTimeHighCents)}
-                      </div>
-                      <div className="text-xs text-chocobo-light/55">
-                        {drawdown === null
-                          ? '—'
-                          : drawdown === 0
-                            ? 'At ATH'
-                            : `${drawdown.toFixed(1)}% off ATH`}
+                      <div className="flex items-center gap-2">
+                        <DeltaText pct={p.change90dPct} />
+                        <span className="text-white/25">/</span>
+                        <DeltaText pct={p.change1yPct ?? null} />
                       </div>
                     </td>
-                  );
-                })}
-              </tr>
+                  ))}
+                </tr>
 
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">
-                  MSRP Multiple
-                </td>
-                {initialProducts.map((p) => {
-                  const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
-                  const mult = computeMsrpMultiple(primary, p.msrpCents);
-                  return (
-                    <td key={p.slug} className="px-4 py-3 tabular-nums">
-                      {mult !== null ? (
-                        <div>
-                          <span className="font-semibold text-chocobo-gold">
-                            {mult.toFixed(1)}× MSRP
-                          </span>
-                          <span className="ml-1.5 text-xs text-chocobo-light/50">
-                            ({formatCentsUsd(p.msrpCents)})
-                          </span>
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    ATH &amp; % off ATH
+                  </td>
+                  {initialProducts.map((p) => {
+                    const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+                    const drawdown = computeAthDrawdownPct(primary, p.allTimeHighCents);
+                    return (
+                      <td key={p.slug} className="px-4 py-3 tabular-nums">
+                        <div className="font-semibold text-white">
+                          {formatCentsUsd(p.allTimeHighCents)}
                         </div>
-                      ) : (
-                        <span className="text-chocobo-light/40">—</span>
-                      )}
+                        <div className="text-xs text-chocobo-muted">
+                          {drawdown === null
+                            ? '—'
+                            : drawdown === 0
+                              ? 'At ATH'
+                              : `${drawdown.toFixed(1)}% off ATH`}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    MSRP Multiple
+                  </td>
+                  {initialProducts.map((p) => {
+                    const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+                    const mult = computeMsrpMultiple(primary, p.msrpCents);
+                    return (
+                      <td key={p.slug} className="px-4 py-3 tabular-nums">
+                        {mult !== null ? (
+                          <div>
+                            <span className="font-semibold text-chocobo-gold">
+                              {mult.toFixed(1)}× MSRP
+                            </span>
+                            <span className="ml-1.5 text-xs text-chocobo-muted">
+                              ({formatCentsUsd(p.msrpCents)})
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-white/30">—</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    Release Date
+                  </td>
+                  {initialProducts.map((p) => (
+                    <td key={p.slug} className="px-4 py-3 text-white/85 tabular-nums">
+                      {p.releaseDate ?? '—'}
                     </td>
-                  );
-                })}
-              </tr>
+                  ))}
+                </tr>
 
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">Release Date</td>
-                {initialProducts.map((p) => (
-                  <td key={p.slug} className="px-4 py-3 text-chocobo-light/80 tabular-nums">
-                    {p.releaseDate ?? '—'}
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    Print Status
                   </td>
-                ))}
-              </tr>
-
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">Print Status</td>
-                {initialProducts.map((p) => (
-                  <td key={p.slug} className="px-4 py-3">
-                    {printStatusBadge(getPrintStatus(p.releaseDate))}
-                  </td>
-                ))}
-              </tr>
-
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">Attributes</td>
-                {initialProducts.map((p) => (
-                  <td key={p.slug} className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {p.isUniversesBeyond && (
-                        <span className="inline-flex items-center rounded border border-orange-400/35 bg-orange-400/15 px-1.5 py-0.5 text-[11px] font-medium text-orange-200">
-                          Universes Beyond
-                        </span>
-                      )}
-                      {p.hasSerializedCards && (
-                        <span className="inline-flex items-center rounded border border-purple-400/35 bg-purple-400/15 px-1.5 py-0.5 text-[11px] font-medium text-purple-200">
-                          Serialized{p.serializedNote ? ` · ${p.serializedNote}` : ''}
-                        </span>
-                      )}
-                      {!p.isUniversesBeyond && !p.hasSerializedCards && (
-                        <span className="text-xs text-chocobo-light/45">In-Universe Standard</span>
-                      )}
-                    </div>
-                  </td>
-                ))}
-              </tr>
-
-              <tr>
-                <td className="py-3 pl-4 pr-3 font-medium text-chocobo-light/65">Buy Now</td>
-                {initialProducts.map((p) => {
-                  const tcgUrl = p.tcgplayerProductId
-                    ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId)
-                    : null;
-                  const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${p.name}`, {
-                    customId: `cmp-${p.slug.slice(0, 56)}`,
-                  });
-                  return (
+                  {initialProducts.map((p) => (
                     <td key={p.slug} className="px-4 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        {tcgUrl && (
+                      {printStatusBadge(getPrintStatus(p.releaseDate))}
+                    </td>
+                  ))}
+                </tr>
+
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    Attributes
+                  </td>
+                  {initialProducts.map((p) => (
+                    <td key={p.slug} className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {p.isUniversesBeyond && (
+                          <span className="inline-flex items-center rounded border border-orange-400/35 bg-orange-400/15 px-1.5 py-0.5 text-[11px] font-medium text-orange-200">
+                            Universes Beyond
+                          </span>
+                        )}
+                        {p.hasSerializedCards && (
+                          <span className="inline-flex items-center rounded border border-purple-400/35 bg-purple-400/15 px-1.5 py-0.5 text-[11px] font-medium text-purple-200">
+                            Serialized{p.serializedNote ? ` · ${p.serializedNote}` : ''}
+                          </span>
+                        )}
+                        {!p.isUniversesBeyond && !p.hasSerializedCards && (
+                          <span className="text-xs text-chocobo-muted">In-Universe Standard</span>
+                        )}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+
+                <tr>
+                  <td className="sticky left-0 z-10 bg-[#0E1015] py-3 pl-4 pr-3 font-medium text-chocobo-muted">
+                    Buy Now (Paid)
+                  </td>
+                  {initialProducts.map((p) => {
+                    const tcgUrl = p.tcgplayerProductId
+                      ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId)
+                      : null;
+                    const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${p.name}`, {
+                      customId: `cmp-${p.slug.slice(0, 56)}`,
+                    });
+                    return (
+                      <td key={p.slug} className="px-4 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          {tcgUrl && (
+                            <a
+                              href={tcgUrl}
+                              target="_blank"
+                              rel="noopener noreferrer sponsored"
+                              className="inline-flex items-center rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold transition-opacity hover:opacity-95"
+                            >
+                              TCGplayer ↗
+                            </a>
+                          )}
                           <a
-                            href={tcgUrl}
+                            href={ebayUrl}
                             target="_blank"
                             rel="noopener noreferrer sponsored"
-                            className="inline-flex items-center rounded-md border border-chocobo-gold/40 bg-chocobo-gold/15 px-2.5 py-1 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/25 transition-colors"
+                            className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
                           >
-                            TCGplayer ↗
+                            eBay ↗
                           </a>
-                        )}
-                        <a
-                          href={ebayUrl}
-                          target="_blank"
-                          rel="noopener noreferrer sponsored"
-                          className="inline-flex items-center rounded-md border border-orange-400/35 bg-orange-400/10 px-2.5 py-1 text-xs font-semibold text-orange-200 hover:bg-orange-400/20 transition-colors"
-                        >
-                          eBay ↗
-                        </a>
-                      </div>
-                    </td>
-                  );
-                })}
-              </tr>
-            </tbody>
-          </table>
-        </section>
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
       )}
     </div>
   );

@@ -59,6 +59,36 @@ interface TcgPriceRecord {
   marketPrice: number | null;
 }
 
+function resolveSafeTcgMarketCents(rec: TcgPriceRecord): number | null {
+  const market = parsePriceToCents(rec.marketPrice);
+  if (market) return market;
+  const low = parsePriceToCents(rec.lowPrice);
+  const mid = parsePriceToCents(rec.midPrice);
+  if (low && mid) {
+    return mid <= Math.round(low * 1.6) ? mid : low;
+  }
+  return low ?? mid;
+}
+
+async function fetchArchiveWithRetry(url: string, maxAttempts = 3): Promise<Response | null> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, { headers: FETCH_HEADERS });
+      if (res.ok) return res;
+      if (res.status === 404) return null;
+    } catch (err) {
+      if (attempt === maxAttempts) {
+        console.warn(
+          `Skipping ${url} after ${maxAttempts} attempts (${err instanceof Error ? err.message : String(err)})`
+        );
+        return null;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1200 * attempt));
+  }
+  return null;
+}
+
 async function processArchiveDate(
   dateStr: string,
   groupIds: number[],
@@ -66,8 +96,8 @@ async function processArchiveDate(
   tempRoot: string
 ): Promise<Array<typeof sealedPriceSnapshots.$inferInsert>> {
   const url = `https://tcgcsv.com/archive/tcgplayer/prices-${dateStr}.ppmd.7z`;
-  const res = await fetch(url, { headers: FETCH_HEADERS });
-  if (!res.ok) {
+  const res = await fetchArchiveWithRetry(url);
+  if (!res) {
     return [];
   }
 
@@ -114,7 +144,7 @@ async function processArchiveDate(
         const dbProductId = productByTcgId.get(rec.productId);
         if (!dbProductId || seenProductIds.has(dbProductId)) continue;
 
-        const marketCents = parsePriceToCents(rec.marketPrice ?? rec.midPrice ?? rec.lowPrice);
+        const marketCents = resolveSafeTcgMarketCents(rec);
         if (!marketCents) continue;
 
         seenProductIds.add(dbProductId);
@@ -159,10 +189,23 @@ async function main() {
       if (p.tcgplayerGroupId) groupIdsSet.add(p.tcgplayerGroupId);
     }
 
+    const existingDateCounts = await db
+      .select({
+        snapshotDate: sealedPriceSnapshots.snapshotDate,
+        cnt: sql<number>`count(*)::int`,
+      })
+      .from(sealedPriceSnapshots)
+      .where(eq(sealedPriceSnapshots.source, 'tcgplayer'))
+      .groupBy(sealedPriceSnapshots.snapshotDate);
+    const completeDates = new Set(
+      existingDateCounts.filter((r) => r.cnt >= 240).map((r) => r.snapshotDate)
+    );
+
     const groupIds = Array.from(groupIdsSet);
-    const dates = buildBackfillDates();
+    const allDates = buildBackfillDates();
+    const dates = allDates.filter((d) => !completeDates.has(d));
     console.log(
-      `Backfilling ${dates.length} historical dates (${dates[0]} -> ${dates[dates.length - 1]}) for ${productByTcgId.size} Collector SKUs across ${groupIds.length} sets...`
+      `Backfilling ${dates.length} remaining dates (${completeDates.size}/${allDates.length} already complete) for ${productByTcgId.size} SKUs across ${groupIds.length} sets...`
     );
 
     let totalSnapshots = 0;
@@ -223,7 +266,7 @@ async function main() {
     for (const p of products) {
       const snaps = tcgByProd.get(p.id);
       if (!snaps || snaps.length === 0) continue;
-      const metrics = computePriceMetrics(snaps);
+      const metrics = computePriceMetrics(snaps, { releaseDate: p.releaseDate });
       await db
         .update(sealedProducts)
         .set({

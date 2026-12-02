@@ -4,6 +4,7 @@ import {
   decodeBagParam,
   encodeBagParam,
   formatMyBoxesCsv,
+  parseMyBoxesCsv,
   type MyBoxEntry,
 } from '@/lib/my-boxes-store';
 import type { SealedProductRecord } from '@/lib/sealed-store';
@@ -149,5 +150,26 @@ describe('my-boxes-store', () => {
     expect(lines[0]).toContain('Product,Set,Set Code,Type,Qty');
     expect(lines[1]).toContain('"The Lord of the Rings, ""Special"" Collector Box"');
     expect(lines[1]).toContain('600.00,580.00,600.00,522.00,100.00,20.0');
+
+    // Privacy option omits costCents in share URLs
+    expect(
+      encodeBagParam([{ slug: 'ltr-box', qty: 2, costCents: 50000, addedAt: '2026-12-01' }], {
+        includeCost: false,
+      })
+    ).toBe('ltr-box:2');
+
+    // Net (-13%) P&L mode reflects after-fee payout ($522 - $500 = +$22 / +4.4%)
+    const netTotals = computeMyBoxesTotals(
+      [{ slug: 'ltr-box', qty: 1, costCents: 50000, addedAt: '2026-12-01' }],
+      new Map([[prod.slug, prod]]),
+      'net'
+    );
+    expect(netTotals.unrealizedGainCents).toBe(2200);
+    expect(netTotals.unrealizedGainPct).toBe(4.4);
+
+    // CSV import supports both exported backups and Collectr-style CSV headers
+    const reimported = parseMyBoxesCsv(csv, [prod]);
+    expect(reimported).toHaveLength(1);
+    expect(reimported[0]).toMatchObject({ slug: 'ltr-box', qty: 1, costCents: 50000 });
   });
 });

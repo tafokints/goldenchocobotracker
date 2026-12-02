@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import BoxComparator from '@/components/BoxComparator';
+import { getAffiliateDisclosureShort } from '@/lib/affiliate';
 import { getSealedProductsForComparison } from '@/lib/sealed-store';
 import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
@@ -17,22 +18,40 @@ interface ComparePageProps {
 }
 
 export const metadata: Metadata = {
-  title: 'Compare MTG Collector Booster Boxes Side by Side',
+  title: 'Compare MTG Sealed Booster Boxes Side by Side',
   description:
-    'Compare up to 4 Magic: The Gathering Collector Booster Boxes side by side with normalized % return charts, TCGplayer Market vs. eBay Sold pricing, ATH drawdown, and MSRP multiples.',
+    'Compare up to 4 Magic: The Gathering Collector & Play/Set/Draft Booster Boxes side by side with normalized % return, $/pack, TCGplayer Market vs. eBay Sold pricing, and MSRP multiples.',
   alternates: {
     canonical: `${getSiteUrl()}/boxes/compare`,
   },
   openGraph: {
-    title: `Compare MTG Collector Booster Boxes | ${SITE_BRAND_NAME}`,
+    title: `Compare MTG Sealed Booster Boxes | ${SITE_BRAND_NAME}`,
     description:
-      'Side-by-side price history, % return charts, ATH drawdown, and MSRP multiple comparison for Magic: The Gathering Collector Booster Boxes.',
+      'Side-by-side price history, % return, per-pack cost, ATH drawdown, and MSRP multiple comparison for Magic: The Gathering Collector & Booster Boxes.',
     url: `${getSiteUrl()}/boxes/compare`,
+    images: [
+      {
+        url: '/api/og?view=hub',
+        width: 1200,
+        height: 630,
+        alt: `Compare MTG Sealed Booster Boxes | ${SITE_BRAND_NAME}`,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: `Compare MTG Sealed Booster Boxes | ${SITE_BRAND_NAME}`,
+    description:
+      'Side-by-side price history, % return, per-pack cost, and dual-source comps for MTG sealed boxes.',
+    images: ['/api/og?view=hub'],
   },
 };
 
 function parseRequestedSlugs(raw: string | string[] | undefined): string[] {
   const joined = Array.isArray(raw) ? raw.join(',') : (raw ?? '');
+  if (joined.trim().toLowerCase() === 'none') {
+    return [];
+  }
   const parsed = joined
     .split(',')
     .map((s) => s.trim())
@@ -45,28 +64,29 @@ export default async function CompareBoxesPage({ searchParams }: ComparePageProp
   const params = await searchParams;
   const slugs = parseRequestedSlugs(params.boxes);
   const { products, seriesBySlug, allEnBoxes } = await getSealedProductsForComparison(slugs);
+  const disclosureShort = getAffiliateDisclosureShort(['TCGplayer', 'eBay']);
 
   return (
     <div className="flex-1 flex flex-col">
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-5 sm:py-10 space-y-5 sm:space-y-6">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-chocobo-light/60">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-chocobo-muted">
           <Link href="/boxes" className="hover:text-chocobo-gold transition-colors">
-            ← Back to Collector Boxes
+            ← Back to Sealed Boxes
           </Link>
           <span>/</span>
           <span className="text-chocobo-gold">Compare</span>
         </nav>
 
-        <header className="space-y-2 border-b border-chocobo-gold/15 pb-4 sm:pb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-chocobo-gold">
-            Side-by-Side Sealed Analysis
+        <header className="space-y-2 border-b border-white/[0.07] pb-4 sm:pb-5">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-chocobo-gold">
+            Side-by-Side Sealed Telemetry
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-chocobo-gold tracking-wide">
-            Compare Collector Booster Boxes
+          <h1 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
+            Compare MTG Sealed Boxes
           </h1>
-          <p className="max-w-3xl text-sm text-chocobo-light/75">
-            Compare up to 4 English Collector Booster Boxes on normalized % return or raw USD price,
-            all-time high drawdown, MSRP multiple, print status, and live dual-source pricing.
+          <p className="max-w-3xl text-xs sm:text-sm text-chocobo-muted">
+            Compare up to 4 Collector Boxes, Play/Set/Draft Booster Boxes, Gift Bundles, Cases, or
+            Packs on normalized % return, raw USD price, or per-pack cost.
           </p>
         </header>
 
@@ -74,6 +94,7 @@ export default async function CompareBoxesPage({ searchParams }: ComparePageProp
           initialProducts={products}
           initialSeriesBySlug={seriesBySlug}
           allEnBoxes={allEnBoxes}
+          disclosureText={disclosureShort}
         />
       </main>
     </div>

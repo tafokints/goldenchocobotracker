@@ -132,12 +132,21 @@ export default async function HubHomePage() {
               >
                 Collector Boxes &rarr;
               </Link>
-              <Link
-                href="/boxes?type=booster"
-                className="inline-flex items-center justify-center rounded-md border border-chocobo-gold/40 bg-chocobo-gold/10 px-3 py-2 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors whitespace-nowrap"
-              >
-                Booster Boxes
-              </Link>
+              {boxPulse && boxPulse.boosterBoxCount > 0 ? (
+                <Link
+                  href="/boxes?type=booster"
+                  className="inline-flex items-center justify-center rounded-md border border-chocobo-gold/40 bg-chocobo-gold/10 px-3 py-2 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors whitespace-nowrap"
+                >
+                  Booster Boxes
+                </Link>
+              ) : (
+                <Link
+                  href="/boxes/compare"
+                  className="inline-flex items-center justify-center rounded-md border border-chocobo-gold/40 bg-chocobo-gold/10 px-3 py-2 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20 transition-colors whitespace-nowrap"
+                >
+                  Compare Boxes
+                </Link>
+              )}
               <Link
                 href="/boxes?view=my-boxes"
                 className="inline-flex items-center justify-center rounded-md border border-white/15 bg-chocobo-dark/70 px-3 py-2 text-xs font-medium text-chocobo-light/85 hover:border-chocobo-gold/40 hover:text-chocobo-gold transition-colors whitespace-nowrap"
@@ -160,28 +169,41 @@ export default async function HubHomePage() {
                   {formatCentsUsd(boxPulse.medianCollectorCents)}
                 </div>
                 <div className="text-[11px] text-chocobo-light/50 tabular-nums">
-                  {boxPulse.collectorBoxCount} English boxes
+                  {boxPulse.collectorBoxCount} English boxes · USD
                 </div>
               </Link>
 
-              <Link
-                href="/boxes?type=booster"
-                className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
-              >
-                <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
-                  Median Booster Box
-                </div>
-                <div className="mt-0.5 font-display text-base sm:text-lg font-bold text-chocobo-light tabular-nums">
-                  {boxPulse.medianBoosterCents !== null
-                    ? formatCentsUsd(boxPulse.medianBoosterCents)
-                    : 'Seed Ready'}
-                </div>
-                <div className="text-[11px] text-chocobo-light/50 tabular-nums">
-                  {boxPulse.boosterBoxCount > 0
-                    ? `${boxPulse.boosterBoxCount} Play/Set/Draft`
-                    : 'Play / Set / Draft'}
-                </div>
-              </Link>
+              {boxPulse.boosterBoxCount > 0 ? (
+                <Link
+                  href="/boxes?type=booster"
+                  className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                    Median Booster Box
+                  </div>
+                  <div className="mt-0.5 font-display text-base sm:text-lg font-bold text-chocobo-light tabular-nums">
+                    {formatCentsUsd(boxPulse.medianBoosterCents)}
+                  </div>
+                  <div className="text-[11px] text-chocobo-light/50 tabular-nums">
+                    {boxPulse.boosterBoxCount} Play/Set/Draft
+                  </div>
+                </Link>
+              ) : (
+                <Link
+                  href="/boxes?view=index"
+                  className="rounded-lg border border-chocobo-gold/15 bg-chocobo-dark/70 p-2.5 hover:border-chocobo-gold/40 transition-colors"
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-chocobo-light/50">
+                    Market Index &amp; Vintages
+                  </div>
+                  <div className="mt-0.5 font-display text-base sm:text-lg font-bold text-chocobo-light tabular-nums">
+                    {boxPulse.totalSkus} SKUs
+                  </div>
+                  <div className="text-[11px] text-chocobo-light/50 tabular-nums">
+                    Base-100 Cohort Index →
+                  </div>
+                </Link>
+              )}
 
               {boxPulse.topGainer ? (
                 <Link

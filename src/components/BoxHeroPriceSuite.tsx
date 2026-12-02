@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toggleStarredBox, useIsBoxStarred } from '@/lib/my-boxes-store';
 import {
@@ -11,6 +11,8 @@ import {
   type CollectorMathSummary,
 } from '@/lib/sealed-pricing';
 import type { SealedProductRecord } from '@/lib/sealed-store';
+
+const PRICE_MODE_STORAGE_KEY = 'gct:box-price-mode:v1';
 
 interface BoxHeroPriceSuiteProps {
   product: SealedProductRecord;
@@ -58,6 +60,26 @@ export default function BoxHeroPriceSuite({
   const [priceMode, setPriceMode] = useState<'buyer' | 'seller_net'>('buyer');
   const isStarred = useIsBoxStarred(product.slug);
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(PRICE_MODE_STORAGE_KEY);
+      if (saved === 'seller_net' || saved === 'buyer') {
+        setPriceMode(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const updatePriceMode = (next: 'buyer' | 'seller_net') => {
+    setPriceMode(next);
+    try {
+      window.localStorage.setItem(PRICE_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
+
   const isSellerNet = priceMode === 'seller_net';
   const applyMode = (cents: number | null | undefined) =>
     isSellerNet ? computeNetSellerCents(cents) : (cents ?? null);
@@ -73,8 +95,17 @@ export default function BoxHeroPriceSuite({
   const displayTcgLowCents = applyMode(product.latestTcgLowCents);
   const displayEbayCents = applyMode(product.latestEbayMarketCents);
   const displayPerPackCents = applyMode(math.pricePerPackCents);
+  const displayPairedBoxCents = applyMode(math.pairedBoxPriceCents);
   const tcgBuyAnchorCents = product.latestTcgLowCents ?? product.latestTcgMarketCents;
-  const boxesPerCase = Math.max(1, Math.round(product.packsPerUnit / 12));
+  const isLowAboveMarket =
+    product.latestTcgLowCents !== null &&
+    product.latestTcgMarketCents !== null &&
+    product.latestTcgLowCents > product.latestTcgMarketCents;
+  const boxesPerCase =
+    math.boxesPerCase ?? Math.max(1, Math.round(product.packsPerUnit / 12));
+  const compareHref = math.pairedBoxSlug
+    ? `/boxes/compare?boxes=${encodeURIComponent(`${product.slug},${math.pairedBoxSlug}`)}`
+    : `/boxes/compare?boxes=${encodeURIComponent(product.slug)}`;
 
   // Compute ATL -> ATH horizontal fader thumb position (0..100%)
   const rangeFaderPct = (() => {
@@ -106,16 +137,20 @@ export default function BoxHeroPriceSuite({
         : 'border-amber-400/30 bg-amber-500/10 text-amber-200';
 
   const spreadPct = math.tcgVsEbaySpreadPct ?? 0;
-  const spreadCents = math.tcgVsEbaySpreadCents ?? 0;
+  const rawSpreadCents = math.tcgVsEbaySpreadCents ?? 0;
+  const spreadCents =
+    isSellerNet && rawSpreadCents !== 0
+      ? Math.round(rawSpreadCents * 0.87)
+      : rawSpreadCents;
   const spreadColor =
     spreadPct > 0
-      ? 'text-chocobo-gold'
+      ? 'text-sky-300'
       : spreadPct < 0
         ? 'text-emerald-300'
         : 'text-chocobo-muted';
   const spreadPrimaryText =
     spreadPct > 0
-      ? `TCG +${spreadPct.toFixed(1)}%`
+      ? `eBay -${spreadPct.toFixed(1)}%`
       : spreadPct < 0
         ? `TCG ${spreadPct.toFixed(1)}%`
         : 'Parity (0.0%)';
@@ -148,7 +183,7 @@ export default function BoxHeroPriceSuite({
           <button
             type="button"
             aria-pressed={!isSellerNet}
-            onClick={() => setPriceMode('buyer')}
+            onClick={() => updatePriceMode('buyer')}
             className={`rounded-full px-3.5 py-1 font-semibold transition-all cursor-pointer ${
               !isSellerNet
                 ? 'neon-pill-cobalt'
@@ -160,7 +195,7 @@ export default function BoxHeroPriceSuite({
           <button
             type="button"
             aria-pressed={isSellerNet}
-            onClick={() => setPriceMode('seller_net')}
+            onClick={() => updatePriceMode('seller_net')}
             className={`rounded-full px-3.5 py-1 font-semibold transition-all cursor-pointer ${
               isSellerNet
                 ? 'neon-pill-ember'
@@ -187,7 +222,7 @@ export default function BoxHeroPriceSuite({
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
               isStarred
                 ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                : 'border-white/12 bg-white/[0.04] text-white/85 hover:border-white/25 hover:text-white'
+                : 'border-white/[0.12] bg-white/[0.04] text-white/85 hover:border-white/25 hover:text-white'
             }`}
           >
             <span>{isStarred ? '★ In My Boxes' : '☆ Watch Box'}</span>
@@ -209,16 +244,33 @@ export default function BoxHeroPriceSuite({
             {formatCentsUsd(displayTcgCents)}
           </div>
           {displayTcgLowCents ? (
-            <div className="mt-1 font-mono text-[11px] text-sky-300 tabular-nums">
-              {isSellerNet ? 'Low Net' : 'Floor'} {formatCentsUsd(displayTcgLowCents)}
+            <div
+              title={
+                isLowAboveMarket
+                  ? 'Lowest active TCGplayer ask exceeds historical Market price (tight supply)'
+                  : 'Lowest active TCGplayer listing price (USD)'
+              }
+              className={`mt-1 font-mono text-[11px] tabular-nums ${
+                isLowAboveMarket ? 'text-amber-300' : 'text-sky-300'
+              }`}
+            >
+              {isSellerNet
+                ? 'Low Net'
+                : isLowAboveMarket
+                  ? 'Live Ask > Mkt'
+                  : 'TCG Low'}{' '}
+              {formatCentsUsd(displayTcgLowCents)}
             </div>
           ) : null}
         </div>
 
         {hasEbayMarket ? (
           <div className="neon-recessed rounded-xl p-3.5">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
-              {isSellerNet ? 'eBay Net (-13%)' : 'eBay Sold (PC)'}
+            <div
+              title="Realized eBay sold comps tracked via PriceCharting (USD)"
+              className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted"
+            >
+              {isSellerNet ? 'eBay Net (-13%)' : 'eBay Sold Comps'}
             </div>
             <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-emerald-300 tabular-nums">
               {formatCentsUsd(displayEbayCents)}
@@ -226,7 +278,7 @@ export default function BoxHeroPriceSuite({
             <div className="mt-1 font-mono text-[11px] text-chocobo-muted tabular-nums">
               {product.latestSalesVolume !== null
                 ? `Vol ${product.latestSalesVolume} sales`
-                : 'Realized comps'}
+                : 'PriceCharting comps'}
             </div>
           </div>
         ) : null}
@@ -248,11 +300,13 @@ export default function BoxHeroPriceSuite({
             {product.productType === 'collector_case' && caseSpreadPct !== null
               ? `${caseSpreadPct > 0 ? '+' : ''}${caseSpreadPct.toFixed(1)}% vs ${boxesPerCase} boxes`
               : math.boxVsPackSavingsPct !== null
-                ? `${
-                    math.boxVsPackSavingsPct > 0
-                      ? `${math.boxVsPackSavingsPct}% below`
-                      : `${Math.abs(math.boxVsPackSavingsPct)}% above`
-                  } pack`
+                ? math.boxVsPackSavingsPct === 0
+                  ? 'At loose pack parity'
+                  : `${
+                      math.boxVsPackSavingsPct > 0
+                        ? `${math.boxVsPackSavingsPct}% below`
+                        : `${Math.abs(math.boxVsPackSavingsPct)}% above`
+                    } pack`
                 : `${product.packsPerUnit} pk / unit`}
           </div>
           {math.collectorToBoosterRatio !== null &&
@@ -263,8 +317,8 @@ export default function BoxHeroPriceSuite({
               className="mt-1 block truncate font-mono text-[11px] font-medium text-chocobo-gold hover:underline tabular-nums"
             >
               {isBoosterBoxType(product.productType)
-                ? `Coll ${math.collectorToBoosterRatio}× (${formatCentsUsd(math.pairedBoxPriceCents)}) →`
-                : `${math.collectorToBoosterRatio}× ${math.pairedBoxLabel} (${formatCentsUsd(math.pairedBoxPriceCents)}) →`}
+                ? `Coll ${math.collectorToBoosterRatio}× (${formatCentsUsd(displayPairedBoxCents)}) →`
+                : `${math.collectorToBoosterRatio}× ${math.pairedBoxLabel} (${formatCentsUsd(displayPairedBoxCents)}) →`}
             </Link>
           ) : null}
         </div>
@@ -272,7 +326,7 @@ export default function BoxHeroPriceSuite({
         {/* Tactile ATL -> ATH Fader Card (@adhidesign machined slider track) */}
         <div
           className={`neon-recessed rounded-xl p-3.5 flex flex-col justify-between ${
-            hasEbayMarket ? '' : 'col-span-2 sm:col-span-1'
+            hasEbayMarket ? 'col-span-2 sm:col-span-1' : 'col-span-2 sm:col-span-1'
           }`}
         >
           <div className="flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
@@ -355,68 +409,73 @@ export default function BoxHeroPriceSuite({
         ) : null}
       </div>
 
-      {/* Compact Above-the-Fold Buy Now Quick-Link Bar */}
-      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted mr-1">
-          Buy (Paid):
-        </span>
-        {tcgUrl ? (
+      {/* Compact Above-the-Fold Buy Now Quick-Link Bar + Proximate FTC Disclosure */}
+      <div className="space-y-1.5 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted mr-1">
+            Buy (Paid):
+          </span>
+          {tcgUrl ? (
+            <a
+              href={tcgUrl}
+              target="_blank"
+              rel="noopener noreferrer sponsored"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full neon-pill-ember px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-95 tabular-nums"
+            >
+              <span>TCGplayer</span>
+              {tcgBuyAnchorCents !== null ? (
+                <span className="font-mono text-[11px] opacity-95">
+                  {product.latestTcgLowCents !== null
+                    ? `from ${formatCentsUsd(tcgBuyAnchorCents)}`
+                    : formatCentsUsd(tcgBuyAnchorCents)}
+                </span>
+              ) : null}
+              <span aria-hidden="true">→</span>
+            </a>
+          ) : null}
           <a
-            href={tcgUrl}
+            href={ebayUrl}
             target="_blank"
             rel="noopener noreferrer sponsored"
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full neon-pill-ember px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-95 tabular-nums"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors tabular-nums"
           >
-            <span>TCGplayer</span>
-            {tcgBuyAnchorCents !== null ? (
-              <span className="font-mono text-[11px] opacity-95">
-                {product.latestTcgLowCents !== null
-                  ? `from ${formatCentsUsd(tcgBuyAnchorCents)}`
-                  : formatCentsUsd(tcgBuyAnchorCents)}
+            <span>eBay</span>
+            {product.latestEbayMarketCents !== null ? (
+              <span className="font-mono text-[11px] text-emerald-200">
+                Sold avg {formatCentsUsd(product.latestEbayMarketCents)}
               </span>
             ) : null}
             <span aria-hidden="true">→</span>
           </a>
-        ) : null}
-        <a
-          href={ebayUrl}
-          target="_blank"
-          rel="noopener noreferrer sponsored"
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors tabular-nums"
-        >
-          <span>eBay</span>
-          {product.latestEbayMarketCents !== null ? (
-            <span className="font-mono text-[11px] text-emerald-200">
-              {formatCentsUsd(product.latestEbayMarketCents)}
-            </span>
-          ) : null}
-          <span aria-hidden="true">→</span>
-        </a>
-        <a
-          href={amazonUrl}
-          target="_blank"
-          rel="noopener noreferrer sponsored"
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-white/25 transition-colors"
-        >
-          <span>Amazon</span>
-          <span aria-hidden="true">→</span>
-        </a>
-        <Link
-          href={`/boxes/compare?boxes=${encodeURIComponent(product.slug)}`}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors"
-        >
-          <span>Compare</span>
-          <span aria-hidden="true">→</span>
-        </Link>
-        {isStarred ? (
-          <Link
-            href="/boxes?view=my-boxes"
-            className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/10 px-3.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 transition-colors"
+          <a
+            href={amazonUrl}
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-white/25 transition-colors"
           >
-            <span>My Boxes</span>
+            <span>Amazon</span>
+            <span aria-hidden="true">→</span>
+          </a>
+          <Link
+            href={compareHref}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors"
+          >
+            <span>Compare</span>
             <span aria-hidden="true">→</span>
           </Link>
-        ) : null}
+          {isStarred ? (
+            <Link
+              href="/boxes?view=my-boxes"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/10 px-3.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 transition-colors"
+            >
+              <span>My Boxes</span>
+              <span aria-hidden="true">→</span>
+            </Link>
+          ) : null}
+        </div>
+        <p className="text-[11px] text-chocobo-muted">
+          USD market estimates · Paid affiliate links (TCGplayer, eBay Partner Network, Amazon Associates) may earn a commission at no extra cost.
+        </p>
       </div>
     </div>
   );

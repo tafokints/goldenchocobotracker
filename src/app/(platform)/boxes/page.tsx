@@ -9,7 +9,7 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: 'MTG Booster Box Prices, Spreads & Market Index',
   description:
-    'Instant Magic: The Gathering Collector & Play/Set/Draft Booster Box prices, TCGplayer Low floors, eBay Sold spreads, per-pack math, and historical charts.',
+    'Instant Magic: The Gathering Collector & Play/Set/Draft Booster Box prices (USD), TCGplayer Low floors, eBay Sold spreads, per-pack math, and historical charts.',
   alternates: {
     canonical: `${getSiteUrl()}/boxes`,
   },
@@ -18,6 +18,21 @@ export const metadata: Metadata = {
     description:
       'Compare daily TCGplayer Market, TCG Low, and eBay Sold prices across MTG Collector Boxes, Play/Set/Draft Booster Boxes, Gift Bundles, Packs, and Cases.',
     url: `${getSiteUrl()}/boxes`,
+    images: [
+      {
+        url: '/api/og?view=hub',
+        width: 1200,
+        height: 630,
+        alt: `MTG Booster Box Prices & Market Index | ${SITE_BRAND_NAME}`,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: `MTG Booster Box Prices, Spreads & Market Index | ${SITE_BRAND_NAME}`,
+    description:
+      'Daily TCGplayer Market, TCG Low buy floors, eBay Sold spreads, and cohort indices across MTG Collector & Booster Boxes.',
+    images: ['/api/og?view=hub'],
   },
 };
 
@@ -57,14 +72,15 @@ export default async function BoxesIndexPage() {
             </h1>
             <Link
               href="/boxes/compare"
-              className="inline-flex items-center justify-center self-start sm:self-auto rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-white hover:border-chocobo-gold/55 hover:text-chocobo-gold transition-colors shrink-0"
+              className="inline-flex items-center justify-center self-start sm:self-auto rounded-full border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-white hover:border-chocobo-gold/55 hover:text-chocobo-gold transition-colors shrink-0"
             >
               Compare Boxes →
             </Link>
           </div>
           <p className="max-w-3xl text-xs sm:text-sm text-chocobo-muted">
-            Live pricing across Collector Boxes, Play/Set/Draft Booster Boxes, Gift Bundles, Cases,
-            and Packs — featuring TCG Low buy floors, eBay spreads, and zero-login watchlist P&amp;L.
+            Live USD pricing across Collector-era sealed Magic (Oct 2019 · Throne of Eldraine to
+            present): Collector Boxes, Play/Set/Draft Booster Boxes, Gift Bundles, Cases, and Packs
+            — featuring TCG Low buy floors, eBay spreads, and zero-login watchlist P&amp;L.
           </p>
         </header>
 

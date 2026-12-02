@@ -5,6 +5,7 @@ import SiteFooter from '@/components/SiteFooter';
 import SiteHeader from '@/components/SiteHeader';
 import { getHydratedTracker } from '@/lib/multi-tracker';
 import { isValidTrackerSlug } from '@/lib/routing';
+import { getQuickSearchBoxes } from '@/lib/sealed-store';
 import { SITE_BRAND_NAME } from '@/lib/site-config';
 import {
   buildTrackerThemeCssVars,
@@ -52,7 +53,10 @@ function buildRootPaletteStyle(themeConfig?: Parameters<typeof resolveTrackerPal
 
 export default async function TrackerLayout({ children, params }: TrackerLayoutProps) {
   const { trackerSlug } = await params;
-  const tracker = isValidTrackerSlug(trackerSlug) ? await getHydratedTracker(trackerSlug) : null;
+  const [tracker, quickSearchBoxes] = await Promise.all([
+    isValidTrackerSlug(trackerSlug) ? getHydratedTracker(trackerSlug) : Promise.resolve(null),
+    getQuickSearchBoxes(),
+  ]);
 
   if (!tracker || !tracker.isPublished) {
     return (
@@ -68,6 +72,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
             { href: '/methodology', label: 'Methodology' },
           ]}
           submitHref={null}
+          quickSearchBoxes={quickSearchBoxes}
         />
         <div className="flex-1 flex flex-col">{children}</div>
         <SiteFooter
@@ -112,6 +117,7 @@ export default async function TrackerLayout({ children, params }: TrackerLayoutP
         ]}
         submitHref={`${baseHref}/submit`}
         submitLabel="Submit Update"
+        quickSearchBoxes={quickSearchBoxes}
       />
       <div className="flex-1 flex flex-col">{children}</div>
       <SiteFooter

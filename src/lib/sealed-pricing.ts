@@ -87,9 +87,17 @@ export function classifySealedProduct(input: {
     input.releaseDate < COLLECTOR_ERA_MIN_RELEASE_DATE;
 
   // 1. Gift / Finish Line / Collector-pack Bundles (English, 2019-10-01+)
+  const isNamedPremiumBundle =
+    /\b(gift bundle|gift edition bundle|finish line bundle|chocobo bundle|nightmare bundle|compleat bundle|commander'?s bundle|codex bundle)\b/i.test(
+      name
+    );
+  const isMtgjsonPremiumBundle =
+    cat === 'bundle' && (sub === 'gift_bundle' || sub === 'premium');
+
   if (
-    /\b(gift bundle|gift edition bundle|finish line bundle|chocobo bundle)\b/i.test(name) &&
-    !/\b(case|empty|sample|wrapper)\b/i.test(name)
+    (isNamedPremiumBundle || isMtgjsonPremiumBundle) &&
+    sub !== 'secret_lair_bundle' &&
+    !/\b(case|empty|sample|wrapper|secret lair)\b/i.test(name)
   ) {
     if (language !== 'en' || isPreCollectorEra) return null;
     return {
@@ -100,10 +108,11 @@ export function classifySealedProduct(input: {
     };
   }
 
-  // 2. Collector Ecosystem (Boxes, Cases, Packs, Omega across EN/JP/Intl)
+  // 2. Collector Ecosystem (Boxes, Cases, Packs, Omega across EN/JP/Intl, 2019-10-01+)
   const isCollectorSubtype = sub === 'collector';
   const hasCollectorInName = /\bcollector\b/i.test(name);
   if (isCollectorSubtype || hasCollectorInName) {
+    if (isPreCollectorEra) return null;
     if (EXCLUDED_COLLECTOR_NAME_PATTERN.test(name)) return null;
 
     if (/\bomega\b/i.test(name)) {
@@ -156,12 +165,18 @@ export function classifySealedProduct(input: {
   if (cat !== 'booster_box' && !hasExplicitBoxWord) return null;
   if (/\b(booster pack|loose pack|single pack|sleeved booster)\b/i.test(name)) return null;
 
+  const isMasters24PackSet = /\b(double masters|commander masters|commander legends)\b/i.test(name);
+  const is30PackPlayEra =
+    typeof input.releaseDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(input.releaseDate) &&
+    input.releaseDate >= '2025-02-01';
+
   if (sub === 'play' || /\bplay booster/i.test(name)) {
     return {
       productType: 'play_box',
       language: 'en',
       edition,
-      packsPerUnit: hint ?? 36,
+      packsPerUnit: hint ?? (is30PackPlayEra ? 30 : 36),
     };
   }
 
@@ -170,7 +185,7 @@ export function classifySealedProduct(input: {
       productType: 'set_box',
       language: 'en',
       edition,
-      packsPerUnit: hint ?? 30,
+      packsPerUnit: hint ?? (isMasters24PackSet ? 24 : 30),
     };
   }
 
@@ -186,7 +201,7 @@ export function classifySealedProduct(input: {
       productType: 'draft_box',
       language: 'en',
       edition,
-      packsPerUnit: hint ?? 36,
+      packsPerUnit: hint ?? (isMasters24PackSet ? 24 : 36),
     };
   }
 
@@ -265,11 +280,15 @@ export function parsePriceChartingRow(
   const productName = get('product-name');
   if (!id || !productName) return null;
 
-  // On PriceCharting sealed items, new-price is used for sealed box when loose-price is a single pack
-  // (e.g., Omega Box), while most Collector Booster Boxes put sealed market price in loose-price.
+  // On PriceCharting sealed items, Omega Boxes store the sealed 1-pack retail box in `new-price`
+  // (while `loose-price` tracks a loose booster pack). Standard Collector/Booster Boxes, Packs,
+  // Bundles, and Cases track active realized eBay comps in `loose-price`.
   const newPriceCents = parsePriceToCents(get('new-price'));
   const loosePriceCents = parsePriceToCents(get('loose-price'));
-  const marketCents = newPriceCents ?? loosePriceCents;
+  const isOmegaBox = /\bomega\b/i.test(productName);
+  const marketCents = isOmegaBox
+    ? (newPriceCents ?? loosePriceCents)
+    : (loosePriceCents ?? newPriceCents);
 
   const volRaw = get('sales-volume');
   const volNum = volRaw ? Number(volRaw) : NaN;
@@ -339,10 +358,42 @@ function pctChange(current: number, baseline: number): number | null {
   return Math.round(((current - baseline) / baseline) * 1000) / 10;
 }
 
-export function computePriceMetrics(snapshots: SnapshotPoint[]): ComputedPriceMetrics {
+export interface PriceHistoryFilterOptions {
+  releaseDate?: string | null;
+  todayIso?: string;
+}
+
+/**
+ * Once a product has officially released (`releaseDate <= todayIso`), strips pre-release
+ * presale hype snapshots (`snapshotDate < releaseDate`) so post-launch ATH, ATL, 30D/90D/1Y
+ * movers, and sparklines reflect true post-release market trading. Falls back to raw valid
+ * snapshots for upcoming pre-orders or launch-day SKUs with zero post-release snapshots yet.
+ */
+export function filterPostReleaseSnapshots(
+  snapshots: SnapshotPoint[],
+  options?: PriceHistoryFilterOptions
+): SnapshotPoint[] {
   const valid = snapshots
     .filter((s) => s.marketCents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate))
     .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+
+  const releaseDate = options?.releaseDate;
+  if (!releaseDate || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
+    return valid;
+  }
+  const todayIso = options?.todayIso ?? new Date().toISOString().slice(0, 10);
+  if (releaseDate > todayIso) {
+    return valid;
+  }
+  const postRelease = valid.filter((s) => s.snapshotDate >= releaseDate);
+  return postRelease.length > 0 ? postRelease : valid;
+}
+
+export function computePriceMetrics(
+  snapshots: SnapshotPoint[],
+  options?: PriceHistoryFilterOptions
+): ComputedPriceMetrics {
+  const valid = filterPostReleaseSnapshots(snapshots, options);
 
   if (valid.length === 0) {
     return {
@@ -382,10 +433,11 @@ export function computePriceMetrics(snapshots: SnapshotPoint[]): ComputedPriceMe
  * Computes 1-year (365d) YoY % change using a ±21-day staleness window
  * (accommodates bi-weekly historical backfill cadence).
  */
-export function computeOneYearChangePct(snapshots: SnapshotPoint[]): number | null {
-  const valid = snapshots
-    .filter((s) => s.marketCents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate))
-    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+export function computeOneYearChangePct(
+  snapshots: SnapshotPoint[],
+  options?: PriceHistoryFilterOptions
+): number | null {
+  const valid = filterPostReleaseSnapshots(snapshots, options);
   if (valid.length < 2) return null;
   const latest = valid[valid.length - 1];
   const p365 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -365), 21);
@@ -435,13 +487,14 @@ function medianFloatOf(sortedAsc: number[]): number {
 
 /**
  * Computes same-basket Collector Box calendar-year performance (e.g. 2024, 2025, 2026 YTD)
- * using only English Collector Booster Boxes with snapshots near both start and end of each year.
+ * using only English Collector Booster Boxes with post-release snapshots near both start and end of each year.
  */
 export function computeCalendarYearPerformance(
   boxes: Array<{
     id: string;
     slug: string;
     setName: string;
+    releaseDate?: string | null;
     snapshots: SnapshotPoint[];
   }>,
   currentYear = new Date().getUTCFullYear()
@@ -449,8 +502,11 @@ export function computeCalendarYearPerformance(
   const yearsSet = new Set<number>();
   let maxDateInDataset = '';
   for (const box of boxes) {
+    const hasReleaseDate =
+      typeof box.releaseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(box.releaseDate);
     for (const s of box.snapshots) {
       if (s.marketCents <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate)) continue;
+      if (hasReleaseDate && s.snapshotDate < box.releaseDate!) continue;
       if (s.snapshotDate > maxDateInDataset) maxDateInDataset = s.snapshotDate;
       const y = Number(s.snapshotDate.slice(0, 4));
       if (y >= 2020 && y <= currentYear) yearsSet.add(y);
@@ -475,8 +531,15 @@ export function computeCalendarYearPerformance(
     }> = [];
 
     for (const box of boxes) {
+      const hasReleaseDate =
+        typeof box.releaseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(box.releaseDate);
       const inYear = box.snapshots
-        .filter((s) => s.snapshotDate.startsWith(yearPrefix) && s.marketCents > 0)
+        .filter(
+          (s) =>
+            s.snapshotDate.startsWith(yearPrefix) &&
+            s.marketCents > 0 &&
+            (!hasReleaseDate || s.snapshotDate >= box.releaseDate!)
+        )
         .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
       if (inYear.length < 2) continue;
 
@@ -785,12 +848,64 @@ export function computeCollectorBoxIndexSeries(
   return results;
 }
 
+export interface VenueSpreadInfo {
+  /** Signed cents (`tcgCents - ebayCents`): negative = TCG cheaper than eBay; positive = eBay cheaper than TCG */
+  spreadCents: number;
+  /** Signed % relative to eBay Sold (`(tcgCents - ebayCents) / ebayCents * 100`) */
+  spreadPct: number;
+  absCents: number;
+  absPct: number;
+  cheaperVenue: 'tcg' | 'ebay' | 'parity';
+  isActionable: boolean;
+}
+
+/**
+ * Single source of truth for TCGplayer-vs-eBay venue spread across `/boxes` Directory
+ * (`Venue Spread ≥5%` filter, `SpreadSubBadge`, `Spread` sort) and `/boxes/[slug]` Deal Suite.
+ */
+export function computeVenueSpread(input: {
+  tcgMarketCents: number | null | undefined;
+  ebayMarketCents: number | null | undefined;
+  salesVolume?: number | null;
+  productType?: SealedProductType;
+}): VenueSpreadInfo | null {
+  const { tcgMarketCents, ebayMarketCents, salesVolume, productType } = input;
+  if (!tcgMarketCents || !ebayMarketCents || tcgMarketCents <= 0 || ebayMarketCents <= 0) {
+    return null;
+  }
+  const spreadCents = tcgMarketCents - ebayMarketCents;
+  const spreadPct = Math.round((spreadCents / ebayMarketCents) * 1000) / 10;
+  const absCents = Math.abs(spreadCents);
+  const absPct = Math.abs(spreadPct);
+  const cheaperVenue: 'tcg' | 'ebay' | 'parity' =
+    spreadCents < 0 ? 'tcg' : spreadCents > 0 ? 'ebay' : 'parity';
+
+  const isSinglePackLike = productType === 'collector_pack' || productType === 'omega_box';
+  const minAbsCents = isSinglePackLike ? 300 : 1000;
+  const hasCredibleVolume = salesVolume === undefined || salesVolume === null || salesVolume >= 2;
+  const notExtremeUnverifiedOutlier =
+    (salesVolume !== undefined && salesVolume !== null && salesVolume >= 3) || absPct <= 75;
+
+  const isActionable =
+    absCents >= minAbsCents && absPct >= 5 && hasCredibleVolume && notExtremeUnverifiedOutlier;
+
+  return {
+    spreadCents,
+    spreadPct,
+    absCents,
+    absPct,
+    cheaperVenue,
+    isActionable,
+  };
+}
+
 export interface CollectorMathSummary {
   pricePerPackCents: number | null;
   tcgVsEbaySpreadCents: number | null;
   tcgVsEbaySpreadPct: number | null;
   boxVsPackSavingsPct: number | null;
   caseVsBoxSpreadPct: number | null;
+  boxesPerCase: number | null;
   collectorToBoosterRatio: number | null;
   pairedBoxLabel: string | null;
   pairedBoxPriceCents: number | null;
@@ -804,6 +919,7 @@ export function computeCollectorMath(input: {
   packsPerUnit: number;
   siblingPackPriceCents?: number | null;
   siblingBoxPriceCents?: number | null;
+  siblingBoxPacksPerUnit?: number | null;
   pairedBoosterBox?: {
     priceCents: number | null;
     label: string;
@@ -820,13 +936,13 @@ export function computeCollectorMath(input: {
       ? Math.round(input.primaryPriceCents / input.packsPerUnit)
       : null;
 
-  let tcgVsEbaySpreadCents: number | null = null;
-  let tcgVsEbaySpreadPct: number | null = null;
-  if (input.tcgMarketCents && input.ebayMarketCents && input.ebayMarketCents > 0) {
-    tcgVsEbaySpreadCents = input.tcgMarketCents - input.ebayMarketCents;
-    tcgVsEbaySpreadPct =
-      Math.round((tcgVsEbaySpreadCents / input.ebayMarketCents) * 1000) / 10;
-  }
+  const spread = computeVenueSpread({
+    tcgMarketCents: input.tcgMarketCents,
+    ebayMarketCents: input.ebayMarketCents,
+    productType: input.productType,
+  });
+  const tcgVsEbaySpreadCents = spread ? spread.spreadCents : null;
+  const tcgVsEbaySpreadPct = spread ? spread.spreadPct : null;
 
   let boxVsPackSavingsPct: number | null = null;
   if (
@@ -841,17 +957,23 @@ export function computeCollectorMath(input: {
       ) / 10;
   }
 
+  let boxesPerCase: number | null = null;
   let caseVsBoxSpreadPct: number | null = null;
-  if (
-    input.productType === 'collector_case' &&
-    input.primaryPriceCents &&
-    input.siblingBoxPriceCents &&
-    input.siblingBoxPriceCents > 0
-  ) {
-    const boxesPerCase = Math.max(1, Math.round(input.packsPerUnit / 12));
-    const sixBoxesCost = input.siblingBoxPriceCents * boxesPerCase;
-    caseVsBoxSpreadPct =
-      Math.round(((input.primaryPriceCents - sixBoxesCost) / sixBoxesCost) * 1000) / 10;
+  if (input.productType === 'collector_case') {
+    const unitBoxPacks =
+      input.siblingBoxPacksPerUnit && input.siblingBoxPacksPerUnit > 0
+        ? input.siblingBoxPacksPerUnit
+        : 12;
+    boxesPerCase = Math.max(1, Math.round(input.packsPerUnit / unitBoxPacks));
+    if (
+      input.primaryPriceCents &&
+      input.siblingBoxPriceCents &&
+      input.siblingBoxPriceCents > 0
+    ) {
+      const totalBoxesCost = input.siblingBoxPriceCents * boxesPerCase;
+      caseVsBoxSpreadPct =
+        Math.round(((input.primaryPriceCents - totalBoxesCost) / totalBoxesCost) * 1000) / 10;
+    }
   }
 
   let collectorToBoosterRatio: number | null = null;
@@ -890,6 +1012,7 @@ export function computeCollectorMath(input: {
     tcgVsEbaySpreadPct,
     boxVsPackSavingsPct,
     caseVsBoxSpreadPct,
+    boxesPerCase,
     collectorToBoosterRatio,
     pairedBoxLabel,
     pairedBoxPriceCents,
@@ -928,31 +1051,33 @@ export function computeLiquidityInfo(input: {
       ? Math.abs(tcgMarketCents - tcgLowCents) / tcgMarketCents
       : null;
 
-  if (
-    (salesVolume !== null && salesVolume >= 15) ||
-    (salesVolume === null && lowGapRatio !== null && lowGapRatio <= 0.08)
-  ) {
+  // High liquidity strictly requires verified realized sales volume (>= 15) and non-extreme ask gap.
+  // Zero-sale / unverified-volume SKUs (especially single-ask cases where Market fell back to Low)
+  // are never awarded Active Liquidity.
+  if (salesVolume !== null && salesVolume >= 15 && (lowGapRatio === null || lowGapRatio <= 0.25)) {
     return {
       tier: 'high',
       label: 'Active Liquidity',
-      detail:
-        salesVolume !== null
-          ? `${salesVolume} recent tracked sales · tight market depth`
-          : 'Tight TCG Low-to-Market spread (≤8%)',
+      detail: `${salesVolume} recent tracked sales · tight market depth`,
     };
   }
 
-  if (
-    (salesVolume !== null && salesVolume >= 4) ||
-    (salesVolume === null && lowGapRatio !== null && lowGapRatio <= 0.18)
-  ) {
+  const hasDistinctTightAskFloor =
+    salesVolume === null &&
+    tcgLowCents !== null &&
+    tcgMarketCents !== null &&
+    tcgLowCents !== tcgMarketCents &&
+    lowGapRatio !== null &&
+    lowGapRatio <= 0.12;
+
+  if ((salesVolume !== null && salesVolume >= 4) || hasDistinctTightAskFloor) {
     return {
       tier: 'moderate',
       label: 'Moderate Volume',
       detail:
         salesVolume !== null
           ? `${salesVolume} recent tracked sales`
-          : 'Moderate TCG Low-to-Market spread',
+          : 'Tight TCG Low-to-Market spread · unverified eBay volume',
     };
   }
 
@@ -966,6 +1091,13 @@ export function computeLiquidityInfo(input: {
   };
 }
 
+/**
+ * Matches both WotC/Scryfall "Serialized" and TCGplayer "(Serial Numbered)" card titles.
+ */
+export function isSerializedCardName(name: string): boolean {
+  return /\b(serialized|serial\s*numbered)\b/i.test(name);
+}
+
 export interface TopHitsSummary {
   hitCount: number;
   top5SumCents: number;
@@ -974,7 +1106,7 @@ export interface TopHitsSummary {
 }
 
 export function computeTopHitsSummary(
-  topHits: Array<{ marketCents: number; isSerialized?: boolean }>,
+  topHits: Array<{ name?: string; marketCents: number; isSerialized?: boolean }>,
   boxPriceCents: number | null
 ): TopHitsSummary | null {
   const valid = topHits
@@ -983,7 +1115,9 @@ export function computeTopHitsSummary(
   if (valid.length === 0) return null;
 
   const top5SumCents = valid.reduce((sum, h) => sum + Math.round(h.marketCents), 0);
-  const nonSerialized = valid.filter((h) => !h.isSerialized);
+  const nonSerialized = valid.filter(
+    (h) => !h.isSerialized && !(h.name && isSerializedCardName(h.name))
+  );
   const topNonSerializedHitCents =
     nonSerialized.length > 0
       ? Math.max(...nonSerialized.map((h) => Math.round(h.marketCents)))
@@ -1008,11 +1142,10 @@ export function computeTopHitsSummary(
 export function downsampleSparkline(
   snapshots: SnapshotPoint[],
   maxPoints = 14,
-  windowDays = 90
+  windowDays = 90,
+  options?: PriceHistoryFilterOptions
 ): number[] {
-  const valid = snapshots
-    .filter((s) => s.marketCents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.snapshotDate))
-    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+  const valid = filterPostReleaseSnapshots(snapshots, options);
 
   if (valid.length < 2 || maxPoints < 2) {
     return valid.map((v) => v.marketCents);
@@ -1038,14 +1171,14 @@ export function downsampleSparkline(
 
 const SET_QUERY_ALIASES: Record<string, string[]> = {
   ff: ['fin', 'final fantasy'],
+  ff7: ['fin', 'final fantasy'],
   finalfantasy: ['fin', 'final fantasy'],
   chocobo: ['fin', 'final fantasy'],
   lotr: ['ltr', 'lord of the rings'],
   ltr: ['ltr', 'lord of the rings'],
   ring: ['ltr', 'lord of the rings'],
-  '40k': ['40k', 'warhammer'],
-  wh40k: ['40k', 'warhammer'],
-  warhammer: ['40k', 'warhammer'],
+  holiday: ['special edition', 'holiday'],
+  se: ['special edition'],
   mh3: ['mh3', 'modern horizons 3'],
   mh2: ['mh2', 'modern horizons 2'],
   blb: ['blb', 'bloomburrow'],
@@ -1073,39 +1206,215 @@ const SET_QUERY_ALIASES: Record<string, string[]> = {
   bro: ['bro', 'brothers war'],
   eoe: ['eoe', 'edge of eternities'],
   tla: ['tla', 'avatar'],
+  atla: ['tla', 'avatar'],
+  avatar: ['tla', 'avatar'],
+  tmnt: ['tmt', 'teenage mutant ninja turtles'],
+  tmt: ['tmt', 'teenage mutant ninja turtles'],
+  turtles: ['tmt', 'teenage mutant ninja turtles'],
+  spiderman: ['spm', 'spider man'],
+  spm: ['spm', 'spider man'],
+  trek: ['trk', 'star trek'],
+  trk: ['trk', 'star trek'],
+  hobbit: ['hob', 'the hobbit'],
+  hob: ['hob', 'the hobbit'],
+  dnd: ['afr', 'clb', 'forgotten realms', 'baldurs gate'],
+  bg3: ['clb', 'baldurs gate'],
+  jp: ['japanese'],
+  jpn: ['japanese'],
+  cbb: ['collector box', 'collector booster box'],
+  pbb: ['play box', 'play booster box'],
+  sbb: ['set box', 'set booster box'],
+  dbb: ['draft box', 'draft booster box'],
 };
+
+const PRE_COLLECTOR_ERA_QUERY_HINTS = new Set([
+  'khans',
+  'ktk',
+  'tarkir 2014',
+  'war of the spark',
+  'war',
+  'modern horizons 1',
+  'mh1',
+  'ravnica allegiance',
+  'rna',
+  'guilds of ravnica',
+  'grn',
+  'kaladesh',
+  'kld',
+  'amonkhet',
+  'akh',
+  'ixalan 2017',
+  'xln',
+  'shadows over innistrad',
+  'soi',
+  'isd',
+  'urza',
+  'mirage',
+  'tempest',
+  'alpha',
+  'beta',
+  'revised',
+]);
+
+export function getOutOfScopeSearchHint(rawQuery: string): string | null {
+  const cleaned = rawQuery
+    .trim()
+    .toLowerCase()
+    .replace(/['’\-&.:/]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return null;
+
+  if (/\b(precon|precons|commander deck|commander decks|prerelease|starter kit|40k|warhammer)\b/.test(cleaned)) {
+    return 'Scope note: /boxes tracks booster displays, Collector-pack Gift Bundles, Cases, and Collector Packs — Commander precons and prerelease kits are excluded to keep metrics clean.';
+  }
+  if (
+    PRE_COLLECTOR_ERA_QUERY_HINTS.has(cleaned) ||
+    Array.from(PRE_COLLECTOR_ERA_QUERY_HINTS).some((k) => k.length >= 4 && cleaned.includes(k))
+  ) {
+    return 'Era scope: /boxes tracks Collector-era MTG sealed products from Throne of Eldraine (Oct 2019) to present.';
+  }
+  return null;
+}
+
+function normalizeQueryText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[\-&.:/()[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function matchesBoxQuery(
   product: {
     name: string;
     setName: string;
     setCode: string;
+    productType?: SealedProductType;
+    language?: SealedLanguage;
+    edition?: SealedEdition;
     serializedNote?: string | null;
   },
   rawQuery: string
 ): boolean {
-  const cleaned = rawQuery.trim().toLowerCase();
+  const cleaned = normalizeQueryText(rawQuery);
   if (!cleaned) return true;
 
-  const haystack = `${product.name} ${product.setName} ${product.setCode} ${
+  const typeLabel = product.productType ? SEALED_PRODUCT_TYPE_LABELS[product.productType] : '';
+  const langLabel = product.language ? SEALED_LANGUAGE_LABELS[product.language] : '';
+  const editionLabel = product.edition === 'special_edition' ? 'holiday special edition' : '';
+  const rawCombined = `${product.name} ${product.setName} ${product.setCode} ${typeLabel} ${langLabel} ${editionLabel} ${
     product.serializedNote ?? ''
-  }`
-    .toLowerCase()
-    .replace(/['’]/g, '');
+  }`;
+  const normalizedHaystack = normalizeQueryText(rawCombined);
+  const compactHaystack = normalizedHaystack.replace(/\s+/g, '');
 
-  const tokens = cleaned
-    .replace(/['’]/g, '')
-    .split(/\s+/)
-    .filter(Boolean);
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
 
   return tokens.every((token) => {
-    if (haystack.includes(token)) return true;
+    if (normalizedHaystack.includes(token) || compactHaystack.includes(token)) return true;
     const aliases = SET_QUERY_ALIASES[token];
     if (aliases) {
-      return aliases.some((alias) => haystack.includes(alias));
+      return aliases.some((alias) => {
+        const normAlias = normalizeQueryText(alias);
+        return (
+          normalizedHaystack.includes(normAlias) ||
+          compactHaystack.includes(normAlias.replace(/\s+/g, ''))
+        );
+      });
     }
     return false;
   });
+}
+
+/**
+ * Ranks matching SKUs for QuickSearch so exact Scryfall set codes (`eld`, `one`, `mid`, `fin`)
+ * and flagship English boxes (`collector_box`, `play_box`, `set_box`, `draft_box`) win `Enter`
+ * instead of accidental substring matches (`Eldrazi`, `One Ring`, `Middle-earth`) or Cases/Packs.
+ */
+export function scoreBoxQueryMatch(
+  product: {
+    name: string;
+    setName: string;
+    setCode: string;
+    productType?: SealedProductType;
+    language?: SealedLanguage;
+    edition?: SealedEdition;
+    primaryPriceCents?: number | null;
+  },
+  rawQuery: string
+): number {
+  const cleaned = normalizeQueryText(rawQuery);
+  if (!cleaned) return 0;
+
+  const codeLower = product.setCode.toLowerCase();
+  const normSet = normalizeQueryText(product.setName);
+  const normName = normalizeQueryText(product.name);
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+
+  let score = 0;
+
+  // 1. Exact or token-level Scryfall setCode match (prevents `eld` -> Eldrazi, `one` -> One Ring)
+  if (codeLower === cleaned) {
+    score += 1200;
+  } else if (tokens.includes(codeLower)) {
+    score += 900;
+  } else {
+    for (const token of tokens) {
+      const aliases = SET_QUERY_ALIASES[token];
+      if (aliases && aliases.includes(codeLower)) {
+        score += 750;
+        break;
+      }
+    }
+  }
+
+  // 2. Set name / product name prefix & word-boundary priority
+  if (normSet === cleaned || normName === cleaned) {
+    score += 500;
+  } else if (normSet.startsWith(cleaned) || normName.startsWith(cleaned)) {
+    score += 260;
+  } else if (` ${normSet} `.includes(` ${cleaned} `)) {
+    score += 180;
+  }
+
+  // 3. SKU hierarchy preference unless user explicitly typed pack/case/bundle/omega/jp
+  const wantsCase = /\bcase\b/.test(cleaned);
+  const wantsPack = /\b(pack|single)\b/.test(cleaned);
+  const wantsBundle = /\bbundle\b/.test(cleaned);
+  const wantsOmega = /\bomega\b/.test(cleaned);
+  const wantsNonEn = /\b(jp|jpn|japanese|international)\b/.test(cleaned);
+
+  if (product.productType) {
+    if (!wantsCase && !wantsPack && !wantsBundle && !wantsOmega) {
+      if (product.productType === 'collector_box') score += 140;
+      else if (isBoosterBoxType(product.productType)) score += 115;
+      else if (product.productType === 'gift_bundle') score += 75;
+      else if (product.productType === 'collector_case') score += 35;
+      else if (product.productType === 'omega_box') score += 20;
+      else if (product.productType === 'collector_pack') score += 10;
+    } else if (wantsCase && product.productType === 'collector_case') {
+      score += 200;
+    } else if (wantsPack && product.productType === 'collector_pack') {
+      score += 200;
+    } else if (wantsBundle && product.productType === 'gift_bundle') {
+      score += 200;
+    } else if (wantsOmega && product.productType === 'omega_box') {
+      score += 200;
+    }
+  }
+
+  if (product.language === 'en' && !wantsNonEn) {
+    score += 40;
+  }
+  if (product.edition === 'standard' && !/\b(holiday|special edition|se)\b/.test(cleaned)) {
+    score += 15;
+  }
+  if (product.primaryPriceCents && product.primaryPriceCents > 0) {
+    score += 5;
+  }
+
+  return score;
 }
 
 export const SEALED_PRODUCT_TYPE_LABELS: Record<SealedProductType, string> = {
@@ -1127,7 +1436,8 @@ export const SEALED_LANGUAGE_LABELS: Record<SealedLanguage, string> = {
 
 /**
  * Formats a concise, non-duplicate label for sibling SKU tabs by disambiguating
- * packaging variants (Minimal Packaging, Hanger, Sleeved, Omega), Special Edition, and language.
+ * packaging variants (Minimal Packaging, Hanger, Sleeved, Omega, Master Case),
+ * flavor-named bundles (Chocobo, Finish Line, Nightmare, Compleat), Special Edition, and language.
  */
 export function formatSiblingVariantLabel(product: {
   name: string;
@@ -1135,7 +1445,18 @@ export function formatSiblingVariantLabel(product: {
   language: SealedLanguage;
   edition: SealedEdition;
 }): string {
-  const base = SEALED_PRODUCT_TYPE_LABELS[product.productType];
+  let base = SEALED_PRODUCT_TYPE_LABELS[product.productType];
+  if (product.productType === 'gift_bundle') {
+    if (/\bchocobo bundle\b/i.test(product.name)) base = 'Chocobo Bundle';
+    else if (/\bfinish line bundle\b/i.test(product.name)) base = 'Finish Line Bundle';
+    else if (/\bnightmare bundle\b/i.test(product.name)) base = 'Nightmare Bundle';
+    else if (/\bcompleat bundle\b/i.test(product.name)) base = 'Compleat Bundle';
+    else if (/\bcommander'?s bundle\b/i.test(product.name)) base = "Commander's Bundle";
+    else if (/\bcodex bundle\b/i.test(product.name)) base = 'Codex Bundle';
+  } else if (product.productType === 'collector_case' && /\bmaster case\b/i.test(product.name)) {
+    base = 'Master Case';
+  }
+
   const qualifiers: string[] = [];
 
   if (product.edition === 'special_edition') {
@@ -1156,7 +1477,14 @@ export function formatSiblingVariantLabel(product: {
   if (product.language === 'ja') {
     qualifiers.push('Japanese');
   } else if (product.language === 'other') {
-    qualifiers.push('International');
+    const langMatch = product.name.match(
+      /\b(French|German|Italian|Spanish|Korean|Chinese|Portuguese|Russian)\b/i
+    );
+    qualifiers.push(
+      langMatch
+        ? langMatch[1].charAt(0).toUpperCase() + langMatch[1].slice(1).toLowerCase()
+        : 'International'
+    );
   }
 
   return qualifiers.length > 0 ? `${base} (${qualifiers.join(', ')})` : base;

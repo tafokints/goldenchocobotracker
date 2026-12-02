@@ -18,7 +18,7 @@ export default function BoxSparkline({
   if (!points || points.length < 2) {
     return (
       <span
-        className={`inline-flex items-center justify-end font-mono text-[11px] text-white/25 ${className}`}
+        className={`inline-flex items-center justify-end font-mono text-[11px] text-white/40 ${className}`}
       >
         —
       </span>
@@ -37,18 +37,22 @@ export default function BoxSparkline({
   const last = points[points.length - 1];
   const isUp = last > first;
   const isDown = last < first;
-  const stroke = isUp ? '#10b981' : isDown ? '#ff5a1f' : '#60a5fa';
+  const stroke = isUp ? '#10b981' : isDown ? '#fb7185' : '#60a5fa';
 
   const padX = 2.5;
   const padY = 3;
   const usableW = width - padX * 2;
   const usableH = height - padY * 2;
-  const range = max - min;
+  const rawRange = max - min;
+  const minVisualSpan = Math.max(1, first * 0.03);
+  const effectiveRange = Math.max(rawRange, minVisualSpan);
+  const mid = (max + min) / 2;
+  const effectiveMin = mid - effectiveRange / 2;
   const stepX = usableW / (points.length - 1);
 
   const xy = points.map((val, idx) => {
     const x = padX + idx * stepX;
-    const norm = range > 0 ? (val - min) / range : 0.5;
+    const norm = effectiveRange > 0 ? (val - effectiveMin) / effectiveRange : 0.5;
     const y = padY + usableH * (1 - norm);
     return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
   });
