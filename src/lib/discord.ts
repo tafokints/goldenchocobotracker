@@ -307,6 +307,7 @@ const INQUIRY_TYPE_LABELS: Record<ConsignmentInquiryType, string> = {
   sell_consign: 'Sell / Consignment Quotes',
   grading_concierge: 'Grading Prep / Vault Guidance',
   insurance_dossier: 'Provenance & Comps Dossier',
+  sponsor_inquiry: 'Sponsorship / Brand Partnership',
 };
 
 function sanitizeDiscordFieldText(raw: string, maxLen: number): string {

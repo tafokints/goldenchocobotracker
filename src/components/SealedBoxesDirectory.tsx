@@ -4,9 +4,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import BoxesTelemetryBento from '@/components/BoxesTelemetryBento';
 import BoxSparkline from '@/components/BoxSparkline';
+import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import type { SealedLanguage, SealedProductType } from '@/db/schema';
+import {
+  buildEbayAffiliateSearchUrl,
+  getAffiliateDisclosureShort,
+} from '@/lib/affiliate';
 import { toggleStarredBox, useMyBoxesEntries } from '@/lib/my-boxes-store';
 import {
+  buildTcgplayerAffiliateProductUrl,
+  buildTcgplayerAffiliateSearchUrl,
   computeVenueSpread,
   formatCentsUsd,
   getOutOfScopeSearchHint,
@@ -621,6 +628,21 @@ export default function SealedBoxesDirectory({
   ];
 
   const compareHref = `/boxes/compare?boxes=${encodeURIComponent(compareSlugs.join(','))}`;
+  const disclosureShort = getAffiliateDisclosureShort(['TCGplayer', 'eBay']);
+
+  const getRowBuyUrls = (p: SealedProductRecord) => {
+    const suffix =
+      p.productType === 'collector_box' || isBoosterBoxType(p.productType)
+        ? ' -empty -case'
+        : '';
+    const tcgHref = p.tcgplayerProductId
+      ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId, { subId1: 'dir-row' })
+      : buildTcgplayerAffiliateSearchUrl(p.name, { subId1: 'dir-row' });
+    const ebayHref = buildEbayAffiliateSearchUrl(`MTG ${p.name}${suffix}`, {
+      customId: `dir-${p.slug.slice(0, 54)}`,
+    });
+    return { tcgHref, ebayHref };
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -763,6 +785,22 @@ export default function SealedBoxesDirectory({
           ) : null}
         </div>
       </section>
+
+      {/* Proximate FTC Affiliate Disclosure for Directory Quick-Buy Links */}
+      <aside
+        aria-label="Affiliate disclosure"
+        className="neon-recessed flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11px] text-chocobo-muted"
+      >
+        <span>{disclosureShort}</span>
+        <div className="flex items-center gap-3 font-mono text-[11px] shrink-0">
+          <Link href="/boxes/deals" className="text-chocobo-gold hover:underline">
+            Deals &amp; Spreads →
+          </Link>
+          <Link href="/boxes/sets" className="text-white/80 hover:text-chocobo-gold">
+            58 Set Hubs →
+          </Link>
+        </div>
+      </aside>
 
       {/* Desktop Table */}
       <section className="neon-bento hidden md:block overflow-x-auto rounded-2xl">
@@ -912,24 +950,54 @@ export default function SealedBoxesDirectory({
                     <div className="font-semibold text-white">
                       {formatCentsUsd(p.latestTcgMarketCents)}
                     </div>
-                    {p.latestTcgLowCents ? (
-                      <div
-                        className={`mt-0.5 text-[10px] ${
-                          p.latestTcgMarketCents && p.latestTcgLowCents > p.latestTcgMarketCents
-                            ? 'text-amber-300'
-                            : 'text-sky-300/80'
-                        }`}
+                    <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                      {p.latestTcgLowCents ? (
+                        <span
+                          className={`text-[10px] ${
+                            p.latestTcgMarketCents && p.latestTcgLowCents > p.latestTcgMarketCents
+                              ? 'text-amber-300'
+                              : 'text-sky-300/80'
+                          }`}
+                        >
+                          {p.latestTcgMarketCents && p.latestTcgLowCents > p.latestTcgMarketCents
+                            ? `Ask ${formatCentsUsd(p.latestTcgLowCents)}`
+                            : `Low ${formatCentsUsd(p.latestTcgLowCents)}`}
+                        </span>
+                      ) : null}
+                      <TrackedAffiliateLink
+                        href={getRowBuyUrls(p).tcgHref}
+                        merchant="tcgplayer"
+                        placement="dir-row"
+                        slug={p.slug}
+                        setCode={p.setCode}
+                        productType={p.productType}
+                        priceCents={p.latestTcgLowCents ?? p.latestTcgMarketCents}
+                        aria-label={`Buy ${p.name} on TCGplayer (paid link)`}
+                        className="rounded border border-chocobo-gold/35 bg-chocobo-gold/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-chocobo-gold hover:bg-chocobo-gold/25 transition-colors"
                       >
-                        {p.latestTcgMarketCents && p.latestTcgLowCents > p.latestTcgMarketCents
-                          ? `Ask ${formatCentsUsd(p.latestTcgLowCents)}`
-                          : `Low ${formatCentsUsd(p.latestTcgLowCents)}`}
-                      </div>
-                    ) : null}
+                        TCG ↗
+                      </TrackedAffiliateLink>
+                    </div>
                   </td>
 
                   <td className="px-3 py-3 text-right tabular-nums">
                     <div className="text-emerald-300">{formatCentsUsd(p.latestEbayMarketCents)}</div>
-                    <SpreadSubBadge product={p} />
+                    <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                      <SpreadSubBadge product={p} />
+                      <TrackedAffiliateLink
+                        href={getRowBuyUrls(p).ebayHref}
+                        merchant="ebay"
+                        placement="dir-row"
+                        slug={p.slug}
+                        setCode={p.setCode}
+                        productType={p.productType}
+                        priceCents={p.latestEbayMarketCents}
+                        aria-label={`Shop ${p.name} on eBay (paid link)`}
+                        className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                      >
+                        eBay ↗
+                      </TrackedAffiliateLink>
+                    </div>
                   </td>
 
                   <td className="px-3 py-3 text-right text-chocobo-light/75 tabular-nums">
@@ -1158,6 +1226,45 @@ export default function SealedBoxesDirectory({
                   </div>
                 </div>
               </Link>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[11px]">
+                <div className="flex items-center gap-1.5">
+                  <TrackedAffiliateLink
+                    href={getRowBuyUrls(p).tcgHref}
+                    merchant="tcgplayer"
+                    placement="dir-mobile"
+                    slug={p.slug}
+                    setCode={p.setCode}
+                    productType={p.productType}
+                    priceCents={p.latestTcgLowCents ?? p.latestTcgMarketCents}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-full neon-pill-ember px-2.5 py-1 font-semibold tabular-nums"
+                  >
+                    <span>
+                      TCG {formatCentsUsd(p.latestTcgLowCents ?? p.latestTcgMarketCents)}
+                    </span>
+                    <span aria-hidden="true">↗</span>
+                  </TrackedAffiliateLink>
+                  <TrackedAffiliateLink
+                    href={getRowBuyUrls(p).ebayHref}
+                    merchant="ebay"
+                    placement="dir-mobile"
+                    slug={p.slug}
+                    setCode={p.setCode}
+                    productType={p.productType}
+                    priceCents={p.latestEbayMarketCents}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-300"
+                  >
+                    <span>eBay</span>
+                    <span aria-hidden="true">↗</span>
+                  </TrackedAffiliateLink>
+                </div>
+                <Link
+                  href={`/boxes/sets/${p.setCode.toLowerCase()}`}
+                  className="font-mono text-[11px] text-chocobo-gold hover:underline"
+                >
+                  {p.setCode} Set →
+                </Link>
+              </div>
             </div>
           );
         })}

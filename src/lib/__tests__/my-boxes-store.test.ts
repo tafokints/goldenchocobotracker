@@ -3,6 +3,7 @@ import {
   computeMyBoxesTotals,
   decodeBagParam,
   encodeBagParam,
+  evaluateTargetBuyAlerts,
   formatMyBoxesCsv,
   parseMyBoxesCsv,
   type MyBoxEntry,
@@ -171,5 +172,43 @@ describe('my-boxes-store', () => {
     const reimported = parseMyBoxesCsv(csv, [prod]);
     expect(reimported).toHaveLength(1);
     expect(reimported[0]).toMatchObject({ slug: 'ltr-box', qty: 1, costCents: 50000 });
+  });
+
+  it('evaluates target buy alerts and round-trips optional targetBuyCents in ?bag= URLs', () => {
+    const fin = makeMockProduct({
+      slug: 'final-fantasy-collector-booster-box',
+      latestTcgMarketCents: 50000,
+      latestTcgLowCents: 46500,
+      latestEbayMarketCents: 48500,
+    });
+    const entries: MyBoxEntry[] = [
+      {
+        slug: fin.slug,
+        qty: 1,
+        costCents: null,
+        targetBuyCents: 47000, // live TCG Low $465 <= $470 -> triggered!
+        addedAt: '2026-12-01',
+      },
+    ];
+
+    const encoded = encodeBagParam(entries);
+    expect(encoded).toBe('final-fantasy-collector-booster-box:1::47000');
+    const decoded = decodeBagParam(encoded);
+    expect(decoded[0]).toMatchObject({
+      slug: fin.slug,
+      qty: 1,
+      costCents: null,
+      targetBuyCents: 47000,
+    });
+
+    const hits = evaluateTargetBuyAlerts(entries, new Map([[fin.slug, fin]]));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toEqual({
+      slug: fin.slug,
+      targetBuyCents: 47000,
+      bestLiveCents: 46500,
+      venue: 'tcg_low',
+      savingsBelowTargetCents: 500,
+    });
   });
 });

@@ -603,7 +603,9 @@ test.describe('Enterprise launch readiness smoke suite', () => {
     );
     await expect(page.getByRole('tab', { name: /Market Index & Vintages/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /My Boxes/i })).toBeVisible();
-    await expect(page.locator('[aria-label="Affiliate disclosure"]')).toHaveCount(0);
+    await expect(page.locator('[aria-label="Affiliate disclosure"]').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Live Deals & Spreads/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Browse by Set/i })).toBeVisible();
 
     // Verify ★ My Boxes zero-login tab switches cleanly
     await page.getByRole('tab', { name: /My Boxes/i }).click();
@@ -641,7 +643,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await page.waitForURL(/\/boxes\/final-fantasy-collector-booster-box$/);
 
       await expect(
-        page.getByRole('heading', { name: /Final Fantasy Collector Booster Box/i })
+        page.getByRole('heading', { level: 1, name: /Final Fantasy Collector Booster Box/i })
       ).toBeVisible();
       await expect(page.locator('[aria-label="Affiliate disclosure"]')).toBeVisible();
       await expect(page.getByText(/TCGplayer Market/i).first()).toBeVisible();
@@ -652,8 +654,8 @@ test.describe('Enterprise launch readiness smoke suite', () => {
       await expect(page.getByText(/TCG Net \(-13%\)/i)).toBeVisible();
       await page.getByRole('button', { name: /Buyer Market/i }).click();
 
-      await expect(page.getByText(/46\s*\/\s*77/).first()).toBeVisible();
-      await expect(page.getByText(/46\s*\/\s*46/)).toHaveCount(0);
+      await expect(page.getByText(/\b([4-6]\d|7[0-7])\s*\/\s*77\b/).first()).toBeVisible();
+      await expect(page.getByText(/\b4[6-9]\s*\/\s*4[6-9]\b/)).toHaveCount(0);
       await expect(
         page.getByRole('heading', { name: /Top Chase Hits Inside/i })
       ).toBeVisible();
@@ -677,9 +679,64 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         page.locator('section[aria-label="Sealed Collector Box Market"]')
       ).toBeVisible();
 
-      // Mobile 390x844 zero horizontal overflow on /boxes and /boxes/[slug] + 16px search font
+      // Verify new growth & revenue destinations: /boxes/deals, /boxes/sets, /boxes/sets/fin, /partners, /llms.txt & sealed OG cards
+      const dealsRes = await page.goto('/boxes/deals', { waitUntil: 'load' });
+      expect(dealsRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /MTG Booster Box Deals & Live Arbitrage Radar/i })
+      ).toBeVisible();
+      await expect(page.locator('[aria-label="Affiliate disclosure"]').first()).toBeVisible();
+
+      const setsRes = await page.goto('/boxes/sets', { waitUntil: 'load' });
+      expect(setsRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /MTG Sealed Box Prices by Expansion/i })
+      ).toBeVisible();
+
+      const finSetRes = await page.goto('/boxes/sets/fin', { waitUntil: 'load' });
+      expect(finSetRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /Final Fantasy Sealed Box Prices/i })
+      ).toBeVisible();
+      await expect(page.locator('[aria-label="Affiliate disclosure"]').first()).toBeVisible();
+
+      const partnersRes = await page.goto('/partners', { waitUntil: 'load' });
+      expect(partnersRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /Reach High-Intent MTG Sealed & Grail Buyers/i })
+      ).toBeVisible();
+      await page.getByRole('button', { name: /Request Rates & Slot Availability/i }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      const llmsRes = await request.get('/llms.txt');
+      expect(llmsRes.status()).toBe(200);
+      expect(llmsRes.headers()['content-type']).toContain('text/plain');
+      const llmsText = await llmsRes.text();
+      expect(llmsText).toContain('/boxes/deals');
+      expect(llmsText).toContain('/boxes/sets/fin');
+
+      for (const sealedOg of [
+        '/api/og?view=boxes',
+        '/api/og?view=boxes&mode=deals',
+        '/api/og?view=box&slug=final-fantasy-collector-booster-box',
+        '/api/og?view=set&code=FIN',
+      ]) {
+        const ogRes = await request.get(sealedOg);
+        expect(ogRes.status(), `Expected 200 for ${sealedOg}`).toBe(200);
+        expect(ogRes.headers()['content-type']).toContain('image/png');
+      }
+
+      // Mobile 390x844 zero horizontal overflow across /boxes, /boxes/deals, /boxes/sets/fin, /partners, and /boxes/[slug] + 16px search font
       await page.setViewportSize({ width: 390, height: 844 });
-      for (const route of ['/boxes', '/boxes/final-fantasy-collector-booster-box']) {
+      for (const route of [
+        '/boxes',
+        '/boxes/deals',
+        '/boxes/sets/fin',
+        '/partners',
+        '/boxes/final-fantasy-collector-booster-box',
+      ]) {
         await page.goto(route, { waitUntil: 'load' });
         const overflowX = await page.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth

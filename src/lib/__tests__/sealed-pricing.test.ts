@@ -3,6 +3,7 @@ import { isValidTrackerSlug } from '@/lib/routing';
 import {
   buildAmazonSealedSearchUrl,
   buildTcgplayerAffiliateProductUrl,
+  buildTcgplayerAffiliateSearchUrl,
   classifySealedProduct,
   computeAthDrawdownPct,
   computeCalendarYearPerformance,
@@ -14,9 +15,12 @@ import {
   computeOneYearChangePct,
   computePriceMetrics,
   computeReleaseYearCohorts,
+  computeSealedDealSignals,
   computeTopHitsSummary,
   computeVenueSpread,
   downsampleSparkline,
+  formatBoxRedditCitation,
+  formatDealsDigestMarkdown,
   formatSiblingVariantLabel,
   getOutOfScopeSearchHint,
   getPrintStatus,
@@ -28,6 +32,7 @@ import {
   parsePriceToCents,
   scoreBoxQueryMatch,
   slugifySealedProduct,
+  type SealedDealCandidate,
 } from '@/lib/sealed-pricing';
 
 describe('sealed-pricing', () => {
@@ -815,5 +820,99 @@ describe('sealed-pricing', () => {
     ).toBe('gift_bundle');
     expect(getOutOfScopeSearchHint('khans of tarkir')).toContain('Oct 2019');
     expect(getOutOfScopeSearchHint('commander precon')).toContain('Commander precons');
+  });
+
+  it('supports subId1 placement attribution, deal radar ranking, and Reddit citation tables', () => {
+    const withSubId = buildTcgplayerAffiliateProductUrl(618893, { subId1: 'deals-msrp' });
+    expect(withSubId).toContain('https://partner.tcgplayer.com/WyLbG3?u=');
+    expect(withSubId).toContain('&subId1=deals-msrp');
+
+    const searchAff = buildTcgplayerAffiliateSearchUrl('Final Fantasy Play Booster Box', {
+      subId1: 'set-fin',
+    });
+    expect(searchAff).toContain('https://partner.tcgplayer.com/WyLbG3?u=');
+    expect(searchAff).toContain('&subId1=set-fin');
+
+    const baseCandidate: SealedDealCandidate = {
+      slug: 'aetherdrift-play-booster-box',
+      name: 'Aetherdrift Play Booster Box',
+      setCode: 'DFT',
+      setName: 'Aetherdrift',
+      productType: 'play_box',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 30,
+      releaseDate: '2025-02-14',
+      msrpCents: 16470,
+      isUniversesBeyond: false,
+      hasSerializedCards: false,
+      imageUrl: null,
+      tcgplayerProductId: 590001,
+      latestTcgMarketCents: 12000,
+      latestTcgLowCents: 10500,
+      latestEbayMarketCents: 13500,
+      latestSalesVolume: 18,
+      change30dPct: -8.5,
+      change90dPct: -14.2,
+      allTimeHighCents: 16000,
+      allTimeLowCents: 10200,
+    };
+
+    const cbbBox: SealedDealCandidate = {
+      ...baseCandidate,
+      slug: 'dft-cbb',
+      name: 'Aetherdrift Collector Booster Box',
+      productType: 'collector_box',
+      packsPerUnit: 12,
+      msrpCents: 29988,
+      latestTcgMarketCents: 25000,
+      latestTcgLowCents: 24500,
+      latestEbayMarketCents: 25200,
+    };
+
+    const cbbCase: SealedDealCandidate = {
+      ...cbbBox,
+      slug: 'dft-cbb-case',
+      name: 'Aetherdrift Collector Booster Box Case',
+      productType: 'collector_case',
+      packsPerUnit: 72,
+      msrpCents: null,
+      latestTcgMarketCents: 138000, // $230/box vs $250 loose (-8%)
+      latestTcgLowCents: 135000,
+      latestEbayMarketCents: 140000,
+    };
+
+    const signals = computeSealedDealSignals([baseCandidate, cbbBox, cbbCase], '2026-12-01');
+    expect(signals.underOrNearMsrp.length).toBeGreaterThanOrEqual(2);
+    expect(signals.underOrNearMsrp[0].product.slug).toBe('aetherdrift-play-booster-box');
+    expect(signals.underOrNearMsrp[0].vsMsrpPct).toBeLessThan(-30);
+    expect(signals.tcgLowUndercuts).toHaveLength(1);
+    expect(signals.venueArbitrage.length).toBeGreaterThanOrEqual(1);
+    expect(signals.postReleaseDips.length).toBeGreaterThanOrEqual(1);
+    expect(signals.caseBulkDiscounts).toHaveLength(1);
+    expect(signals.caseBulkDiscounts[0].impliedBoxCents).toBe(22500);
+
+    const cite = formatBoxRedditCitation({
+      name: baseCandidate.name,
+      setCode: baseCandidate.setCode,
+      tcgMarketCents: baseCandidate.latestTcgMarketCents,
+      tcgLowCents: baseCandidate.latestTcgLowCents,
+      ebayMarketCents: baseCandidate.latestEbayMarketCents,
+      pricePerPackCents: 400,
+      change30dPct: -8.5,
+      change90dPct: -14.2,
+      canonicalUrl: 'https://serializedtracker.com/boxes/aetherdrift-play-booster-box',
+    });
+    expect(cite).toContain('| TCGplayer Market | $120 |');
+    expect(cite).toContain('https://serializedtracker.com/boxes/aetherdrift-play-booster-box');
+
+    const digest = formatDealsDigestMarkdown({
+      msrpDeals: signals.underOrNearMsrp,
+      arbitrage: signals.venueArbitrage,
+      canonicalUrl: 'https://serializedtracker.com/boxes/deals',
+      dateIso: '2026-12-01',
+    });
+    expect(digest).toContain('Below / Near Launch MSRP');
+    expect(digest).toContain('https://serializedtracker.com/boxes/deals');
   });
 });

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { getTrackerIconicMap, isIconicNumber } from '@/lib/iconic-numbers';
 import { getHydratedTracker, listPublishedTrackers } from '@/lib/multi-tracker';
-import { listSealedProductSlugs } from '@/lib/sealed-store';
+import { listSealedProductSlugs, listSealedSetsSummary } from '@/lib/sealed-store';
 import { getSiteUrl } from '@/lib/site-config';
 import { DEFAULT_TRACKER_SLUG, getCards } from '@/lib/tracker-store';
 import type { ResolvedCard } from '@/lib/types';
@@ -144,13 +144,28 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let boxPages: MetadataRoute.Sitemap = [];
   try {
-    const sealedSlugs = await listSealedProductSlugs();
+    const [sealedSlugs, sealedSets] = await Promise.all([
+      listSealedProductSlugs(),
+      listSealedSetsSummary(),
+    ]);
     boxPages = [
       {
         url: `${baseUrl}/boxes`,
         lastModified: hubLastModified,
         changeFrequency: 'daily',
+        priority: 0.95,
+      },
+      {
+        url: `${baseUrl}/boxes/deals`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
         priority: 0.9,
+      },
+      {
+        url: `${baseUrl}/boxes/sets`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
+        priority: 0.85,
       },
       {
         url: `${baseUrl}/boxes/compare`,
@@ -158,6 +173,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         changeFrequency: 'daily',
         priority: 0.8,
       },
+      ...sealedSets.map((set) => ({
+        url: `${baseUrl}/boxes/sets/${set.setSlug}`,
+        lastModified: set.lastSyncedAt ? new Date(set.lastSyncedAt) : hubLastModified,
+        changeFrequency: 'daily' as const,
+        priority: 0.82,
+      })),
       ...sealedSlugs.map((item) => ({
         url: `${baseUrl}/boxes/${item.slug}`,
         lastModified: item.lastSyncedAt ?? hubLastModified,
@@ -171,7 +192,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: `${baseUrl}/boxes`,
         lastModified: hubLastModified,
         changeFrequency: 'daily',
+        priority: 0.95,
+      },
+      {
+        url: `${baseUrl}/boxes/deals`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
         priority: 0.9,
+      },
+      {
+        url: `${baseUrl}/boxes/sets`,
+        lastModified: hubLastModified,
+        changeFrequency: 'daily',
+        priority: 0.85,
       },
       {
         url: `${baseUrl}/boxes/compare`,
@@ -188,6 +221,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: hubLastModified,
       changeFrequency: 'daily',
       priority: 1,
+    },
+    {
+      url: `${baseUrl}/partners`,
+      lastModified: FALLBACK_SITE_DATE,
+      changeFrequency: 'weekly',
+      priority: 0.6,
     },
     {
       url: `${baseUrl}/methodology`,

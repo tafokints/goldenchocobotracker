@@ -7,6 +7,7 @@ import { SITE_BRAND_NAME } from '@/lib/site-config';
 const PLATFORM_NAV_ITEMS: SiteNavItem[] = [
   { href: '/', label: 'All Trackers', matchExact: true },
   { href: '/boxes', label: 'Boxes' },
+  { href: '/boxes/deals', label: 'Deals' },
   { href: '/golden-chocobo', label: 'Golden Chocobo' },
   { href: '/the-one-ring-poster', label: 'One Ring /100' },
   { href: '/methodology', label: 'Methodology' },

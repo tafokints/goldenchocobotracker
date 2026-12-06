@@ -19,6 +19,16 @@ import {
   parseHexColor,
   resolveTrackerPalette,
 } from '@/lib/theme';
+import {
+  formatCentsUsd,
+  SEALED_LANGUAGE_LABELS,
+  SEALED_PRODUCT_TYPE_LABELS,
+} from '@/lib/sealed-pricing';
+import {
+  getHubBoxMoversSummary,
+  getSealedProductBySlug,
+  getSealedSetByCode,
+} from '@/lib/sealed-store';
 import { DEFAULT_TRACKER_SLUG, getCards } from '@/lib/tracker-store';
 import { PULL_CHANNEL_LABELS, type ResolvedCard } from '@/lib/types';
 
@@ -142,12 +152,677 @@ function computeSupplyEstimate(primarySeries?: SeriesWithCards | null): {
   return { unattributedSlabs, maxEstSealed, totalAuditedPop };
 }
 
+async function fetchRemoteOgImageSafe(url?: string | null): Promise<string | null> {
+  if (!url || !url.startsWith('https://')) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2200);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('image/png') && !ct.includes('image/jpeg') && !ct.includes('image/jpg')) {
+      return null;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > 2_500_000) return null;
+    const mime = ct.includes('image/png') ? 'image/png' : 'image/jpeg';
+    return `data:${mime};base64,${buf.toString('base64')}`;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const view = searchParams.get('view') || 'home';
   const cardParam = searchParams.get('card');
   const trackerParam = searchParams.get('tracker')?.trim().toLowerCase();
   const seriesParam = searchParams.get('series')?.trim().toLowerCase();
+
+  // AGY Neon Sealed Boxes Index / Deals OG Image (?view=boxes[&mode=deals])
+  if (view === 'boxes') {
+    const mode = searchParams.get('mode');
+    const summary = await getHubBoxMoversSummary();
+    const totalSkus = summary?.totalSkus ?? 294;
+    const medianCbb = formatCentsUsd(summary?.medianCollectorCents ?? null);
+    const medianBooster = formatCentsUsd(summary?.medianBoosterCents ?? null);
+    const topGainer = summary?.topGainer;
+    const gainerLabel = topGainer
+      ? `${topGainer.pctChange > 0 ? '+' : ''}${topGainer.pctChange.toFixed(1)}%`
+      : 'Daily';
+
+    const headline =
+      mode === 'deals'
+        ? 'MTG Sealed Box Deals & Arbitrage Radar'
+        : 'MTG Booster Box Prices & Market Index';
+    const subline =
+      mode === 'deals'
+        ? 'Below-MSRP Displays · TCGplayer Low Steals · Cross-Venue 5%+ Spreads · Case Discounts'
+        : 'Collector Boxes · Play / Set / Draft Displays · Gift Bundles · Cases · Historical Charts';
+
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '46px 54px',
+            background: 'linear-gradient(140deg, #07080A 0%, #101319 55%, #1D120E 100%)',
+            color: '#F3F5F8',
+            fontFamily: 'sans-serif',
+            border: '6px solid #FF5A1F',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                fontSize: 18,
+                color: '#FF5A1F',
+                fontWeight: 700,
+                letterSpacing: 2.5,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  background: '#FF5A1F',
+                }}
+              />
+              <div style={{ display: 'flex' }}>
+                SERIALIZED TRACKER · DUAL-SOURCE SEALED TELEMETRY
+              </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                fontSize: 50,
+                fontWeight: 800,
+                lineHeight: 1.08,
+                color: '#FFFFFF',
+              }}
+            >
+              {headline}
+            </div>
+            <div style={{ display: 'flex', fontSize: 21, color: '#9BA3B0' }}>{subline}</div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 18, width: '100%' }}>
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0D0F14',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.5 }}>
+                TRACKED SKUS
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#FFFFFF' }}>
+                {String(totalSkus)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#FF7849' }}>
+                2019-Present Catalog
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0D0F14',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.5 }}>
+                MEDIAN COLLECTOR BOX
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#FFFFFF' }}>
+                {medianCbb}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#38BDF8' }}>
+                TCG Market + Low Floor
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0D0F14',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.5 }}>
+                MEDIAN BOOSTER BOX
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#FFFFFF' }}>
+                {medianBooster}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#34D399' }}>
+                Play · Set · Draft
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0D0F14',
+                border: '1px solid rgba(255,90,31,0.35)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.5 }}>
+                TOP {summary?.moverWindow ?? '30D'} MOVER
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#34D399' }}>
+                {gainerLabel}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#D1D5DB' }}>
+                {topGainer ? topGainer.setCode : 'TCG + eBay Sync'}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+              paddingTop: 18,
+              fontSize: 18,
+            }}
+          >
+            <div style={{ display: 'flex', color: '#FF7849', fontWeight: 700 }}>
+              TCGplayer Market · TCG Low Floors · eBay Sold Spreads
+            </div>
+            <div style={{ display: 'flex', color: '#8E95A2' }}>
+              Zero-Login Watchlist P&amp;L · Daily USD Sync
+            </div>
+          </div>
+        </div>
+      ),
+      { width: 1200, height: 630, headers: OG_CACHE_HEADERS }
+    );
+  }
+
+  // Single Sealed Box OG Card (?view=box&slug=...)
+  if (view === 'box') {
+    const slug = searchParams.get('slug')?.trim().toLowerCase() || '';
+    const detail = slug ? await getSealedProductBySlug(slug) : null;
+    if (!detail) {
+      return NextResponse.json({ error: 'Box not found' }, { status: 404 });
+    }
+    const { product, math } = detail;
+    const boxImgUri = await fetchRemoteOgImageSafe(product.imageUrl);
+    const primaryCents = product.latestTcgMarketCents ?? product.latestEbayMarketCents;
+    const c30 = product.change30dPct;
+    const c90 = product.change90dPct;
+    const trendValue =
+      c30 !== null
+        ? `${c30 > 0 ? '+' : ''}${c30.toFixed(1)}% (30D)`
+        : c90 !== null
+          ? `${c90 > 0 ? '+' : ''}${c90.toFixed(1)}% (90D)`
+          : 'Tracked Daily';
+    const trendPositive = (c30 ?? c90 ?? 0) >= 0;
+
+    const low = product.allTimeLowCents;
+    const high = product.allTimeHighCents;
+    const rangePct =
+      primaryCents && low && high && high > low
+        ? Math.min(100, Math.max(4, Math.round(((primaryCents - low) / (high - low)) * 100)))
+        : null;
+
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '42px 50px',
+            background: 'linear-gradient(140deg, #07080A 0%, #0F1218 60%, #1E120D 100%)',
+            color: '#F3F5F8',
+            fontFamily: 'sans-serif',
+            border: '6px solid #FF5A1F',
+          }}
+        >
+          {/* Top Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24 }}>
+            <div style={{ display: 'flex', gap: 24, alignItems: 'center', flex: 1 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 132,
+                  height: 132,
+                  borderRadius: 18,
+                  background: '#0B0D12',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  padding: 10,
+                  flexShrink: 0,
+                }}
+              >
+                {boxImgUri ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={boxImgUri}
+                    alt=""
+                    width={112}
+                    height={112}
+                    style={{ width: 112, height: 112, objectFit: 'contain' }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      fontSize: 32,
+                      fontWeight: 800,
+                      color: '#FF5A1F',
+                    }}
+                  >
+                    {product.setCode}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      padding: '4px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(255,90,31,0.18)',
+                      border: '1px solid rgba(255,90,31,0.5)',
+                      color: '#FF7849',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {product.setCode}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      padding: '4px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#D1D5DB',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {`${SEALED_PRODUCT_TYPE_LABELS[product.productType]} · ${product.packsPerUnit} Packs · ${SEALED_LANGUAGE_LABELS[product.language]}`}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    fontSize: product.name.length > 44 ? 36 : 42,
+                    fontWeight: 800,
+                    lineHeight: 1.12,
+                    color: '#FFFFFF',
+                  }}
+                >
+                  {product.name}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 4-Metric Telemetry Strip */}
+          <div style={{ display: 'flex', gap: 16, width: '100%' }}>
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '20px 22px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,90,31,0.4)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 13, color: '#8E95A2', letterSpacing: 1.4 }}>
+                TCGPLAYER MARKET
+              </div>
+              <div style={{ display: 'flex', fontSize: 38, fontWeight: 800, color: '#FFFFFF' }}>
+                {formatCentsUsd(product.latestTcgMarketCents ?? primaryCents)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#38BDF8' }}>
+                {product.latestTcgLowCents
+                  ? `TCG Low ${formatCentsUsd(product.latestTcgLowCents)}`
+                  : 'Verified USD Market'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '20px 22px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 13, color: '#8E95A2', letterSpacing: 1.4 }}>
+                EBAY SOLD COMPS
+              </div>
+              <div style={{ display: 'flex', fontSize: 38, fontWeight: 800, color: '#34D399' }}>
+                {formatCentsUsd(product.latestEbayMarketCents)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#9BA3B0' }}>
+                {product.latestSalesVolume !== null
+                  ? `Vol ${product.latestSalesVolume} recent sales`
+                  : 'PriceCharting benchmark'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '20px 22px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 13, color: '#8E95A2', letterSpacing: 1.4 }}>
+                IMPLIED / PACK
+              </div>
+              <div style={{ display: 'flex', fontSize: 38, fontWeight: 800, color: '#FFFFFF' }}>
+                {formatCentsUsd(math.pricePerPackCents)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#FF7849' }}>
+                {math.collectorToBoosterRatio !== null && math.pairedBoxLabel
+                  ? `${math.collectorToBoosterRatio}× ${math.pairedBoxLabel}`
+                  : `${product.packsPerUnit} packs / unit`}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '20px 22px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 13, color: '#8E95A2', letterSpacing: 1.4 }}>
+                MOMENTUM
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  fontSize: 32,
+                  fontWeight: 800,
+                  color: trendPositive ? '#34D399' : '#FB7185',
+                }}
+              >
+                {trendValue}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#9BA3B0' }}>
+                {product.msrpCents
+                  ? `Launch MSRP ${formatCentsUsd(product.msrpCents)}`
+                  : 'Post-release history'}
+              </div>
+            </div>
+          </div>
+
+          {/* Range Bar + Brand Footer */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {rangePct !== null ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 16 }}>
+                <div style={{ display: 'flex', color: '#9BA3B0' }}>
+                  {`Post-Release Low ${formatCentsUsd(low)}`}
+                </div>
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    height: 10,
+                    borderRadius: 999,
+                    background: 'rgba(255,255,255,0.08)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      width: `${rangePct}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #3B82F6 0%, #FF5A1F 100%)',
+                    }}
+                  />
+                </div>
+                <div style={{ display: 'flex', color: '#FFFFFF', fontWeight: 700 }}>
+                  {`High ${formatCentsUsd(high)}`}
+                </div>
+              </div>
+            ) : null}
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderTop: '1px solid rgba(255,255,255,0.12)',
+                paddingTop: 14,
+                fontSize: 17,
+              }}
+            >
+              <div style={{ display: 'flex', color: '#FF5A1F', fontWeight: 800, letterSpacing: 1.5 }}>
+                SERIALIZED TRACKER · /BOXES
+              </div>
+              <div style={{ display: 'flex', color: '#9BA3B0' }}>
+                Daily TCGplayer Market · TCG Low · eBay Sold Spreads
+              </div>
+            </div>
+          </div>
+        </div>
+      ),
+      { width: 1200, height: 630, headers: OG_CACHE_HEADERS }
+    );
+  }
+
+  // Expansion Set Sealed Hub OG Card (?view=set&code=...)
+  if (view === 'set') {
+    const code = searchParams.get('code')?.trim() || '';
+    const detail = code ? await getSealedSetByCode(code) : null;
+    if (!detail) {
+      return NextResponse.json({ error: 'Set not found' }, { status: 404 });
+    }
+    const collectorPrice = detail.collectorBox
+      ? (detail.collectorBox.latestTcgMarketCents ?? detail.collectorBox.latestEbayMarketCents)
+      : null;
+    const boosterPrice = detail.boosterBox
+      ? (detail.boosterBox.latestTcgMarketCents ?? detail.boosterBox.latestEbayMarketCents)
+      : null;
+    const boosterLabel = detail.boosterBox
+      ? SEALED_PRODUCT_TYPE_LABELS[detail.boosterBox.productType]
+      : 'Booster Box';
+
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '46px 54px',
+            background: 'linear-gradient(140deg, #07080A 0%, #101319 58%, #1E120D 100%)',
+            color: '#F3F5F8',
+            fontFamily: 'sans-serif',
+            border: '6px solid #FF5A1F',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                fontSize: 18,
+                color: '#FF7849',
+                fontWeight: 700,
+                letterSpacing: 2,
+              }}
+            >
+              <div style={{ display: 'flex' }}>
+                {`MTG SET SEALED MATRIX · ${detail.setCode} · ${detail.skuCount} TRACKED SKUS`}
+              </div>
+            </div>
+            <div style={{ display: 'flex', fontSize: 50, fontWeight: 800, color: '#FFFFFF' }}>
+              {`${detail.setName} Booster Box Prices`}
+            </div>
+            <div style={{ display: 'flex', fontSize: 21, color: '#9BA3B0' }}>
+              Collector Box vs. Play/Set/Draft Display · Gift Bundles · Cases · Top Chase Singles
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 18, width: '100%' }}>
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,90,31,0.4)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.4 }}>
+                COLLECTOR BOOSTER BOX
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#FFFFFF' }}>
+                {formatCentsUsd(collectorPrice)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#38BDF8' }}>
+                {detail.collectorBox?.latestTcgLowCents
+                  ? `TCG Low ${formatCentsUsd(detail.collectorBox.latestTcgLowCents)}`
+                  : 'USD Market'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.4 }}>
+                {boosterLabel.toUpperCase()}
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#34D399' }}>
+                {formatCentsUsd(boosterPrice)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#9BA3B0' }}>
+                {detail.boosterBox?.latestTcgLowCents
+                  ? `TCG Low ${formatCentsUsd(detail.boosterBox.latestTcgLowCents)}`
+                  : 'Standard Display'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '22px 24px',
+                borderRadius: 16,
+                background: '#0C0E13',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <div style={{ display: 'flex', fontSize: 14, color: '#8E95A2', letterSpacing: 1.4 }}>
+                COLLECTOR / BOOSTER RATIO
+              </div>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#FF7849' }}>
+                {detail.collectorToBoosterRatio !== null
+                  ? `${detail.collectorToBoosterRatio.toFixed(1)}×`
+                  : '—'}
+              </div>
+              <div style={{ display: 'flex', fontSize: 15, color: '#D1D5DB' }}>
+                {detail.hasSerializedCards ? 'Serialized Chase Set' : 'Full Set Telemetry'}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+              paddingTop: 16,
+              fontSize: 17,
+            }}
+          >
+            <div style={{ display: 'flex', color: '#FF5A1F', fontWeight: 800 }}>
+              {`SERIALIZED TRACKER · /BOXES/SETS/${detail.setCode}`}
+            </div>
+            <div style={{ display: 'flex', color: '#9BA3B0' }}>
+              TCGplayer Market · TCG Low · eBay Sold · Chase Singles
+            </div>
+          </div>
+        </div>
+      ),
+      { width: 1200, height: 630, headers: OG_CACHE_HEADERS }
+    );
+  }
 
   // Multi-Tracker Neutral Hub OG Image (?view=hub)
   if (view === 'hub' && cardParam === null) {

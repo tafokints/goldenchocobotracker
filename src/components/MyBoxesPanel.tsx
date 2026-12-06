@@ -3,10 +3,17 @@
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import BoxSparkline from '@/components/BoxSparkline';
+import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
+import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
+import {
+  buildEbayAffiliateSearchUrl,
+  getAffiliateDisclosureShort,
+} from '@/lib/affiliate';
 import {
   clearMyBoxes,
   computeMyBoxesTotals,
   encodeBagParam,
+  evaluateTargetBuyAlerts,
   formatMyBoxesCsv,
   importMyBoxesEntries,
   MAX_SHARE_BAG_ITEMS,
@@ -17,8 +24,11 @@ import {
   type MyBoxEntry,
 } from '@/lib/my-boxes-store';
 import {
+  buildTcgplayerAffiliateProductUrl,
+  buildTcgplayerAffiliateSearchUrl,
   computeNetSellerCents,
   formatCentsUsd,
+  isBoosterBoxType,
   matchesBoxQuery,
   parsePriceToCents,
   SEALED_LANGUAGE_LABELS,
@@ -53,6 +63,7 @@ export default function MyBoxesPanel({
   const [confirmClear, setConfirmClear] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [draftDollarsBySlug, setDraftDollarsBySlug] = useState<Record<string, string>>({});
+  const [draftTargetBySlug, setDraftTargetBySlug] = useState<Record<string, string>>({});
   const [draftQtyBySlug, setDraftQtyBySlug] = useState<Record<string, string>>({});
 
   const productBySlug = useMemo(
@@ -68,6 +79,31 @@ export default function MyBoxesPanel({
     () => computeMyBoxesTotals(activeEntries, productBySlug, pnlMode),
     [activeEntries, productBySlug, pnlMode]
   );
+
+  const triggeredAlerts = useMemo(
+    () => evaluateTargetBuyAlerts(activeEntries, productBySlug),
+    [activeEntries, productBySlug]
+  );
+  const triggeredBySlug = useMemo(
+    () => new Map(triggeredAlerts.map((a) => [a.slug, a])),
+    [triggeredAlerts]
+  );
+  const disclosureShort = getAffiliateDisclosureShort(['TCGplayer', 'eBay']);
+
+  const getHoldingBuyUrls = (prod: SealedProductRecord | undefined, slug: string) => {
+    const queryName = prod?.name ?? slug.replace(/-/g, ' ');
+    const suffix =
+      prod && (prod.productType === 'collector_box' || isBoosterBoxType(prod.productType))
+        ? ' -empty -case'
+        : '';
+    const tcgHref = prod?.tcgplayerProductId
+      ? buildTcgplayerAffiliateProductUrl(prod.tcgplayerProductId, { subId1: 'my-boxes' })
+      : buildTcgplayerAffiliateSearchUrl(queryName, { subId1: 'my-boxes' });
+    const ebayHref = buildEbayAffiliateSearchUrl(`MTG ${queryName}${suffix}`, {
+      customId: `bag-${slug.slice(0, 54)}`,
+    });
+    return { tcgHref, ebayHref };
+  };
 
   const quickAddMatches = useMemo(() => {
     const q = addSearch.trim();
@@ -149,6 +185,16 @@ export default function MyBoxesPanel({
     const cents = parsePriceToCents(rawVal);
     upsertMyBoxEntry(slug, { costCents: cents });
     setDraftDollarsBySlug((prev) => {
+      const next = { ...prev };
+      delete next[slug];
+      return next;
+    });
+  };
+
+  const commitTargetDraft = (slug: string, rawVal: string) => {
+    const cents = parsePriceToCents(rawVal);
+    upsertMyBoxEntry(slug, { targetBuyCents: cents });
+    setDraftTargetBySlug((prev) => {
       const next = { ...prev };
       delete next[slug];
       return next;
@@ -448,15 +494,73 @@ export default function MyBoxesPanel({
         </section>
       ) : (
         <>
+          {/* Live Target Price Alert Banner */}
+          {triggeredAlerts.length > 0 ? (
+            <section className="neon-bento rounded-2xl border border-emerald-400/45 bg-emerald-500/10 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  Target Buy Alert Hit ({triggeredAlerts.length})
+                </div>
+                <span className="text-[11px] text-emerald-200/85">
+                  Live Low / Market is at or below your target price
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {triggeredAlerts.map((hit) => {
+                  const prod = productBySlug.get(hit.slug);
+                  const { tcgHref, ebayHref } = getHoldingBuyUrls(prod, hit.slug);
+                  const buyHref = hit.venue === 'ebay' ? ebayHref : tcgHref;
+                  return (
+                    <div
+                      key={hit.slug}
+                      className="neon-recessed flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">
+                          {prod?.name ?? hit.slug}
+                        </div>
+                        <div className="font-mono text-[11px] text-emerald-300 tabular-nums">
+                          Live {formatCentsUsd(hit.bestLiveCents)} ≤ Target{' '}
+                          {formatCentsUsd(hit.targetBuyCents)}
+                        </div>
+                      </div>
+                      <TrackedAffiliateLink
+                        href={buyHref}
+                        merchant={hit.venue === 'ebay' ? 'ebay' : 'tcgplayer'}
+                        placement="my-boxes-alert"
+                        slug={hit.slug}
+                        setCode={prod?.setCode}
+                        productType={prod?.productType}
+                        priceCents={hit.bestLiveCents}
+                        className="shrink-0 inline-flex min-h-[34px] items-center gap-1 rounded-full neon-pill-ember px-3 py-1 font-semibold tabular-nums"
+                      >
+                        <span>Buy {formatCentsUsd(hit.bestLiveCents)}</span>
+                        <span aria-hidden="true">↗</span>
+                      </TrackedAffiliateLink>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          <aside
+            aria-label="Affiliate disclosure"
+            className="neon-recessed rounded-xl px-3.5 py-2 text-[11px] text-chocobo-muted"
+          >
+            {disclosureShort}
+          </aside>
+
           {/* Desktop Table */}
           <section className="neon-bento hidden md:block overflow-x-auto rounded-2xl">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-white/[0.07] font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
                   <th className="py-3 pl-4 pr-3">Box / SKU</th>
-                  <th className="px-2.5 py-3 text-right">Qty</th>
-                  <th className="px-2.5 py-3 text-right">Paid / Unit (USD)</th>
-                  <th className="px-3 py-3 text-right">Market / Low (USD)</th>
+                  <th className="px-2 py-3 text-right">Qty</th>
+                  <th className="px-2 py-3 text-right">Paid / Unit</th>
+                  <th className="px-2 py-3 text-right">Alert ≤ $</th>
+                  <th className="px-3 py-3 text-right">Market / Low</th>
                   <th className="px-3 py-3 text-right">Position Total</th>
                   <th className="px-3 py-3 text-right">Net (-13%)</th>
                   <th className="px-3 py-3 text-right">
@@ -495,9 +599,26 @@ export default function MyBoxesPanel({
                       : entry.costCents
                         ? (entry.costCents / 100).toFixed(entry.costCents % 100 === 0 ? 0 : 2)
                         : '';
+                  const targetStr =
+                    draftTargetBySlug[entry.slug] !== undefined
+                      ? draftTargetBySlug[entry.slug]
+                      : entry.targetBuyCents
+                        ? (entry.targetBuyCents / 100).toFixed(
+                            entry.targetBuyCents % 100 === 0 ? 0 : 2
+                          )
+                        : '';
+                  const hitAlert = triggeredBySlug.get(entry.slug);
+                  const { tcgHref, ebayHref } = getHoldingBuyUrls(prod, entry.slug);
 
                   return (
-                    <tr key={entry.slug} className="hover:bg-white/[0.03] transition-colors">
+                    <tr
+                      key={entry.slug}
+                      className={`transition-colors ${
+                        hitAlert
+                          ? 'bg-emerald-500/[0.07] hover:bg-emerald-500/[0.11]'
+                          : 'hover:bg-white/[0.03]'
+                      }`}
+                    >
                       <td className="py-3 pl-4 pr-3">
                         <Link
                           href={`/boxes/${entry.slug}`}
@@ -544,7 +665,7 @@ export default function MyBoxesPanel({
                         )}
                       </td>
 
-                      <td className="px-2.5 py-3 text-right">
+                      <td className="px-2 py-3 text-right">
                         {isViewingShared ? (
                           <span className="tabular-nums text-white/80">
                             {entry.costCents ? formatCentsUsd(entry.costCents) : '—'}
@@ -564,18 +685,73 @@ export default function MyBoxesPanel({
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                             }}
-                            className="neon-recessed w-24 rounded-lg px-2 py-1.5 text-right text-sm text-white placeholder:text-chocobo-muted/50 tabular-nums focus:border-chocobo-gold focus:outline-none"
+                            className="neon-recessed w-20 rounded-lg px-2 py-1.5 text-right text-sm text-white placeholder:text-chocobo-muted/50 tabular-nums focus:border-chocobo-gold focus:outline-none"
+                          />
+                        )}
+                      </td>
+
+                      <td className="px-2 py-3 text-right">
+                        {isViewingShared ? (
+                          <span className="tabular-nums text-emerald-300/85">
+                            {entry.targetBuyCents ? formatCentsUsd(entry.targetBuyCents) : '—'}
+                          </span>
+                        ) : (
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="Alert $"
+                            value={targetStr}
+                            aria-label={`Target buy alert price in USD for ${prod?.name ?? entry.slug}`}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraftTargetBySlug((prev) => ({ ...prev, [entry.slug]: val }));
+                            }}
+                            onBlur={(e) => commitTargetDraft(entry.slug, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                            }}
+                            className={`neon-recessed w-20 rounded-lg px-2 py-1.5 text-right text-sm placeholder:text-chocobo-muted/50 tabular-nums focus:outline-none ${
+                              hitAlert
+                                ? 'border-emerald-400/60 text-emerald-300 font-semibold'
+                                : 'text-white focus:border-chocobo-gold'
+                            }`}
                           />
                         )}
                       </td>
 
                       <td className="px-3 py-3 text-right tabular-nums">
                         <div className="font-semibold text-white">{formatCentsUsd(unitMarket)}</div>
-                        {prod?.latestTcgLowCents ? (
-                          <div className="mt-0.5 font-mono text-[10px] text-sky-300/85">
-                            Low {formatCentsUsd(prod.latestTcgLowCents)}
-                          </div>
-                        ) : null}
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                          {prod?.latestTcgLowCents ? (
+                            <span className="font-mono text-[10px] text-sky-300/85">
+                              Low {formatCentsUsd(prod.latestTcgLowCents)}
+                            </span>
+                          ) : null}
+                          <TrackedAffiliateLink
+                            href={tcgHref}
+                            merchant="tcgplayer"
+                            placement="my-boxes"
+                            slug={entry.slug}
+                            setCode={prod?.setCode}
+                            productType={prod?.productType}
+                            priceCents={prod?.latestTcgLowCents ?? unitMarket}
+                            className="rounded border border-chocobo-gold/35 bg-chocobo-gold/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-chocobo-gold hover:bg-chocobo-gold/25"
+                          >
+                            TCG ↗
+                          </TrackedAffiliateLink>
+                          <TrackedAffiliateLink
+                            href={ebayHref}
+                            merchant="ebay"
+                            placement="my-boxes"
+                            slug={entry.slug}
+                            setCode={prod?.setCode}
+                            productType={prod?.productType}
+                            priceCents={prod?.latestEbayMarketCents}
+                            className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                          >
+                            eBay ↗
+                          </TrackedAffiliateLink>
+                        </div>
                       </td>
 
                       <td className="px-3 py-3 text-right text-white tabular-nums">
@@ -666,6 +842,16 @@ export default function MyBoxesPanel({
                   : entry.costCents
                     ? (entry.costCents / 100).toFixed(entry.costCents % 100 === 0 ? 0 : 2)
                     : '';
+              const targetStr =
+                draftTargetBySlug[entry.slug] !== undefined
+                  ? draftTargetBySlug[entry.slug]
+                  : entry.targetBuyCents
+                    ? (entry.targetBuyCents / 100).toFixed(
+                        entry.targetBuyCents % 100 === 0 ? 0 : 2
+                      )
+                    : '';
+              const hitAlert = triggeredBySlug.get(entry.slug);
+              const { tcgHref, ebayHref } = getHoldingBuyUrls(prod, entry.slug);
 
               return (
                 <div key={entry.slug} className="neon-bento rounded-2xl p-3.5 space-y-3">
@@ -703,10 +889,10 @@ export default function MyBoxesPanel({
                   </div>
 
                   {!isViewingShared ? (
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-3 gap-2">
                       <label className="block">
                         <span className="block font-mono text-[10px] uppercase text-chocobo-muted mb-1">
-                          Qty (0 = Watchlist)
+                          Qty
                         </span>
                         <input
                           type="text"
@@ -721,12 +907,12 @@ export default function MyBoxesPanel({
                             }
                           }}
                           onBlur={(e) => commitQtyDraft(entry.slug, e.target.value, entry.qty)}
-                          className="neon-recessed w-full rounded-xl px-3 py-2 text-base text-white tabular-nums focus:border-chocobo-gold focus:outline-none"
+                          className="neon-recessed w-full rounded-xl px-2.5 py-2 text-base text-white tabular-nums focus:border-chocobo-gold focus:outline-none"
                         />
                       </label>
                       <label className="block">
                         <span className="block font-mono text-[10px] uppercase text-chocobo-muted mb-1">
-                          Paid / Unit (USD)
+                          Paid $
                         </span>
                         <input
                           type="text"
@@ -739,7 +925,29 @@ export default function MyBoxesPanel({
                             setDraftDollarsBySlug((prev) => ({ ...prev, [entry.slug]: val }));
                           }}
                           onBlur={(e) => commitCostDraft(entry.slug, e.target.value)}
-                          className="neon-recessed w-full rounded-xl px-3 py-2 text-base text-white placeholder:text-chocobo-muted/50 tabular-nums focus:border-chocobo-gold focus:outline-none"
+                          className="neon-recessed w-full rounded-xl px-2.5 py-2 text-base text-white placeholder:text-chocobo-muted/50 tabular-nums focus:border-chocobo-gold focus:outline-none"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block font-mono text-[10px] uppercase text-chocobo-muted mb-1">
+                          Alert ≤ $
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="$—"
+                          value={targetStr}
+                          aria-label={`Target buy alert price in USD for ${prod?.name ?? entry.slug} (mobile)`}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraftTargetBySlug((prev) => ({ ...prev, [entry.slug]: val }));
+                          }}
+                          onBlur={(e) => commitTargetDraft(entry.slug, e.target.value)}
+                          className={`neon-recessed w-full rounded-xl px-2.5 py-2 text-base placeholder:text-chocobo-muted/50 tabular-nums focus:outline-none ${
+                            hitAlert
+                              ? 'border-emerald-400/60 text-emerald-300 font-semibold'
+                              : 'text-white focus:border-chocobo-gold'
+                          }`}
                         />
                       </label>
                     </div>
@@ -800,9 +1008,80 @@ export default function MyBoxesPanel({
                       )}
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      <TrackedAffiliateLink
+                        href={tcgHref}
+                        merchant="tcgplayer"
+                        placement="my-boxes-mobile"
+                        slug={entry.slug}
+                        setCode={prod?.setCode}
+                        productType={prod?.productType}
+                        priceCents={prod?.latestTcgLowCents ?? unitMarket}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-full neon-pill-ember px-2.5 py-1 font-semibold tabular-nums"
+                      >
+                        <span>
+                          TCG {formatCentsUsd(prod?.latestTcgLowCents ?? unitMarket)}
+                        </span>
+                        <span aria-hidden="true">↗</span>
+                      </TrackedAffiliateLink>
+                      <TrackedAffiliateLink
+                        href={ebayHref}
+                        merchant="ebay"
+                        placement="my-boxes-mobile"
+                        slug={entry.slug}
+                        setCode={prod?.setCode}
+                        productType={prod?.productType}
+                        priceCents={prod?.latestEbayMarketCents}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-300"
+                      >
+                        <span>eBay</span>
+                        <span aria-hidden="true">↗</span>
+                      </TrackedAffiliateLink>
+                    </div>
+                    {hitAlert ? (
+                      <span className="font-mono text-[10px] font-bold text-emerald-300">
+                        Alert Hit!
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
+          </section>
+
+          {/* High-Ticket Sealed Collection / Case Buyout & Consignment Concierge */}
+          <section className="neon-dusk-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-chocobo-gold">
+                Private Sealed Closet &amp; Case Concierge · Optional
+              </div>
+              <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
+                Liquidating $1,500+ in factory-sealed Collector Boxes or Cases? Compare confidential
+                cash buyout and low-fee consignment quotes against ~13% marketplace seller fees (est.{' '}
+                <span className="font-mono font-semibold text-white">
+                  {formatCentsUsd(totals.totalNetSellerCents)}
+                </span>{' '}
+                net on your current bag).
+              </p>
+            </div>
+            <div className="shrink-0">
+              <ConsignmentQuoteButton
+                trackerSlug="boxes"
+                trackerName="MTG Sealed Box & Case Portfolio"
+                defaultCondition="Factory Sealed Boxes (Clean Shrinkwrap)"
+                defaultValueBand={
+                  totals.totalMarketCents >= 1500_000
+                    ? '$15,000 – $50,000'
+                    : totals.totalMarketCents >= 500_000
+                      ? '$5,000 – $15,000'
+                      : '$1,500 – $5,000'
+                }
+                buttonLabel="Request Sealed Buyout Quotes →"
+                buttonClassName="inline-flex min-h-[40px] items-center justify-center rounded-full neon-pill-ember px-4 py-2 text-xs font-semibold hover:opacity-95 cursor-pointer"
+              />
+            </div>
           </section>
         </>
       )}

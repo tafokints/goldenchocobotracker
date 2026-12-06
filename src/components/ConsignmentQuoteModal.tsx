@@ -21,6 +21,7 @@ export interface ConsignmentQuoteButtonProps {
 }
 
 const VALUE_BANDS = [
+  '$1,500 – $5,000',
   'Under $5,000',
   '$5,000 – $15,000',
   '$15,000 – $50,000',
@@ -29,7 +30,17 @@ const VALUE_BANDS = [
   'Unsure / Need Comp Check',
 ];
 
+const SPONSOR_BUDGET_BANDS = [
+  '$250 – $500 / mo (Set Hub / Tracker Slot)',
+  '$500 – $1,500 / mo (Boxes Telemetry Banner)',
+  '$1,500 – $5,000 / mo (Exclusive Category Partner)',
+  'Consignment / Grading Revenue-Share Partner',
+  'Custom Campaign / Launch Takeover',
+];
+
 const CONDITION_PRESETS = [
+  'Factory Sealed Case (Unopened Stopper Tape)',
+  'Factory Sealed Boxes (Clean Shrinkwrap)',
   'Ungraded / Raw (Pack Fresh)',
   'Ungraded / Raw',
   'PSA 10 Gem Mint',
@@ -38,18 +49,35 @@ const CONDITION_PRESETS = [
   'Other Graded Slab',
 ];
 
+const SPONSOR_PLACEMENT_PRESETS = [
+  'Sealed Boxes Directory & Deals Sponsor Slot',
+  'Expansion Set Hub Sponsor (e.g. FIN, LTR, MH3)',
+  'Serialized Grail Tracker Sponsor Banner',
+  'Sealed Case / Grail Buyout & Consignment Partner',
+  'Grading / Vault Partner Integration',
+];
+
 function formatPaddedSerial(serialNumber: number | null | undefined, padWidth: number): string {
   if (!serialNumber || !Number.isFinite(serialNumber)) return '';
   return String(serialNumber).padStart(Math.max(2, padWidth), '0');
 }
 
 function resolveDefaultValueBand(defaultValueBand?: string, defaultCondition?: string): string {
-  if (defaultValueBand && VALUE_BANDS.includes(defaultValueBand)) {
+  if (
+    defaultValueBand &&
+    (VALUE_BANDS.includes(defaultValueBand) || SPONSOR_BUDGET_BANDS.includes(defaultValueBand))
+  ) {
     return defaultValueBand;
   }
   const lower = (defaultCondition || '').toLowerCase();
+  if (lower.includes('sponsor')) {
+    return SPONSOR_BUDGET_BANDS[1];
+  }
   if (lower.includes('black label')) {
     return '$50,000 – $150,000';
+  }
+  if (lower.includes('sealed')) {
+    return '$1,500 – $5,000';
   }
   if (lower.includes('raw') || lower.includes('ungraded')) {
     return '$5,000 – $15,000';
@@ -218,7 +246,9 @@ export default function ConsignmentQuoteButton({
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-chocobo-surface/95 backdrop-blur-sm border-b border-chocobo-gold/20 px-5 sm:px-6 pt-4 sm:pt-5 pb-3">
               <div>
                 <p className="text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold">
-                  Private Owner Concierge &middot; Optional
+                  {inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                    ? 'Direct Brand & LGS Partnerships'
+                    : 'Private Owner Concierge · Optional'}
                 </p>
                 <h2
                   id="consignment-modal-title"
@@ -260,9 +290,9 @@ export default function ConsignmentQuoteButton({
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-3.5 text-left">
                   <p className="text-xs text-chocobo-muted leading-relaxed">
-                    Request 2&ndash;3 confidential auction, grading-concierge, or private cash-offer
-                    introductions (e.g., Goldin, Heritage, Fanatics Collect, or vetted specialists).
-                    Zero obligation and zero public disclosure of your contact details.
+                    {inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                      ? 'Reach high-intent MTG sealed box buyers, LGS owners, and serialized grail collectors with clearly labeled, non-intrusive sponsor placements. Zero editorial influence over market prices or verified census data.'
+                      : 'Request 2–3 confidential auction, sealed-case buyout, grading-concierge, or private cash-offer introductions (e.g., Goldin, Heritage, Fanatics Collect, or vetted sealed buyers). Zero obligation and zero public disclosure of your contact details.'}
                   </p>
 
                   {/* Honeypot anti-bot field */}
@@ -292,29 +322,32 @@ export default function ConsignmentQuoteButton({
                         onChange={(e) => setInquiryType(e.target.value as ConsignmentInquiryType)}
                         className="w-full h-10 rounded bg-chocobo-recessed border border-chocobo-gold/35 text-chocobo-light text-base sm:text-sm px-2.5"
                       >
-                        <option value="sell_consign">Sell / Compare Consignment Quotes</option>
+                        <option value="sell_consign">Sell / Compare Buyout &amp; Consignment Quotes</option>
                         <option value="grading_concierge">Grading Prep / Vault Guidance</option>
                         <option value="insurance_dossier">Provenance &amp; Comps Dossier</option>
+                        <option value="sponsor_inquiry">Sponsorship / Brand Partnership</option>
                       </select>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="concierge-serial"
-                        className="block text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold mb-1"
-                      >
-                        Serial # (Opt.)
-                      </label>
-                      <input
-                        id="concierge-serial"
-                        type="text"
-                        inputMode="numeric"
-                        value={serialInput}
-                        onChange={(e) => setSerialInput(e.target.value)}
-                        placeholder={padWidth >= 3 ? 'e.g., 067' : 'e.g., 47'}
-                        className="w-full h-10 rounded bg-chocobo-recessed border border-chocobo-gold/35 text-chocobo-light text-base sm:text-sm px-3"
-                      />
-                    </div>
+                    {inquiryType !== 'sponsor_inquiry' && trackerSlug !== 'partners' && trackerSlug !== 'boxes' ? (
+                      <div>
+                        <label
+                          htmlFor="concierge-serial"
+                          className="block text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold mb-1"
+                        >
+                          Serial # (Opt.)
+                        </label>
+                        <input
+                          id="concierge-serial"
+                          type="text"
+                          inputMode="numeric"
+                          value={serialInput}
+                          onChange={(e) => setSerialInput(e.target.value)}
+                          placeholder={padWidth >= 3 ? 'e.g., 067' : 'e.g., 47'}
+                          className="w-full h-10 rounded bg-chocobo-recessed border border-chocobo-gold/35 text-chocobo-light text-base sm:text-sm px-3"
+                        />
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -323,7 +356,9 @@ export default function ConsignmentQuoteButton({
                         htmlFor="concierge-condition"
                         className="block text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold mb-1"
                       >
-                        Current Condition / Grade
+                        {inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                          ? 'Target Placement / Format'
+                          : 'Condition / Seal / Grade'}
                       </label>
                       <input
                         id="concierge-condition"
@@ -335,7 +370,10 @@ export default function ConsignmentQuoteButton({
                         className="w-full h-10 rounded bg-chocobo-recessed border border-chocobo-gold/35 text-chocobo-light text-base sm:text-sm px-3"
                       />
                       <datalist id="concierge-condition-presets">
-                        {CONDITION_PRESETS.map((preset) => (
+                        {(inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                          ? SPONSOR_PLACEMENT_PRESETS
+                          : CONDITION_PRESETS
+                        ).map((preset) => (
                           <option key={preset} value={preset} />
                         ))}
                       </datalist>
@@ -346,7 +384,9 @@ export default function ConsignmentQuoteButton({
                         htmlFor="concierge-value"
                         className="block text-[11px] uppercase tracking-wider font-semibold text-chocobo-gold mb-1"
                       >
-                        Target Value Range
+                        {inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                          ? 'Monthly Budget / Model'
+                          : 'Target Value Range'}
                       </label>
                       <select
                         id="concierge-value"
@@ -354,7 +394,10 @@ export default function ConsignmentQuoteButton({
                         onChange={(e) => setEstimatedValueBand(e.target.value)}
                         className="w-full h-10 rounded bg-chocobo-recessed border border-chocobo-gold/35 text-chocobo-light text-base sm:text-sm px-2.5"
                       >
-                        {VALUE_BANDS.map((band) => (
+                        {(inquiryType === 'sponsor_inquiry' || trackerSlug === 'partners'
+                          ? SPONSOR_BUDGET_BANDS
+                          : VALUE_BANDS
+                        ).map((band) => (
                           <option key={band} value={band}>
                             {band}
                           </option>

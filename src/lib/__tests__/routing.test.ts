@@ -191,7 +191,17 @@ describe('multi-tracker middleware routing & canonical migration', () => {
   });
 
   it('bypasses internal, admin, API, and static asset paths', () => {
-    for (const path of ['/admin', '/admin/queue', '/api/cards', '/images/chocobo-01.jpg', '/sitemap.xml']) {
+    for (const path of [
+      '/admin',
+      '/admin/queue',
+      '/api/cards',
+      '/boxes/deals',
+      '/boxes/sets/fin',
+      '/partners',
+      '/llms.txt',
+      '/images/chocobo-01.jpg',
+      '/sitemap.xml',
+    ]) {
       expect(
         resolveHostRoute({
           host: 'solringtracker.com',
@@ -310,6 +320,16 @@ describe('sponsor & consignment inquiry schema validation', () => {
         estimatedValueBand: '$50,000+',
         contactEmail: 'collector@example.com',
         contactHandle: '@ringowner',
+      }).success
+    ).toBe(true);
+
+    expect(
+      consignmentInquirySchema.safeParse({
+        trackerSlug: 'partners',
+        inquiryType: 'sponsor_inquiry',
+        cardCondition: 'Sealed Boxes Directory & Deals Sponsor Slot',
+        estimatedValueBand: '$500 – $1,500 / mo',
+        contactEmail: 'marketing@lgs-example.com',
       }).success
     ).toBe(true);
 

@@ -10,9 +10,20 @@ import { DEFAULT_TRACKER_SLUG } from '@/lib/tracker-store';
 
 export const revalidate = 300;
 
-const HUB_TITLE = `${SITE_BRAND_NAME} — Multi-Set Serialized Card Trackers`;
+const HUB_TITLE = `${SITE_BRAND_NAME} — MTG Booster Box Prices, Deals & Serialized Card Trackers`;
 const HUB_DESCRIPTION =
-  'Browse live community trackers for Magic: The Gathering and serialized collectible card runs, including pull progress, official grading census comparisons, and realized sale comps.';
+  'Live Magic: The Gathering Collector & Booster Box prices, below-MSRP deals, TCGplayer vs. eBay spreads, 58 expansion set hubs, and community-verified serialized card trackers.';
+
+const FLAGSHIP_SET_LINKS: Array<{ code: string; label: string }> = [
+  { code: 'fin', label: 'Final Fantasy (FIN)' },
+  { code: 'ltr', label: 'Lord of the Rings (LTR)' },
+  { code: 'mh3', label: 'Modern Horizons 3 (MH3)' },
+  { code: 'blb', label: 'Bloomburrow (BLB)' },
+  { code: 'fdn', label: 'Foundations (FDN)' },
+  { code: 'pip', label: 'Fallout (PIP)' },
+  { code: 'tdm', label: 'Tarkir: Dragonstorm (TDM)' },
+  { code: 'cmm', label: 'Commander Masters (CMM)' },
+];
 
 export const metadata: Metadata = {
   title: {
@@ -59,9 +70,21 @@ export default async function HubHomePage() {
         '@type': 'WebSite',
         '@id': `${siteUrl}/#website`,
         name: SITE_BRAND_NAME,
-        alternateName: ['Serialized Card Tracker', 'Golden Chocobo Tracker'],
+        alternateName: [
+          'Serialized Card Tracker',
+          'Golden Chocobo Tracker',
+          'MTG Booster Box Price Tracker',
+        ],
         url: siteUrl,
         description: HUB_DESCRIPTION,
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${siteUrl}/boxes?type=all&q={search_term_string}`,
+          },
+          'query-input': 'required name=search_term_string',
+        },
       },
       {
         '@type': 'CollectionPage',
@@ -94,7 +117,7 @@ export default async function HubHomePage() {
         <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4 border-b border-chocobo-gold/20 pb-3.5 sm:pb-4">
           <div>
             <h1 className="font-display text-xl sm:text-3xl font-bold text-chocobo-gold">
-              Serialized Card Trackers
+              Serialized Card Trackers &amp; Sealed Market
             </h1>
             <p className="text-xs sm:text-sm text-chocobo-muted mt-1">
               Community-verified pull tracking, official grading census comparisons, and realized
@@ -131,6 +154,12 @@ export default async function HubHomePage() {
                 className="inline-flex items-center justify-center rounded-md bg-chocobo-gold px-3.5 py-2 text-xs font-bold text-chocobo-dark hover:bg-chocobo-gold/90 transition-colors whitespace-nowrap"
               >
                 Collector Boxes &rarr;
+              </Link>
+              <Link
+                href="/boxes/deals"
+                className="inline-flex items-center justify-center rounded-md border border-emerald-400/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
+              >
+                Live Deals
               </Link>
               {boxPulse && boxPulse.boosterBoxCount > 0 ? (
                 <Link
@@ -253,6 +282,25 @@ export default async function HubHomePage() {
               ) : null}
             </div>
           ) : null}
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-chocobo-gold/15 text-[11px]">
+            <span className="text-chocobo-muted font-medium mr-1">Popular Sets:</span>
+            {FLAGSHIP_SET_LINKS.map((s) => (
+              <Link
+                key={s.code}
+                href={`/boxes/sets/${s.code}`}
+                className="rounded-full border border-chocobo-gold/25 bg-chocobo-dark/75 px-2.5 py-0.5 text-chocobo-light/85 hover:border-chocobo-gold hover:text-chocobo-gold transition-colors"
+              >
+                {s.label}
+              </Link>
+            ))}
+            <Link
+              href="/boxes/sets"
+              className="ml-1 font-semibold text-chocobo-gold hover:underline"
+            >
+              All Sets →
+            </Link>
+          </div>
         </section>
 
         <HubDirectory trackers={trackerList} defaultTrackerSlug={DEFAULT_TRACKER_SLUG} />

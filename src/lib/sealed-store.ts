@@ -849,3 +849,245 @@ export async function getHubBoxMoversSummary(): Promise<HubBoxMoversSummary | nu
     return null;
   }
 }
+
+export interface SealedSetSummary {
+  setCode: string; // Uppercase Scryfall code, e.g. 'FIN'
+  setSlug: string; // Canonical lowercase URL slug, e.g. 'fin'
+  setName: string;
+  releaseDate: string | null;
+  isUniversesBeyond: boolean;
+  hasSerializedCards: boolean;
+  serializedNote: string | null;
+  trackerSlug: string | null;
+  trackerName: string | null;
+  skuCount: number;
+  collectorBox: SealedProductRecord | null;
+  boosterBox: SealedProductRecord | null;
+  giftBundle: SealedProductRecord | null;
+  collectorToBoosterRatio: number | null;
+  heroImageUrl: string | null;
+  lastSyncedAt: string | null;
+}
+
+export interface SealedSetDetail extends SealedSetSummary {
+  products: SealedProductRecord[];
+  flagshipProduct: SealedProductRecord | null;
+  flagshipChartPoints: SealedChartPoint[];
+  topHits: SealedTopHit[];
+  trackerProgress: TrackerProgressSummary | null;
+}
+
+function skuSortRank(p: SealedProductRecord): number {
+  const langPenalty = p.language === 'en' ? 0 : p.language === 'ja' ? 20 : 30;
+  const editionBonus = p.edition === 'standard' ? 0 : 1;
+  switch (p.productType) {
+    case 'collector_box':
+      return 1 + editionBonus + langPenalty;
+    case 'play_box':
+      return 4 + editionBonus + langPenalty;
+    case 'set_box':
+      return 5 + editionBonus + langPenalty;
+    case 'draft_box':
+      return 6 + editionBonus + langPenalty;
+    case 'gift_bundle':
+      return 8 + editionBonus + langPenalty;
+    case 'collector_case':
+      return 10 + editionBonus + langPenalty;
+    case 'omega_box':
+      return 13 + editionBonus + langPenalty;
+    case 'collector_pack':
+      return 15 + editionBonus + langPenalty;
+    default:
+      return 50;
+  }
+}
+
+function summarizeSetProducts(
+  setCodeUpper: string,
+  items: SealedProductRecord[]
+): SealedSetSummary {
+  const sorted = [...items].sort(
+    (a, b) => skuSortRank(a) - skuSortRank(b) || a.name.localeCompare(b.name)
+  );
+  const collectorBox =
+    sorted.find(
+      (p) => p.productType === 'collector_box' && p.language === 'en' && p.edition === 'standard'
+    ) ??
+    sorted.find((p) => p.productType === 'collector_box' && p.language === 'en') ??
+    sorted.find((p) => p.productType === 'collector_box') ??
+    null;
+
+  const boosterPriority: SealedProductType[] = ['play_box', 'set_box', 'draft_box'];
+  const boosterBox =
+    boosterPriority
+      .map((t) => sorted.find((p) => p.productType === t && p.language === 'en'))
+      .find((p): p is SealedProductRecord => Boolean(p)) ?? null;
+
+  const giftBundle =
+    sorted.find((p) => p.productType === 'gift_bundle' && p.language === 'en') ?? null;
+
+  const collectorPrice = collectorBox
+    ? (collectorBox.latestTcgMarketCents ?? collectorBox.latestEbayMarketCents)
+    : null;
+  const boosterPrice = boosterBox
+    ? (boosterBox.latestTcgMarketCents ?? boosterBox.latestEbayMarketCents)
+    : null;
+  const collectorToBoosterRatio =
+    collectorPrice && boosterPrice && boosterPrice > 0
+      ? Math.round((collectorPrice / boosterPrice) * 10) / 10
+      : null;
+
+  const flagship = collectorBox ?? boosterBox ?? giftBundle ?? sorted[0];
+  const releaseDates = sorted
+    .filter((p) => p.edition === 'standard' && p.releaseDate)
+    .map((p) => p.releaseDate!)
+    .sort((a, b) => a.localeCompare(b));
+  const releaseDate =
+    releaseDates[0] ?? flagship?.releaseDate ?? sorted.find((p) => p.releaseDate)?.releaseDate ?? null;
+
+  const serializedCarrier = sorted.find((p) => p.hasSerializedCards);
+  const trackerCarrier = sorted.find((p) => p.trackerSlug);
+  const latestSync = sorted
+    .map((p) => p.lastSyncedAt)
+    .filter((v): v is string => Boolean(v))
+    .sort((a, b) => b.localeCompare(a))[0] ?? null;
+
+  return {
+    setCode: setCodeUpper,
+    setSlug: setCodeUpper.toLowerCase(),
+    setName: flagship?.setName ?? sorted[0]?.setName ?? setCodeUpper,
+    releaseDate,
+    isUniversesBeyond: sorted.some((p) => p.isUniversesBeyond),
+    hasSerializedCards: Boolean(serializedCarrier),
+    serializedNote: serializedCarrier?.serializedNote ?? null,
+    trackerSlug: trackerCarrier?.trackerSlug ?? null,
+    trackerName: trackerCarrier?.trackerName ?? null,
+    skuCount: sorted.length,
+    collectorBox,
+    boosterBox,
+    giftBundle,
+    collectorToBoosterRatio,
+    heroImageUrl:
+      collectorBox?.imageUrl ??
+      boosterBox?.imageUrl ??
+      giftBundle?.imageUrl ??
+      sorted.find((p) => p.imageUrl)?.imageUrl ??
+      null,
+    lastSyncedAt: latestSync,
+  };
+}
+
+export async function listSealedSetsSummary(): Promise<SealedSetSummary[]> {
+  if (!hasDatabaseEnv()) return [];
+  const products = await listSealedProducts();
+  const byCode = new Map<string, SealedProductRecord[]>();
+  for (const p of products) {
+    const key = p.setCode.trim().toUpperCase();
+    if (!key) continue;
+    const arr = byCode.get(key) ?? [];
+    arr.push(p);
+    byCode.set(key, arr);
+  }
+
+  return Array.from(byCode.entries())
+    .map(([code, items]) => summarizeSetProducts(code, items))
+    .sort(
+      (a, b) =>
+        (b.releaseDate ?? '').localeCompare(a.releaseDate ?? '') ||
+        a.setName.localeCompare(b.setName)
+    );
+}
+
+export async function getSealedSetByCode(rawCode: string): Promise<SealedSetDetail | null> {
+  if (!hasDatabaseEnv()) return null;
+  const cleanCode = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,8}$/.test(cleanCode)) return null;
+
+  const db = getDb();
+  const [rows, trackerRows] = await Promise.all([
+    db.select().from(sealedProducts).where(eq(sealedProducts.setCode, cleanCode)),
+    db.select({ id: trackers.id, slug: trackers.slug, name: trackers.name }).from(trackers),
+  ]);
+
+  const activeRows = rows.filter((r) => r.isActive);
+  if (activeRows.length === 0) return null;
+
+  const trackerMap = new Map(trackerRows.map((t) => [t.id, { slug: t.slug, name: t.name }]));
+  const rawProducts = activeRows.map((r) => mapProductRow(r, trackerMap));
+
+  const snapRows = await db
+    .select()
+    .from(sealedPriceSnapshots)
+    .where(
+      inArray(
+        sealedPriceSnapshots.productId,
+        rawProducts.map((p) => p.id)
+      )
+    )
+    .orderBy(asc(sealedPriceSnapshots.snapshotDate));
+
+  const snapsByProd = new Map<string, Array<typeof sealedPriceSnapshots.$inferSelect>>();
+  for (const s of snapRows) {
+    const arr = snapsByProd.get(s.productId) ?? [];
+    arr.push(s);
+    snapsByProd.set(s.productId, arr);
+  }
+
+  const enriched = rawProducts
+    .map((p) => {
+      const pSnaps = snapsByProd.get(p.id) ?? [];
+      const tcg = pSnaps
+        .filter((s) => s.source === 'tcgplayer')
+        .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+      const pc = pSnaps
+        .filter((s) => s.source === 'pricecharting')
+        .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
+      const primary = tcg.length > 0 ? tcg : pc;
+      const filterOpts = { releaseDate: p.releaseDate };
+      return {
+        ...p,
+        change1yPct: computeOneYearChangePct(primary, filterOpts),
+        sparklineCents: downsampleSparkline(primary, 14, 90, filterOpts),
+      };
+    })
+    .sort((a, b) => skuSortRank(a) - skuSortRank(b) || a.name.localeCompare(b.name));
+
+  const summary = summarizeSetProducts(cleanCode, enriched);
+  const flagshipProduct =
+    summary.collectorBox ?? summary.boosterBox ?? summary.giftBundle ?? enriched[0] ?? null;
+  const flagshipChartPoints = flagshipProduct
+    ? mergeSnapshotsToChartPoints(snapsByProd.get(flagshipProduct.id) ?? [])
+    : [];
+
+  // Deduplicate top hits across set SKUs (preferring Collector Box -> Booster Box)
+  const hitByKey = new Map<string, SealedTopHit>();
+  for (const p of enriched) {
+    for (const hit of p.topHitsJson) {
+      if (!hit || !hit.name || hit.marketCents <= 0) continue;
+      const key = hit.tcgplayerProductId
+        ? `id:${hit.tcgplayerProductId}`
+        : `name:${hit.name.toLowerCase()}`;
+      const existing = hitByKey.get(key);
+      if (!existing || hit.marketCents > existing.marketCents) {
+        hitByKey.set(key, hit);
+      }
+    }
+  }
+  const topHits = Array.from(hitByKey.values())
+    .sort((a, b) => b.marketCents - a.marketCents)
+    .slice(0, 6);
+
+  const trackerCarrier = enriched.find((p) => p.trackerId);
+  const { trackerProgress } = trackerCarrier?.trackerId
+    ? await fetchTrackerMilestonesAndProgress(trackerCarrier.trackerId)
+    : { trackerProgress: null };
+
+  return {
+    ...summary,
+    products: enriched,
+    flagshipProduct,
+    flagshipChartPoints,
+    topHits,
+    trackerProgress,
+  };
+}

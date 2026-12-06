@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import { toggleStarredBox, useIsBoxStarred } from '@/lib/my-boxes-store';
 import {
   computeLiquidityInfo,
@@ -416,10 +417,14 @@ export default function BoxHeroPriceSuite({
             Buy (Paid):
           </span>
           {tcgUrl ? (
-            <a
+            <TrackedAffiliateLink
               href={tcgUrl}
-              target="_blank"
-              rel="noopener noreferrer sponsored"
+              merchant="tcgplayer"
+              placement="box-hero"
+              slug={product.slug}
+              setCode={product.setCode}
+              productType={product.productType}
+              priceCents={tcgBuyAnchorCents}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full neon-pill-ember px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-95 tabular-nums"
             >
               <span>TCGplayer</span>
@@ -431,12 +436,16 @@ export default function BoxHeroPriceSuite({
                 </span>
               ) : null}
               <span aria-hidden="true">→</span>
-            </a>
+            </TrackedAffiliateLink>
           ) : null}
-          <a
+          <TrackedAffiliateLink
             href={ebayUrl}
-            target="_blank"
-            rel="noopener noreferrer sponsored"
+            merchant="ebay"
+            placement="box-hero"
+            slug={product.slug}
+            setCode={product.setCode}
+            productType={product.productType}
+            priceCents={product.latestEbayMarketCents}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors tabular-nums"
           >
             <span>eBay</span>
@@ -446,16 +455,19 @@ export default function BoxHeroPriceSuite({
               </span>
             ) : null}
             <span aria-hidden="true">→</span>
-          </a>
-          <a
+          </TrackedAffiliateLink>
+          <TrackedAffiliateLink
             href={amazonUrl}
-            target="_blank"
-            rel="noopener noreferrer sponsored"
+            merchant="amazon"
+            placement="box-hero"
+            slug={product.slug}
+            setCode={product.setCode}
+            productType={product.productType}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-white/25 transition-colors"
           >
             <span>Amazon</span>
             <span aria-hidden="true">→</span>
-          </a>
+          </TrackedAffiliateLink>
           <Link
             href={compareHref}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors"

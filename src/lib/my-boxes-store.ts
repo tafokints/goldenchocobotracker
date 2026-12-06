@@ -18,6 +18,8 @@ export interface MyBoxEntry {
   qty: number;
   /** Optional acquisition price per unit in USD cents */
   costCents: number | null;
+  /** Optional target buy-below alert threshold in USD cents (local browser alert) */
+  targetBuyCents?: number | null;
   addedAt: string;
 }
 
@@ -46,13 +48,19 @@ function sanitizeEntries(raw: unknown): MyBoxEntry[] {
         ? Math.min(100_000_000, Math.round(rawCost))
         : null;
 
+    const rawTarget = rec.targetBuyCents;
+    const targetBuyCents =
+      typeof rawTarget === 'number' && Number.isFinite(rawTarget) && rawTarget > 0
+        ? Math.min(100_000_000, Math.round(rawTarget))
+        : null;
+
     const addedAt =
       typeof rec.addedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rec.addedAt)
         ? rec.addedAt.slice(0, 10)
         : new Date().toISOString().slice(0, 10);
 
     seen.add(slug);
-    clean.push({ slug, qty, costCents, addedAt });
+    clean.push({ slug, qty, costCents, targetBuyCents, addedAt });
     if (clean.length >= MAX_BAG_ITEMS) break;
   }
 
@@ -145,7 +153,7 @@ export function toggleStarredBox(slug: string): boolean {
 
 export function upsertMyBoxEntry(
   slug: string,
-  patch: { qty?: number; costCents?: number | null }
+  patch: { qty?: number; costCents?: number | null; targetBuyCents?: number | null }
 ): void {
   const current = readMyBoxesSnapshot();
   const idx = current.findIndex((item) => item.slug === slug);
@@ -158,6 +166,12 @@ export function upsertMyBoxEntry(
         costCents:
           patch.costCents !== undefined && patch.costCents !== null && patch.costCents > 0
             ? Math.round(patch.costCents)
+            : null,
+        targetBuyCents:
+          patch.targetBuyCents !== undefined &&
+          patch.targetBuyCents !== null &&
+          patch.targetBuyCents > 0
+            ? Math.round(patch.targetBuyCents)
             : null,
         addedAt: new Date().toISOString().slice(0, 10),
       },
@@ -176,6 +190,14 @@ export function upsertMyBoxEntry(
       ? {
           costCents:
             patch.costCents !== null && patch.costCents > 0 ? Math.round(patch.costCents) : null,
+        }
+      : {}),
+    ...(patch.targetBuyCents !== undefined
+      ? {
+          targetBuyCents:
+            patch.targetBuyCents !== null && patch.targetBuyCents > 0
+              ? Math.round(patch.targetBuyCents)
+              : null,
         }
       : {}),
   };
@@ -203,6 +225,7 @@ export function importMyBoxesEntries(incoming: MyBoxEntry[], merge = true): void
         ...existing,
         qty: item.qty,
         costCents: item.costCents ?? existing.costCents,
+        targetBuyCents: item.targetBuyCents ?? existing.targetBuyCents ?? null,
       });
     } else {
       bySlug.set(item.slug, item);
@@ -231,7 +254,7 @@ export function useIsBoxStarred(slug: string): boolean {
 export const MAX_SHARE_BAG_ITEMS = 50;
 
 /**
- * Compact URL parameter codec: `slug:qty:costCents,slug2:qty`
+ * Compact URL parameter codec: `slug:qty:costCents[:targetBuyCents],slug2:qty`
  */
 export function encodeBagParam(
   entries: MyBoxEntry[],
@@ -242,7 +265,13 @@ export function encodeBagParam(
     .slice(0, MAX_SHARE_BAG_ITEMS)
     .map((e) => {
       const base = `${e.slug}:${e.qty}`;
-      return includeCost && e.costCents && e.costCents > 0 ? `${base}:${e.costCents}` : base;
+      const costPart = includeCost && e.costCents && e.costCents > 0 ? String(e.costCents) : '';
+      const targetPart =
+        e.targetBuyCents && e.targetBuyCents > 0 ? String(e.targetBuyCents) : '';
+      if (targetPart) {
+        return `${base}:${costPart}:${targetPart}`;
+      }
+      return costPart ? `${base}:${costPart}` : base;
     })
     .join(',');
 }
@@ -254,19 +283,73 @@ export function decodeBagParam(raw: string | null | undefined): MyBoxEntry[] {
   const parsed: unknown[] = [];
 
   for (const part of parts) {
-    const [slug, qtyStr, costStr] = part.trim().split(':');
+    const [slug, qtyStr, costStr, targetStr] = part.trim().split(':');
     if (!slug) continue;
     const qty = qtyStr !== undefined && qtyStr !== '' ? Number(qtyStr) : 1;
     const cost = costStr !== undefined && costStr !== '' ? Number(costStr) : null;
+    const target = targetStr !== undefined && targetStr !== '' ? Number(targetStr) : null;
     parsed.push({
       slug,
       qty: Number.isFinite(qty) ? qty : 1,
       costCents: cost !== null && Number.isFinite(cost) && cost > 0 ? Math.round(cost) : null,
+      targetBuyCents:
+        target !== null && Number.isFinite(target) && target > 0 ? Math.round(target) : null,
       addedAt: today,
     });
   }
 
   return sanitizeEntries(parsed);
+}
+
+export interface TriggeredTargetBuyAlert {
+  slug: string;
+  targetBuyCents: number;
+  bestLiveCents: number;
+  venue: 'tcg_low' | 'tcg_market' | 'ebay';
+  savingsBelowTargetCents: number;
+}
+
+export function evaluateTargetBuyAlerts(
+  entries: MyBoxEntry[],
+  productBySlug: Map<
+    string,
+    Pick<
+      SealedProductRecord,
+      'latestTcgLowCents' | 'latestTcgMarketCents' | 'latestEbayMarketCents'
+    >
+  >
+): TriggeredTargetBuyAlert[] {
+  const hits: TriggeredTargetBuyAlert[] = [];
+  for (const entry of entries) {
+    if (!entry.targetBuyCents || entry.targetBuyCents <= 0) continue;
+    const prod = productBySlug.get(entry.slug);
+    if (!prod) continue;
+
+    const candidates: Array<{ cents: number; venue: 'tcg_low' | 'tcg_market' | 'ebay' }> = [];
+    if (prod.latestTcgLowCents && prod.latestTcgLowCents > 0) {
+      candidates.push({ cents: prod.latestTcgLowCents, venue: 'tcg_low' });
+    }
+    if (prod.latestTcgMarketCents && prod.latestTcgMarketCents > 0) {
+      candidates.push({ cents: prod.latestTcgMarketCents, venue: 'tcg_market' });
+    }
+    if (prod.latestEbayMarketCents && prod.latestEbayMarketCents > 0) {
+      candidates.push({ cents: prod.latestEbayMarketCents, venue: 'ebay' });
+    }
+    if (candidates.length === 0) continue;
+
+    candidates.sort((a, b) => a.cents - b.cents);
+    const best = candidates[0];
+    if (best.cents <= entry.targetBuyCents) {
+      hits.push({
+        slug: entry.slug,
+        targetBuyCents: entry.targetBuyCents,
+        bestLiveCents: best.cents,
+        venue: best.venue,
+        savingsBelowTargetCents: entry.targetBuyCents - best.cents,
+      });
+    }
+  }
+  return hits;
 }
 
 export interface MyBoxesTotals {

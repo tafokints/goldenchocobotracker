@@ -12,6 +12,8 @@ const BYPASS_PREFIXES = [
   '/api',
   '/admin',
   '/boxes',
+  '/partners',
+  '/llms.txt',
   '/icons',
   '/images',
   '/privacy',
@@ -34,8 +36,10 @@ export const RESERVED_TRACKER_SLUGS = new Set([
   'hub',
   'icons',
   'images',
+  'llms.txt',
   'manifest.json',
   'methodology',
+  'partners',
   'privacy',
   'robots.txt',
   'sitemap.xml',
@@ -354,7 +358,7 @@ export const consignmentInquirySchema = z.object({
     .optional(),
   serialNumber: z.coerce.number().int().min(1).max(100_000).optional().nullable(),
   inquiryType: z
-    .enum(['sell_consign', 'grading_concierge', 'insurance_dossier'])
+    .enum(['sell_consign', 'grading_concierge', 'insurance_dossier', 'sponsor_inquiry'])
     .default('sell_consign'),
   cardCondition: z.string().trim().min(2).max(80).default('Ungraded / Raw'),
   estimatedValueBand: z.string().trim().max(60).optional(),

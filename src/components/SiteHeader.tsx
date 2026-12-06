@@ -27,6 +27,7 @@ export interface SiteHeaderProps {
 const DEFAULT_NAV_ITEMS: SiteNavItem[] = [
   { href: '/', label: 'All Trackers', matchExact: true },
   { href: '/boxes', label: 'Boxes' },
+  { href: '/boxes/deals', label: 'Deals' },
   { href: '/golden-chocobo', label: 'Golden Chocobo' },
   { href: '/methodology', label: 'Methodology' },
 ];
@@ -65,6 +66,9 @@ export default function SiteHeader({
   const isNavItemActive = (item: SiteNavItem) => {
     if (item.href === '/') {
       return pathname === '/';
+    }
+    if (item.href === '/boxes' && pathname.startsWith('/boxes/deals')) {
+      return false;
     }
     if (item.matchExact) {
       return pathname === item.href || pathname.startsWith(`${item.href}/card/`);

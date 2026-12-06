@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     url: `${getSiteUrl()}/boxes/compare`,
     images: [
       {
-        url: '/api/og?view=hub',
+        url: '/api/og?view=boxes',
         width: 1200,
         height: 630,
         alt: `Compare MTG Sealed Booster Boxes | ${SITE_BRAND_NAME}`,
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
     title: `Compare MTG Sealed Booster Boxes | ${SITE_BRAND_NAME}`,
     description:
       'Side-by-side price history, % return, per-pack cost, and dual-source comps for MTG sealed boxes.',
-    images: ['/api/og?view=hub'],
+    images: ['/api/og?view=boxes'],
   },
 };
 

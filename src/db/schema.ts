@@ -21,7 +21,8 @@ import type { PullChannel } from '@/lib/types';
 export type ConsignmentInquiryType =
   | 'sell_consign'
   | 'grading_concierge'
-  | 'insurance_dossier';
+  | 'insurance_dossier'
+  | 'sponsor_inquiry';
 
 export type ConsignmentInquiryStatus = 'new' | 'contacted' | 'referred' | 'closed';
 

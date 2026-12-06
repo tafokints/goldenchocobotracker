@@ -1,11 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import CollectorBoxIndexChart from '@/components/CollectorBoxIndexChart';
 import MyBoxesPanel from '@/components/MyBoxesPanel';
 import SealedBoxesDirectory from '@/components/SealedBoxesDirectory';
 import SealedYearlyPerformance from '@/components/SealedYearlyPerformance';
-import { decodeBagParam, useMyBoxesEntries, type MyBoxEntry } from '@/lib/my-boxes-store';
+import {
+  decodeBagParam,
+  evaluateTargetBuyAlerts,
+  useMyBoxesEntries,
+  type MyBoxEntry,
+} from '@/lib/my-boxes-store';
 import type {
   CalendarYearPerformance,
   CollectorBoxIndexPoint,
@@ -31,6 +36,11 @@ export default function BoxesWorkspace({
   const [activeTab, setActiveTab] = useState<BoxesViewTab>('directory');
   const [sharedBag, setSharedBag] = useState<MyBoxEntry[] | null>(null);
   const myBoxes = useMyBoxesEntries();
+  const productBySlug = useMemo(() => new Map(products.map((p) => [p.slug, p])), [products]);
+  const triggeredAlerts = useMemo(
+    () => evaluateTargetBuyAlerts(myBoxes, productBySlug),
+    [myBoxes, productBySlug]
+  );
 
   useEffect(() => {
     const syncFromUrl = () => {
@@ -157,6 +167,14 @@ export default function BoxesWorkspace({
                 }`}
               >
                 {myBoxes.length}
+              </span>
+            ) : null}
+            {triggeredAlerts.length > 0 ? (
+              <span
+                title={`${triggeredAlerts.length} target buy price ${triggeredAlerts.length === 1 ? 'alert' : 'alerts'} triggered`}
+                className="rounded-full border border-emerald-300/60 bg-emerald-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200 tabular-nums"
+              >
+                {triggeredAlerts.length} Hit
               </span>
             ) : null}
           </button>

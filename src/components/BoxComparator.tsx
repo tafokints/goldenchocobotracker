@@ -14,8 +14,10 @@ import {
   YAxis,
 } from 'recharts';
 import { buildEbayAffiliateSearchUrl } from '@/lib/affiliate';
+import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import {
   buildTcgplayerAffiliateProductUrl,
+  buildTcgplayerAffiliateSearchUrl,
   computeAthDrawdownPct,
   computeMsrpMultiple,
   formatCentsUsd,
@@ -744,32 +746,40 @@ export default function BoxComparator({
                   </td>
                   {initialProducts.map((p) => {
                     const tcgUrl = p.tcgplayerProductId
-                      ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId)
-                      : null;
+                      ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId, {
+                          subId1: 'compare',
+                        })
+                      : buildTcgplayerAffiliateSearchUrl(p.name, { subId1: 'compare' });
                     const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${p.name}`, {
                       customId: `cmp-${p.slug.slice(0, 56)}`,
                     });
                     return (
                       <td key={p.slug} className="px-4 py-3">
                         <div className="flex flex-wrap gap-2">
-                          {tcgUrl && (
-                            <a
-                              href={tcgUrl}
-                              target="_blank"
-                              rel="noopener noreferrer sponsored"
-                              className="inline-flex items-center rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold transition-opacity hover:opacity-95"
-                            >
-                              TCGplayer ↗
-                            </a>
-                          )}
-                          <a
+                          <TrackedAffiliateLink
+                            href={tcgUrl}
+                            merchant="tcgplayer"
+                            placement="compare"
+                            slug={p.slug}
+                            setCode={p.setCode}
+                            productType={p.productType}
+                            priceCents={p.latestTcgLowCents ?? p.latestTcgMarketCents}
+                            className="inline-flex items-center rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold transition-opacity hover:opacity-95"
+                          >
+                            TCGplayer ↗
+                          </TrackedAffiliateLink>
+                          <TrackedAffiliateLink
                             href={ebayUrl}
-                            target="_blank"
-                            rel="noopener noreferrer sponsored"
+                            merchant="ebay"
+                            placement="compare"
+                            slug={p.slug}
+                            setCode={p.setCode}
+                            productType={p.productType}
+                            priceCents={p.latestEbayMarketCents}
                             className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
                           >
                             eBay ↗
-                          </a>
+                          </TrackedAffiliateLink>
                         </div>
                       </td>
                     );

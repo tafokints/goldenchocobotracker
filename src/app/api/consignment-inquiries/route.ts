@@ -60,21 +60,34 @@ export async function POST(request: NextRequest) {
   }
 
   const db = getDb();
-  const [tracker] = await db
-    .select({ id: trackers.id, name: trackers.name, slug: trackers.slug })
-    .from(trackers)
-    .where(and(eq(trackers.slug, data.trackerSlug), eq(trackers.isPublished, true)))
-    .limit(1);
+  let resolvedTrackerId: string | null = null;
+  let resolvedTrackerSlug = data.trackerSlug;
+  let resolvedTrackerName = '';
 
-  if (!tracker) {
-    return NextResponse.json({ error: 'Selected tracker was not found.' }, { status: 404 });
+  if (data.trackerSlug === 'boxes') {
+    resolvedTrackerName = 'MTG Sealed Boxes & Cases';
+  } else if (data.trackerSlug === 'partners') {
+    resolvedTrackerName = 'Sponsorship & Brand Partnerships';
+  } else {
+    const [tracker] = await db
+      .select({ id: trackers.id, name: trackers.name, slug: trackers.slug })
+      .from(trackers)
+      .where(and(eq(trackers.slug, data.trackerSlug), eq(trackers.isPublished, true)))
+      .limit(1);
+
+    if (!tracker) {
+      return NextResponse.json({ error: 'Selected tracker was not found.' }, { status: 404 });
+    }
+    resolvedTrackerId = tracker.id;
+    resolvedTrackerSlug = tracker.slug;
+    resolvedTrackerName = tracker.name;
   }
 
   const [created] = await db
     .insert(consignmentInquiries)
     .values({
-      trackerId: tracker.id,
-      trackerSlug: tracker.slug,
+      trackerId: resolvedTrackerId,
+      trackerSlug: resolvedTrackerSlug,
       seriesSlug: data.seriesSlug?.trim() || null,
       serialNumber: data.serialNumber ?? null,
       inquiryType: data.inquiryType,
@@ -91,8 +104,8 @@ export async function POST(request: NextRequest) {
   // Fire-and-forget private admin webhook notification (never exposes email publicly)
   await notifyDiscordConsignmentInquiry({
     inquiryId: created.id,
-    trackerName: tracker.name,
-    trackerSlug: tracker.slug,
+    trackerName: resolvedTrackerName,
+    trackerSlug: resolvedTrackerSlug,
     serialNumber: created.serialNumber,
     inquiryType: created.inquiryType,
     cardCondition: created.cardCondition,
