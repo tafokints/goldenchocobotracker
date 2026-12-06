@@ -253,8 +253,8 @@ export default function MethodologyPage() {
         </section>
 
         <section className="space-y-3">
-          <h2 className="font-display text-lg font-semibold text-chocobo-gold">
-            7. Sealed Booster Box Pricing, Indices &amp; Collector-Era Scope
+          <h2 className="font-display text-lg font-bold text-chocobo-gold">
+            5. Sealed Booster Box Pricing, Indices &amp; Collector-Era Scope
           </h2>
           <p className="text-sm text-chocobo-light/90 leading-relaxed">
             Our{' '}
@@ -267,9 +267,9 @@ export default function MethodologyPage() {
             Packs. All prices are reported in <strong>USD</strong> (pre-tax) from daily TCGplayer
             Market &amp; TCG Low snapshots (via TCGCSV) alongside realized eBay sold comps and
             volume (via PriceCharting). Pre-release presale prices are excluded from post-launch
-            ATH/ATL, movers, and our chain-linked equal-weighted Base-100 Market Index, and trailing
-            7D/30D/90D/1Y deltas enforce strict backward staleness windows rather than interpolating
-            across missing dates.
+            ATH/ATL, movers, and our chain-linked equal-weighted Base-100 Market Index (with 45-day
+            constituent staleness expiry), while trailing 7D/30D/90D/1Y deltas use bounded snapshot
+            matching windows rather than interpolating across unrecorded months.
           </p>
         </section>
 

@@ -75,6 +75,12 @@ export default function SiteFooter({
               Boxes
             </Link>
             <Link
+              href="/boxes/sets"
+              className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
+            >
+              Box Sets
+            </Link>
+            <Link
               href="/boxes/deals"
               className="py-1.5 px-1 sm:py-0.5 sm:px-0 hover:text-chocobo-gold transition-colors"
             >

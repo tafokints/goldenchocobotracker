@@ -210,5 +210,48 @@ describe('my-boxes-store', () => {
       venue: 'tcg_low',
       savingsBelowTargetCents: 500,
     });
+
+    // Privacy mode (`includeCost: false`) also strips targetBuyCents from shared ?bag= URLs
+    expect(encodeBagParam(entries, { includeCost: false })).toBe(
+      'final-fantasy-collector-booster-box:1'
+    );
+
+    // Trailing TCG Market below active TCG Low ask must NOT trigger a phantom buy alert
+    const illiquidCase = makeMockProduct({
+      slug: 'cmm-case',
+      productType: 'collector_case',
+      latestTcgMarketCents: 210000, // stale historical print
+      latestTcgLowCents: 280000, // lowest live ask is $2,800
+      latestEbayMarketCents: null,
+    });
+    expect(
+      evaluateTargetBuyAlerts(
+        [{ slug: 'cmm-case', qty: 1, costCents: null, targetBuyCents: 240000, addedAt: '2026-12-01' }],
+        new Map([['cmm-case', illiquidCase]])
+      )
+    ).toHaveLength(0);
+
+    // CSV round-trips Target Alert (USD) and aggregates duplicate multi-lot rows
+    const csvWithTarget = formatMyBoxesCsv(
+      [{ slug: fin.slug, qty: 2, costCents: 40000, targetBuyCents: 47000, addedAt: '2026-12-01' }],
+      new Map([[fin.slug, fin]])
+    );
+    expect(parseMyBoxesCsv(csvWithTarget, [fin])[0]).toMatchObject({
+      slug: fin.slug,
+      qty: 2,
+      costCents: 40000,
+      targetBuyCents: 47000,
+    });
+
+    const multiLotCsv = [
+      'Product Name,Quantity,Average Cost Paid',
+      'Final Fantasy Collector Booster Box,2,400.00',
+      'Final Fantasy Collector Booster Box,3,500.00',
+    ].join('\n');
+    expect(parseMyBoxesCsv(multiLotCsv, [fin])[0]).toMatchObject({
+      slug: fin.slug,
+      qty: 5,
+      costCents: 46000, // weighted avg: (2*400 + 3*500) / 5 = $460.00
+    });
   });
 });

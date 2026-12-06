@@ -94,8 +94,10 @@ export default function MyBoxesPanel({
     const queryName = prod?.name ?? slug.replace(/-/g, ' ');
     const suffix =
       prod && (prod.productType === 'collector_box' || isBoosterBoxType(prod.productType))
-        ? ' -empty -case'
-        : '';
+        ? ' -empty -case -pack'
+        : prod?.productType === 'gift_bundle'
+          ? ' -empty -case'
+          : '';
     const tcgHref = prod?.tcgplayerProductId
       ? buildTcgplayerAffiliateProductUrl(prod.tcgplayerProductId, { subId1: 'my-boxes' })
       : buildTcgplayerAffiliateSearchUrl(queryName, { subId1: 'my-boxes' });
@@ -203,6 +205,17 @@ export default function MyBoxesPanel({
 
   const positiveGain = (totals.unrealizedGainCents ?? 0) > 0;
   const negativeGain = (totals.unrealizedGainCents ?? 0) < 0;
+
+  const portfolioNotesSummary = useMemo(() => {
+    const owned = activeEntries.filter((e) => e.qty > 0);
+    if (owned.length === 0) return '';
+    const summaryLines = owned.slice(0, 12).map((e) => {
+      const p = productBySlug.get(e.slug);
+      return `${e.qty}x ${p?.name ?? e.slug}`;
+    });
+    if (owned.length > 12) summaryLines.push(`+${owned.length - 12} more SKUs`);
+    return `Portfolio summary (${totals.totalUnits} units, est. ${formatCentsUsd(totals.totalMarketCents)} USD market):\n${summaryLines.join('\n')}`;
+  }, [activeEntries, productBySlug, totals.totalMarketCents, totals.totalUnits]);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -494,6 +507,13 @@ export default function MyBoxesPanel({
         </section>
       ) : (
         <>
+          <aside
+            aria-label="Affiliate disclosure"
+            className="neon-recessed rounded-xl px-3.5 py-2 text-[11px] text-chocobo-muted"
+          >
+            {disclosureShort}
+          </aside>
+
           {/* Live Target Price Alert Banner */}
           {triggeredAlerts.length > 0 ? (
             <section className="neon-bento rounded-2xl border border-emerald-400/45 bg-emerald-500/10 p-4 space-y-2.5">
@@ -543,13 +563,6 @@ export default function MyBoxesPanel({
               </div>
             </section>
           ) : null}
-
-          <aside
-            aria-label="Affiliate disclosure"
-            className="neon-recessed rounded-xl px-3.5 py-2 text-[11px] text-chocobo-muted"
-          >
-            {disclosureShort}
-          </aside>
 
           {/* Desktop Table */}
           <section className="neon-bento hidden md:block overflow-x-auto rounded-2xl">
@@ -907,6 +920,9 @@ export default function MyBoxesPanel({
                             }
                           }}
                           onBlur={(e) => commitQtyDraft(entry.slug, e.target.value, entry.qty)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
                           className="neon-recessed w-full rounded-xl px-2.5 py-2 text-base text-white tabular-nums focus:border-chocobo-gold focus:outline-none"
                         />
                       </label>
@@ -925,6 +941,9 @@ export default function MyBoxesPanel({
                             setDraftDollarsBySlug((prev) => ({ ...prev, [entry.slug]: val }));
                           }}
                           onBlur={(e) => commitCostDraft(entry.slug, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
                           className="neon-recessed w-full rounded-xl px-2.5 py-2 text-base text-white placeholder:text-chocobo-muted/50 tabular-nums focus:border-chocobo-gold focus:outline-none"
                         />
                       </label>
@@ -943,6 +962,9 @@ export default function MyBoxesPanel({
                             setDraftTargetBySlug((prev) => ({ ...prev, [entry.slug]: val }));
                           }}
                           onBlur={(e) => commitTargetDraft(entry.slug, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
                           className={`neon-recessed w-full rounded-xl px-2.5 py-2 text-base placeholder:text-chocobo-muted/50 tabular-nums focus:outline-none ${
                             hitAlert
                               ? 'border-emerald-400/60 text-emerald-300 font-semibold'
@@ -951,7 +973,30 @@ export default function MyBoxesPanel({
                         />
                       </label>
                     </div>
-                  ) : null}
+                  ) : (
+                    <div className="neon-recessed grid grid-cols-3 gap-2 rounded-xl px-3 py-2 text-xs tabular-nums">
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-chocobo-muted">Qty</div>
+                        <div className="font-semibold text-white">{entry.qty}</div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-chocobo-muted">
+                          Paid / Unit
+                        </div>
+                        <div className="font-semibold text-white/85">
+                          {entry.costCents ? formatCentsUsd(entry.costCents) : '—'}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono text-[10px] uppercase text-chocobo-muted">
+                          Alert ≤ $
+                        </div>
+                        <div className="font-semibold text-emerald-300/90">
+                          {entry.targetBuyCents ? formatCentsUsd(entry.targetBuyCents) : '—'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-3 gap-2 border-t border-white/[0.07] pt-2.5 text-xs">
                     <div>
@@ -1059,11 +1104,19 @@ export default function MyBoxesPanel({
               </div>
               <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
                 Liquidating $1,500+ in factory-sealed Collector Boxes or Cases? Compare confidential
-                cash buyout and low-fee consignment quotes against ~13% marketplace seller fees (est.{' '}
-                <span className="font-mono font-semibold text-white">
-                  {formatCentsUsd(totals.totalNetSellerCents)}
-                </span>{' '}
-                net on your current bag).
+                cash buyout and low-fee consignment quotes against ~13% marketplace seller fees
+                {totals.totalNetSellerCents > 0 ? (
+                  <>
+                    {' '}
+                    (est.{' '}
+                    <span className="font-mono font-semibold text-white">
+                      {formatCentsUsd(totals.totalNetSellerCents)}
+                    </span>{' '}
+                    net on your {totals.totalUnits}-unit bag).
+                  </>
+                ) : (
+                  ' — set Qty > 0 above to prefill your exact sealed position.'
+                )}
               </p>
             </div>
             <div className="shrink-0">
@@ -1072,12 +1125,19 @@ export default function MyBoxesPanel({
                 trackerName="MTG Sealed Box & Case Portfolio"
                 defaultCondition="Factory Sealed Boxes (Clean Shrinkwrap)"
                 defaultValueBand={
-                  totals.totalMarketCents >= 1500_000
-                    ? '$15,000 – $50,000'
-                    : totals.totalMarketCents >= 500_000
-                      ? '$5,000 – $15,000'
-                      : '$1,500 – $5,000'
+                  totals.totalMarketCents >= 15_000_000
+                    ? '$150,000+'
+                    : totals.totalMarketCents >= 5_000_000
+                      ? '$50,000 – $150,000'
+                      : totals.totalMarketCents >= 1_500_000
+                        ? '$15,000 – $50,000'
+                        : totals.totalMarketCents >= 500_000
+                          ? '$5,000 – $15,000'
+                          : totals.totalMarketCents > 0
+                            ? 'Under $5,000'
+                            : '$1,500 – $5,000'
                 }
+                defaultNotes={portfolioNotesSummary || undefined}
                 buttonLabel="Request Sealed Buyout Quotes →"
                 buttonClassName="inline-flex min-h-[40px] items-center justify-center rounded-full neon-pill-ember px-4 py-2 text-xs font-semibold hover:opacity-95 cursor-pointer"
               />

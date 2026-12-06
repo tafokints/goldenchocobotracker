@@ -15,6 +15,7 @@ export interface ConsignmentQuoteButtonProps {
   defaultCondition?: string;
   defaultValueBand?: string;
   defaultInquiryType?: ConsignmentInquiryType;
+  defaultNotes?: string;
   buttonLabel?: string;
   buttonClassName?: string;
   turnstileSiteKey?: string;
@@ -94,6 +95,7 @@ export default function ConsignmentQuoteButton({
   defaultCondition = 'Ungraded / Raw',
   defaultValueBand,
   defaultInquiryType = 'sell_consign',
+  defaultNotes,
   buttonLabel = 'Get Confidential Quotes →',
   buttonClassName,
   turnstileSiteKey,
@@ -115,7 +117,7 @@ export default function ConsignmentQuoteButton({
   );
   const [contactEmail, setContactEmail] = useState('');
   const [contactHandle, setContactHandle] = useState('');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(defaultNotes ?? '');
   const [website, setWebsite] = useState(''); // honeypot
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
@@ -215,6 +217,9 @@ export default function ConsignmentQuoteButton({
           setError(null);
           setSubmittedMessage(null);
           setTurnstileToken('');
+          if (defaultNotes && !notes.trim()) {
+            setNotes(defaultNotes);
+          }
           setOpen(true);
           track('consignment_open', {
             tracker: trackerSlug,

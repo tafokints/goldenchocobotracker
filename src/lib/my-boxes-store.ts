@@ -267,7 +267,7 @@ export function encodeBagParam(
       const base = `${e.slug}:${e.qty}`;
       const costPart = includeCost && e.costCents && e.costCents > 0 ? String(e.costCents) : '';
       const targetPart =
-        e.targetBuyCents && e.targetBuyCents > 0 ? String(e.targetBuyCents) : '';
+        includeCost && e.targetBuyCents && e.targetBuyCents > 0 ? String(e.targetBuyCents) : '';
       if (targetPart) {
         return `${base}:${costPart}:${targetPart}`;
       }
@@ -316,7 +316,7 @@ export function evaluateTargetBuyAlerts(
     Pick<
       SealedProductRecord,
       'latestTcgLowCents' | 'latestTcgMarketCents' | 'latestEbayMarketCents'
-    >
+    > & { latestSalesVolume?: number | null }
   >
 ): TriggeredTargetBuyAlert[] {
   const hits: TriggeredTargetBuyAlert[] = [];
@@ -326,13 +326,22 @@ export function evaluateTargetBuyAlerts(
     if (!prod) continue;
 
     const candidates: Array<{ cents: number; venue: 'tcg_low' | 'tcg_market' | 'ebay' }> = [];
+    // Active TCGplayer buyable floor is `latestTcgLowCents`; only fall back to `latestTcgMarketCents`
+    // when `latestTcgLowCents` is absent so stale Market < Low never fires a false buy alert.
     if (prod.latestTcgLowCents && prod.latestTcgLowCents > 0) {
       candidates.push({ cents: prod.latestTcgLowCents, venue: 'tcg_low' });
-    }
-    if (prod.latestTcgMarketCents && prod.latestTcgMarketCents > 0) {
+    } else if (prod.latestTcgMarketCents && prod.latestTcgMarketCents > 0) {
       candidates.push({ cents: prod.latestTcgMarketCents, venue: 'tcg_market' });
     }
-    if (prod.latestEbayMarketCents && prod.latestEbayMarketCents > 0) {
+    const tcgAnchor = prod.latestTcgLowCents ?? prod.latestTcgMarketCents;
+    if (
+      prod.latestEbayMarketCents &&
+      prod.latestEbayMarketCents > 0 &&
+      prod.latestSalesVolume !== undefined &&
+      prod.latestSalesVolume !== null &&
+      prod.latestSalesVolume >= 3 &&
+      (!tcgAnchor || prod.latestEbayMarketCents >= Math.round(tcgAnchor * 0.55))
+    ) {
       candidates.push({ cents: prod.latestEbayMarketCents, venue: 'ebay' });
     }
     if (candidates.length === 0) continue;
@@ -451,6 +460,7 @@ export function parseMyBoxesCsv(
     /^cost basis/,
     /^purchase price/,
   ]);
+  const targetCol = findCol([/^target alert/, /^alert/, /^target buy/]);
 
   if (slugCol === -1 && nameCol === -1) return [];
 
@@ -481,13 +491,32 @@ export function parseMyBoxesCsv(
     const rawQty = qtyCol >= 0 ? Number((vals[qtyCol] ?? '').trim()) : 1;
     const qty = Number.isFinite(rawQty) && rawQty >= 0 ? Math.min(999, Math.round(rawQty)) : 1;
     const costCents = costCol >= 0 ? parsePriceToCents(vals[costCol]) : null;
+    const targetBuyCents = targetCol >= 0 ? parsePriceToCents(vals[targetCol]) : null;
 
-    imported.push({
-      slug: matchedSlug,
-      qty,
-      costCents,
-      addedAt: today,
-    });
+    const prevIdx = imported.findIndex((x) => x.slug === matchedSlug);
+    if (prevIdx >= 0) {
+      // Aggregate duplicate multi-lot rows (e.g. Collectr exports with separate purchase lots)
+      const prev = imported[prevIdx];
+      const combinedQty = Math.min(999, prev.qty + qty);
+      let combinedCost = prev.costCents ?? costCents;
+      if (prev.costCents && costCents && prev.qty > 0 && qty > 0 && combinedQty > 0) {
+        combinedCost = Math.round((prev.costCents * prev.qty + costCents * qty) / combinedQty);
+      }
+      imported[prevIdx] = {
+        ...prev,
+        qty: combinedQty,
+        costCents: combinedCost,
+        targetBuyCents: targetBuyCents ?? prev.targetBuyCents ?? null,
+      };
+    } else {
+      imported.push({
+        slug: matchedSlug,
+        qty,
+        costCents,
+        targetBuyCents,
+        addedAt: today,
+      });
+    }
   }
 
   return sanitizeEntries(imported);
@@ -526,6 +555,7 @@ export function formatMyBoxesCsv(
     'Unrealized Gain/Loss (%)',
     'TCGplayer Low (USD)',
     'Slug',
+    'Target Alert (USD)',
   ].join(',');
 
   const rows = entries.map((entry) => {
@@ -560,6 +590,7 @@ export function formatMyBoxesCsv(
       escapeCsvCell(gainPct),
       escapeCsvCell(centsToPlainDollars(prod?.latestTcgLowCents)),
       escapeCsvCell(entry.slug),
+      escapeCsvCell(centsToPlainDollars(entry.targetBuyCents)),
     ].join(',');
   });
 

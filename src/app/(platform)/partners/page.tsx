@@ -29,7 +29,32 @@ export const metadata: Metadata = {
       },
     ],
   },
+  twitter: {
+    card: 'summary_large_image',
+    title: `Sponsor & Partner Media Kit | ${SITE_BRAND_NAME}`,
+    description:
+      'Reach high-intent Magic: The Gathering Collector Box buyers, LGS owners, and serialized grail collectors.',
+    images: ['/api/og?view=boxes'],
+  },
 };
+
+const PARTNERS_NEON_ROOT_CSS = `
+:root {
+  --theme-bg-rgb: 7 8 10;
+  --theme-surface-rgb: 14 16 21;
+  --theme-recessed-rgb: 9 11 14;
+  --theme-accent-rgb: 255 90 31;
+  --theme-accent-bright-rgb: 255 130 77;
+  --theme-fg-rgb: 244 245 248;
+  --theme-muted-rgb: 138 146 158;
+  --theme-disclosure-bg: #101218;
+  --font-display: var(--font-sans);
+}
+h1, h2, .font-display {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.025em;
+}
+`;
 
 export default async function PartnersMediaKitPage() {
   const [boxSummary, sets, publishedTrackers] = await Promise.all([
@@ -38,13 +63,14 @@ export default async function PartnersMediaKitPage() {
     listPublishedTrackers(),
   ]);
 
-  const totalSkus = boxSummary?.totalSkus ?? 294;
+  const totalSkus = boxSummary?.totalSkus ?? 293;
   const setCount = sets.length || 58;
   const trackerCount = publishedTrackers.length;
   const totalSerials = publishedTrackers.reduce((s, t) => s + t.totalSerials, 0);
 
   return (
     <div className="flex-1 flex flex-col">
+      <style dangerouslySetInnerHTML={{ __html: PARTNERS_NEON_ROOT_CSS }} />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-6 sm:py-10 space-y-8">
         {/* Hero */}
         <header className="neon-dusk-card rounded-2xl p-6 sm:p-8 space-y-5">
@@ -173,9 +199,20 @@ export default async function PartnersMediaKitPage() {
                   serialized 1/77 &amp; /100 grails.
                 </p>
               </div>
-              <div className="neon-recessed rounded-xl p-3 text-xs text-chocobo-muted">
-                Private email handoff · Pre-qualified condition &amp; value band · Referral or
-                monthly retainer options
+              <div className="space-y-3">
+                <div className="neon-recessed rounded-xl p-3 text-xs text-chocobo-muted">
+                  Private email handoff · Pre-qualified condition &amp; value band · Referral or
+                  monthly retainer options
+                </div>
+                <ConsignmentQuoteButton
+                  trackerSlug="partners"
+                  trackerName="Buyout & Vault Lead Partnership"
+                  defaultInquiryType="sponsor_inquiry"
+                  defaultCondition="Sealed Case Buyout / Grading / Vault Partner"
+                  defaultValueBand="Consignment / Grading Revenue-Share Partner"
+                  buttonLabel="Apply as Buyout / Vault Partner →"
+                  buttonClassName="inline-flex min-h-[38px] w-full items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                />
               </div>
             </article>
 

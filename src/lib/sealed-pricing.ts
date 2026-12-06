@@ -96,8 +96,10 @@ export function classifySealedProduct(input: {
 
   if (
     (isNamedPremiumBundle || isMtgjsonPremiumBundle) &&
+    cat !== 'booster_pack' &&
     sub !== 'secret_lair_bundle' &&
-    !/\b(case|empty|sample|wrapper|secret lair)\b/i.test(name)
+    !/\b(case|empty|sample|wrapper|secret lair|bundle booster)\b/i.test(name) &&
+    !/\b(booster|pack)\s*$/i.test(name)
   ) {
     if (language !== 'en' || isPreCollectorEra) return null;
     return {
@@ -429,9 +431,35 @@ export function computePriceMetrics(
   };
 }
 
+function findNearestSnapshotWithin(
+  sortedAsc: SnapshotPoint[],
+  targetDateIso: string,
+  maxBeforeDays: number,
+  maxAfterDays: number,
+  strictlyBeforeDateIso: string
+): SnapshotPoint | null {
+  const minIso = shiftIsoDate(targetDateIso, -maxBeforeDays);
+  const maxIso = shiftIsoDate(targetDateIso, maxAfterDays);
+  const targetMs = Date.parse(`${targetDateIso}T00:00:00.000Z`);
+  let best: SnapshotPoint | null = null;
+  let bestAbsDiff = Infinity;
+
+  for (const pt of sortedAsc) {
+    if (pt.snapshotDate >= strictlyBeforeDateIso) break;
+    if (pt.snapshotDate < minIso) continue;
+    if (pt.snapshotDate > maxIso) break;
+    const diff = Math.abs(Date.parse(`${pt.snapshotDate}T00:00:00.000Z`) - targetMs);
+    if (diff <= bestAbsDiff) {
+      bestAbsDiff = diff;
+      best = pt;
+    }
+  }
+  return best;
+}
+
 /**
- * Computes 1-year (365d) YoY % change using a ±21-day staleness window
- * (accommodates bi-weekly historical backfill cadence).
+ * Computes 1-year (365d) YoY % change using a [-28d, +14d] nearest-snapshot window
+ * (accommodates bi-weekly / monthly historical backfill archive dates cleanly).
  */
 export function computeOneYearChangePct(
   snapshots: SnapshotPoint[],
@@ -440,7 +468,13 @@ export function computeOneYearChangePct(
   const valid = filterPostReleaseSnapshots(snapshots, options);
   if (valid.length < 2) return null;
   const latest = valid[valid.length - 1];
-  const p365 = findSnapshotOnOrBefore(valid, shiftIsoDate(latest.snapshotDate, -365), 21);
+  const p365 = findNearestSnapshotWithin(
+    valid,
+    shiftIsoDate(latest.snapshotDate, -365),
+    28,
+    14,
+    latest.snapshotDate
+  );
   return p365 ? pctChange(latest.marketCents, p365.marketCents) : null;
 }
 
@@ -765,7 +799,16 @@ export function computeCollectorBoxIndexSeries(
   };
 
   const lastPrice = new Map<string, number>();
+  const lastSeenDate = new Map<string, string>();
+  const MAX_INDEX_CARRY_DAYS = 45;
   const cohortIdx: Record<CohortKey, number | null> = {
+    all: null,
+    ub: null,
+    inUniverse: null,
+    serialized: null,
+    booster: null,
+  };
+  const prevCohortDate: Record<CohortKey, string | null> = {
     all: null,
     ub: null,
     inUniverse: null,
@@ -776,12 +819,15 @@ export function computeCollectorBoxIndexSeries(
   const results: CollectorBoxIndexPoint[] = [];
 
   for (const date of dates) {
-    // Capture previous carried-forward prices before applying updates for this date
+    const minFreshIso = shiftIsoDate(date, -MAX_INDEX_CARRY_DAYS);
+    // Capture previous carried-forward prices & freshness dates before applying updates for `date`
     const prevPrices = new Map(lastPrice);
+    const prevSeenDates = new Map(lastSeenDate);
     for (const b of prepared) {
       const price = b.byDate.get(date);
       if (price !== undefined) {
         lastPrice.set(b.id, price);
+        lastSeenDate.set(b.id, date);
       }
     }
 
@@ -789,16 +835,22 @@ export function computeCollectorBoxIndexSeries(
       key: CohortKey
     ): { idx: number | null; medianCents: number | null } => {
       const members = cohorts[key];
+      const lastActiveCohortIso = prevCohortDate[key];
+      const minPrevFreshIso = lastActiveCohortIso
+        ? shiftIsoDate(lastActiveCohortIso, -MAX_INDEX_CARRY_DAYS)
+        : minFreshIso;
       const activePrices: number[] = [];
       let sumStepReturn = 0;
       let stepCount = 0;
 
       for (const m of members) {
         const curr = lastPrice.get(m.id);
-        if (curr === undefined) continue;
+        const currSeen = lastSeenDate.get(m.id);
+        if (curr === undefined || !currSeen || currSeen < minFreshIso) continue;
         activePrices.push(curr);
         const prev = prevPrices.get(m.id);
-        if (prev !== undefined && prev > 0) {
+        const prevSeen = prevSeenDates.get(m.id);
+        if (prev !== undefined && prev > 0 && prevSeen && prevSeen >= minPrevFreshIso) {
           sumStepReturn += (curr - prev) / prev;
           stepCount++;
         }
@@ -808,6 +860,7 @@ export function computeCollectorBoxIndexSeries(
         return { idx: null, medianCents: null };
       }
 
+      prevCohortDate[key] = date;
       activePrices.sort((a, b) => a - b);
       const medianCents = medianOf(activePrices);
 
@@ -855,13 +908,15 @@ export interface VenueSpreadInfo {
   spreadPct: number;
   absCents: number;
   absPct: number;
+  /** True buyer discount % off the higher-priced venue (`absCents / Math.max(tcg, ebay) * 100`, always < 100%) */
+  discountPct: number;
   cheaperVenue: 'tcg' | 'ebay' | 'parity';
   isActionable: boolean;
 }
 
 /**
  * Single source of truth for TCGplayer-vs-eBay venue spread across `/boxes` Directory
- * (`Venue Spread ≥5%` filter, `SpreadSubBadge`, `Spread` sort) and `/boxes/[slug]` Deal Suite.
+ * (`Venue Spread ≥5%` filter, `SpreadSubBadge`, `Spread` sort), `/boxes/deals`, and `/boxes/[slug]`.
  */
 export function computeVenueSpread(input: {
   tcgMarketCents: number | null | undefined;
@@ -877,23 +932,31 @@ export function computeVenueSpread(input: {
   const spreadPct = Math.round((spreadCents / ebayMarketCents) * 1000) / 10;
   const absCents = Math.abs(spreadCents);
   const absPct = Math.abs(spreadPct);
+  const maxVenueCents = Math.max(tcgMarketCents, ebayMarketCents);
+  const minVenueCents = Math.min(tcgMarketCents, ebayMarketCents);
+  const discountPct = Math.round((absCents / maxVenueCents) * 1000) / 10;
   const cheaperVenue: 'tcg' | 'ebay' | 'parity' =
     spreadCents < 0 ? 'tcg' : spreadCents > 0 ? 'ebay' : 'parity';
 
   const isSinglePackLike = productType === 'collector_pack' || productType === 'omega_box';
   const minAbsCents = isSinglePackLike ? 300 : 1000;
   const hasCredibleVolume = salesVolume === undefined || salesVolume === null || salesVolume >= 2;
-  const notExtremeUnverifiedOutlier =
-    (salesVolume !== undefined && salesVolume !== null && salesVolume >= 3) || absPct <= 75;
+  // Hard cross-SKU mismatch ceiling: >2.15× disparity between TCG and eBay indicates a catalog
+  // product-level mismatch (e.g. Collector Pack vs Play Pack), never a genuine venue spread.
+  const withinPlausibleSameSkuRatio = maxVenueCents / minVenueCents <= 2.15;
+  const notSparseOutlier =
+    ((salesVolume !== undefined && salesVolume !== null && salesVolume >= 3) || absPct <= 65) &&
+    withinPlausibleSameSkuRatio;
 
   const isActionable =
-    absCents >= minAbsCents && absPct >= 5 && hasCredibleVolume && notExtremeUnverifiedOutlier;
+    absCents >= minAbsCents && discountPct >= 4.5 && absPct >= 5 && hasCredibleVolume && notSparseOutlier;
 
   return {
     spreadCents,
     spreadPct,
     absCents,
     absPct,
+    discountPct,
     cheaperVenue,
     isActionable,
   };
@@ -941,8 +1004,17 @@ export function computeCollectorMath(input: {
     ebayMarketCents: input.ebayMarketCents,
     productType: input.productType,
   });
-  const tcgVsEbaySpreadCents = spread ? spread.spreadCents : null;
-  const tcgVsEbaySpreadPct = spread ? spread.spreadPct : null;
+  const plausibleSpread =
+    spread &&
+    input.tcgMarketCents &&
+    input.ebayMarketCents &&
+    Math.max(input.tcgMarketCents, input.ebayMarketCents) /
+      Math.min(input.tcgMarketCents, input.ebayMarketCents) <=
+      2.15
+      ? spread
+      : null;
+  const tcgVsEbaySpreadCents = plausibleSpread ? plausibleSpread.spreadCents : null;
+  const tcgVsEbaySpreadPct = plausibleSpread ? plausibleSpread.spreadPct : null;
 
   let boxVsPackSavingsPct: number | null = null;
   if (
@@ -1248,6 +1320,20 @@ const PRE_COLLECTOR_ERA_QUERY_HINTS = new Set([
   'shadows over innistrad',
   'soi',
   'isd',
+  'uma',
+  'ultimate masters',
+  'mma',
+  'mm2',
+  'mm3',
+  'modern masters',
+  'ema',
+  'eternal masters',
+  'ima',
+  'iconic masters',
+  'a25',
+  'masters 25',
+  'dom',
+  'm20',
   'urza',
   'mirage',
   'tempest',
@@ -1256,19 +1342,39 @@ const PRE_COLLECTOR_ERA_QUERY_HINTS = new Set([
   'revised',
 ]);
 
+export function resolveSetQueryAlias(rawCode: string): string | null {
+  const key = rawCode
+    .trim()
+    .toLowerCase()
+    .replace(/d\s*&\s*d/g, 'dnd')
+    .replace(/[^a-z0-9]/g, '');
+  if (!key) return null;
+  const aliases = SET_QUERY_ALIASES[key];
+  if (!aliases) return null;
+  const candidate = aliases.find((a) => /^[a-z0-9]{3,4}$/.test(a));
+  return candidate ?? null;
+}
+
 export function getOutOfScopeSearchHint(rawQuery: string): string | null {
   const cleaned = rawQuery
     .trim()
     .toLowerCase()
+    .replace(/d\s*&\s*d/g, 'dnd')
     .replace(/['’\-&.:/]+/g, ' ')
     .replace(/\s+/g, ' ');
   if (!cleaned) return null;
 
-  if (/\b(precon|precons|commander deck|commander decks|prerelease|starter kit|40k|warhammer)\b/.test(cleaned)) {
+  if (
+    /\b(precon|precons|commander deck|commander decks|edh|prerelease|starter kit|40k|wh40k|warhammer)\b/.test(
+      cleaned
+    )
+  ) {
     return 'Scope note: /boxes tracks booster displays, Collector-pack Gift Bundles, Cases, and Collector Packs — Commander precons and prerelease kits are excluded to keep metrics clean.';
   }
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
   if (
     PRE_COLLECTOR_ERA_QUERY_HINTS.has(cleaned) ||
+    tokens.some((t) => PRE_COLLECTOR_ERA_QUERY_HINTS.has(t)) ||
     Array.from(PRE_COLLECTOR_ERA_QUERY_HINTS).some((k) => k.length >= 4 && cleaned.includes(k))
   ) {
     return 'Era scope: /boxes tracks Collector-era MTG sealed products from Throne of Eldraine (Oct 2019) to present.';
@@ -1279,6 +1385,7 @@ export function getOutOfScopeSearchHint(rawQuery: string): string | null {
 function normalizeQueryText(input: string): string {
   return input
     .toLowerCase()
+    .replace(/d\s*&\s*d/g, 'dnd')
     .replace(/['’]/g, '')
     .replace(/[\-&.:/()[\]]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -1293,6 +1400,8 @@ export function matchesBoxQuery(
     productType?: SealedProductType;
     language?: SealedLanguage;
     edition?: SealedEdition;
+    isUniversesBeyond?: boolean;
+    hasSerializedCards?: boolean;
     serializedNote?: string | null;
   },
   rawQuery: string
@@ -1303,20 +1412,40 @@ export function matchesBoxQuery(
   const typeLabel = product.productType ? SEALED_PRODUCT_TYPE_LABELS[product.productType] : '';
   const langLabel = product.language ? SEALED_LANGUAGE_LABELS[product.language] : '';
   const editionLabel = product.edition === 'special_edition' ? 'holiday special edition' : '';
-  const rawCombined = `${product.name} ${product.setName} ${product.setCode} ${typeLabel} ${langLabel} ${editionLabel} ${
+  const ubLabel = product.isUniversesBeyond ? 'ub universes beyond crossover' : '';
+  const serializedLabel = product.hasSerializedCards ? 'serialized serial numbered' : '';
+  // Strip 'display' from haystack word-prefix matching so typing 'play' never matches 'Collector Booster Display'
+  const safeNameForSearch = product.name.replace(/\bdisplay\b/gi, 'box');
+  const rawCombined = `${safeNameForSearch} ${product.setName} ${product.setCode} ${typeLabel} ${langLabel} ${editionLabel} ${ubLabel} ${serializedLabel} ${
     product.serializedNote ?? ''
   }`;
   const normalizedHaystack = normalizeQueryText(rawCombined);
+  const haystackWords = normalizedHaystack.split(/\s+/).filter(Boolean);
   const compactHaystack = normalizedHaystack.replace(/\s+/g, '');
 
   const tokens = cleaned.split(/\s+/).filter(Boolean);
 
   return tokens.every((token) => {
-    if (normalizedHaystack.includes(token) || compactHaystack.includes(token)) return true;
+    if (token.length <= 3) {
+      if (haystackWords.some((w) => w === token || (token.length === 3 && w.startsWith(token)))) {
+        return true;
+      }
+    } else if (
+      haystackWords.some((w) => w.startsWith(token)) ||
+      normalizedHaystack.includes(` ${token}`) ||
+      normalizedHaystack.startsWith(token) ||
+      compactHaystack.includes(token)
+    ) {
+      return true;
+    }
+
     const aliases = SET_QUERY_ALIASES[token];
     if (aliases) {
       return aliases.some((alias) => {
         const normAlias = normalizeQueryText(alias);
+        if (normAlias.length <= 3) {
+          return haystackWords.includes(normAlias);
+        }
         return (
           normalizedHaystack.includes(normAlias) ||
           compactHaystack.includes(normAlias.replace(/\s+/g, ''))
@@ -1453,6 +1582,8 @@ export function formatSiblingVariantLabel(product: {
     else if (/\bcompleat bundle\b/i.test(product.name)) base = 'Compleat Bundle';
     else if (/\bcommander'?s bundle\b/i.test(product.name)) base = "Commander's Bundle";
     else if (/\bcodex bundle\b/i.test(product.name)) base = 'Codex Bundle';
+    else if (/\barcanum bundle\b/i.test(product.name)) base = 'Arcanum Bundle';
+    else if (/\bbeam me up bundle\b/i.test(product.name)) base = 'Beam Me Up Bundle';
   } else if (product.productType === 'collector_case' && /\bmaster case\b/i.test(product.name)) {
     base = 'Master Case';
   }
@@ -1461,6 +1592,15 @@ export function formatSiblingVariantLabel(product: {
 
   if (product.edition === 'special_edition') {
     qualifiers.push('Special Edition');
+  }
+  if (/\bretail edition\b/i.test(product.name)) {
+    qualifiers.push('Retail Edition');
+  } else if (/\bconvention edition\s*[-–]?\s*2021\b/i.test(product.name)) {
+    qualifiers.push('Convention 2021');
+  } else if (/\bconvention edition\s*[-–]?\s*2019\b/i.test(product.name)) {
+    qualifiers.push('Convention 2019');
+  } else if (/\bconvention edition\b/i.test(product.name)) {
+    qualifiers.push('Convention');
   }
   if (/\bminimal packaging\b/i.test(product.name)) {
     qualifiers.push('Minimal Packaging');
@@ -1668,13 +1808,15 @@ export function computeSealedDealSignals<T extends SealedDealCandidate>(
     const isReleased = !p.releaseDate || p.releaseDate <= todayIso;
     const primaryCents = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
 
-    // 1. Cross-venue TCGplayer vs eBay Sold arbitrage (aligned with Directory `Spread ≥5%`)
-    const spread = computeVenueSpread({
-      tcgMarketCents: p.latestTcgMarketCents,
-      ebayMarketCents: p.latestEbayMarketCents,
-      salesVolume: p.latestSalesVolume,
-      productType: p.productType,
-    });
+    // 1. Cross-venue TCGplayer vs eBay Sold arbitrage (released SKUs only, aligned with Directory `Spread ≥5%`)
+    const spread = isReleased
+      ? computeVenueSpread({
+          tcgMarketCents: p.latestTcgMarketCents,
+          ebayMarketCents: p.latestEbayMarketCents,
+          salesVolume: p.latestSalesVolume,
+          productType: p.productType,
+        })
+      : null;
     if (spread && spread.isActionable && p.latestTcgMarketCents && p.latestEbayMarketCents) {
       venueArbitrage.push({
         product: p,
@@ -1693,13 +1835,20 @@ export function computeSealedDealSignals<T extends SealedDealCandidate>(
       p.msrpCents > 0
     ) {
       const candidates: Array<{ cents: number; venue: 'tcg_low' | 'tcg_market' | 'ebay' }> = [];
+      // Live TCGplayer buyable floor is `latestTcgLowCents`; only fall back to `latestTcgMarketCents`
+      // when `latestTcgLowCents` is absent (never pick trailing Market below active Low ask!).
       if (p.latestTcgLowCents && p.latestTcgLowCents > 0) {
         candidates.push({ cents: p.latestTcgLowCents, venue: 'tcg_low' });
-      }
-      if (p.latestTcgMarketCents && p.latestTcgMarketCents > 0) {
+      } else if (p.latestTcgMarketCents && p.latestTcgMarketCents > 0) {
         candidates.push({ cents: p.latestTcgMarketCents, venue: 'tcg_market' });
       }
-      if (p.latestEbayMarketCents && p.latestEbayMarketCents > 0) {
+      const tcgRef = p.latestTcgLowCents ?? p.latestTcgMarketCents;
+      if (
+        p.latestEbayMarketCents &&
+        p.latestEbayMarketCents > 0 &&
+        (p.latestSalesVolume === null || p.latestSalesVolume >= 3) &&
+        (!tcgRef || p.latestEbayMarketCents >= Math.round(tcgRef * 0.55))
+      ) {
         candidates.push({ cents: p.latestEbayMarketCents, venue: 'ebay' });
       }
       if (candidates.length > 0) {
@@ -1775,14 +1924,17 @@ export function computeSealedDealSignals<T extends SealedDealCandidate>(
       }
     }
 
-    // 5. Sealed Case Bulk Discounts (Collector Case cheaper per box than loose Collector Boxes)
-    if (p.productType === 'collector_case' && !/\bhanger\b/i.test(p.name)) {
+    // 5. Sealed Case Bulk Discounts (released Collector Case cheaper per box than loose Collector Boxes at live Low/Mkt)
+    if (isReleased && p.productType === 'collector_case' && !/\bhanger\b/i.test(p.name)) {
       const siblingBox = collectorBoxBySetKey.get(
         `${p.setCode.toUpperCase()}:${p.language}:${p.edition}`
       );
-      const casePriceCents = p.latestTcgLowCents ?? p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+      const casePriceCents =
+        p.latestTcgLowCents ?? p.latestTcgMarketCents ?? p.latestEbayMarketCents;
       const looseBoxCents = siblingBox
-        ? (siblingBox.latestTcgMarketCents ?? siblingBox.latestEbayMarketCents)
+        ? (siblingBox.latestTcgLowCents ??
+          siblingBox.latestTcgMarketCents ??
+          siblingBox.latestEbayMarketCents)
         : null;
       if (siblingBox && casePriceCents && looseBoxCents && looseBoxCents > 0) {
         const unitPacks = siblingBox.packsPerUnit > 0 ? siblingBox.packsPerUnit : 12;
@@ -1807,7 +1959,9 @@ export function computeSealedDealSignals<T extends SealedDealCandidate>(
   }
 
   underOrNearMsrp.sort((a, b) => a.vsMsrpPct - b.vsMsrpPct);
-  venueArbitrage.sort((a, b) => b.spread.absPct - a.spread.absPct || b.spread.absCents - a.spread.absCents);
+  venueArbitrage.sort(
+    (a, b) => b.spread.discountPct - a.spread.discountPct || b.spread.absCents - a.spread.absCents
+  );
   tcgLowUndercuts.sort((a, b) => b.discountPct - a.discountPct || b.savingsCents - a.savingsCents);
   postReleaseDips.sort((a, b) => {
     const aScore = a.change30dPct ?? a.change90dPct ?? a.athDrawdownPct ?? 0;
@@ -1842,10 +1996,11 @@ export function formatBoxRedditCitation(input: {
 }): string {
   const fmtPct = (v: number | null) =>
     v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+  const esc = (s: string) => s.replace(/\|/g, '\\|');
   return [
-    `**${input.name} (${input.setCode.toUpperCase()})** — Live Sealed Telemetry`,
+    `**${esc(input.name)} (${input.setCode.toUpperCase()})** — Live Sealed Telemetry (USD)`,
     '',
-    '| Metric | Value |',
+    '| Metric (USD) | Value |',
     '| :--- | ---: |',
     `| TCGplayer Market | ${formatCentsUsd(input.tcgMarketCents)} |`,
     `| TCGplayer Low Floor | ${formatCentsUsd(input.tcgLowCents)} |`,
@@ -1867,32 +2022,35 @@ export function formatDealsDigestMarkdown(input: {
   dateIso?: string;
 }): string {
   const dateStr = input.dateIso ?? new Date().toISOString().slice(0, 10);
+  const esc = (s: string) => s.replace(/\|/g, '\\|');
   const lines: string[] = [
-    `**MTG Sealed Box Deals & Venue Spreads (${dateStr})**`,
+    `**MTG Sealed Box Deals & Venue Spreads (${dateStr} · USD)**`,
     '',
   ];
 
   if (input.msrpDeals.length > 0) {
-    lines.push('**Below / Near Launch MSRP**', '');
-    lines.push('| Box | Live Low/Mkt | MSRP | vs MSRP | $/Pack |');
-    lines.push('| :--- | ---: | ---: | ---: | ---: |');
+    lines.push('**Below / Near Launch MSRP (USD)**', '');
+    lines.push('| Box | Best Live Price | Venue | MSRP | vs MSRP | $/Pack |');
+    lines.push('| :--- | ---: | :--- | ---: | ---: | ---: |');
     for (const d of input.msrpDeals.slice(0, 6)) {
       const sign = d.vsMsrpPct > 0 ? '+' : '';
+      const vLabel =
+        d.buyVenue === 'tcg_low' ? 'TCG Low' : d.buyVenue === 'tcg_market' ? 'TCG Mkt' : 'eBay Avg';
       lines.push(
-        `| ${d.product.name} | ${formatCentsUsd(d.buyCents)} | ${formatCentsUsd(d.msrpCents)} | ${sign}${d.vsMsrpPct.toFixed(1)}% | ${formatCentsUsd(d.pricePerPackCents)} |`
+        `| ${esc(d.product.name)} | ${formatCentsUsd(d.buyCents)} | ${vLabel} | ${formatCentsUsd(d.msrpCents)} | ${sign}${d.vsMsrpPct.toFixed(1)}% | ${formatCentsUsd(d.pricePerPackCents)} |`
       );
     }
     lines.push('');
   }
 
   if (input.arbitrage.length > 0) {
-    lines.push('**Cross-Venue Spreads (TCGplayer vs eBay Sold)**', '');
-    lines.push('| Product | TCG Market | eBay Sold | Cheaper Venue | Spread |');
+    lines.push('**Cross-Venue Spreads (TCGplayer vs eBay Sold · USD)**', '');
+    lines.push('| Product | TCG Market | eBay Sold | Cheaper Venue | Savings |');
     lines.push('| :--- | ---: | ---: | :--- | ---: |');
     for (const a of input.arbitrage.slice(0, 6)) {
       const venueLabel = a.spread.cheaperVenue === 'tcg' ? 'TCGplayer' : 'eBay';
       lines.push(
-        `| ${a.product.name} | ${formatCentsUsd(a.product.latestTcgMarketCents)} | ${formatCentsUsd(a.product.latestEbayMarketCents)} | ${venueLabel} | ${a.spread.absPct.toFixed(1)}% (${formatCentsUsd(a.spread.absCents)}) |`
+        `| ${esc(a.product.name)} | ${formatCentsUsd(a.product.latestTcgMarketCents)} | ${formatCentsUsd(a.product.latestEbayMarketCents)} | ${venueLabel} | -${a.spread.discountPct.toFixed(1)}% (${formatCentsUsd(a.spread.absCents)}) |`
       );
     }
     lines.push('');

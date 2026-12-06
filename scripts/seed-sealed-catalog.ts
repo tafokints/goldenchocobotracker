@@ -1,7 +1,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
-import { eq, lt } from 'drizzle-orm';
+import { eq, lt, notInArray } from 'drizzle-orm';
 import {
   getDb,
   sealedProducts,
@@ -45,7 +45,9 @@ const CURATED_UB_SET_CODES = new Set([
   'TMT',
   'TRK',
   'HOB',
+  'MSH',
   'MDD',
+  'NAU',
   'MAR',
 ]);
 
@@ -60,14 +62,22 @@ const CURATED_COLLECTOR_BOX_MSRP_CENTS: Record<string, number> = {
   MH3: 40000,
   BLB: 26000,
   DSK: 27000,
-  FDN: 30000,
-  TDM: 30000,
-  EOE: 30000,
+  FDN: 29988,
+  TDM: 29988,
+  EOE: 29988,
+  ECL: 29988,
+  SOS: 29988,
+  FRA: 29988,
+  DFT: 29988,
+  INR: 29988,
   TLA: 45588,
   SPM: 45588,
   TMT: 45588,
   TRK: 45588,
   HOB: 45588,
+  MSH: 45588,
+  MDD: 45588,
+  NAU: 45588,
   WHO: 30000,
   ACR: 30000,
   CMM: 22000,
@@ -121,6 +131,9 @@ const CURATED_BOOSTER_BOX_MSRP_CENTS: Record<string, number> = {
   TMT: 20970,
   TRK: 20970,
   HOB: 20970,
+  MSH: 20970,
+  MDD: 20970,
+  NAU: 20970,
   MH3: 25000,
   CMM: 32000,
   MH2: 24000,
@@ -131,6 +144,10 @@ const CURATED_BOOSTER_BOX_MSRP_CENTS: Record<string, number> = {
   TDM: 16470,
   EOE: 16470,
   DFT: 16470,
+  ECL: 16470,
+  SOS: 16470,
+  FRA: 16470,
+  INR: 19980,
   MKM: 16200,
   OTJ: 16200,
   WOE: 13500,
@@ -142,7 +159,9 @@ function getCuratedMsrpCents(
   setCode: string,
   edition: SealedEdition,
   productType: SealedProductType,
-  language: 'en' | 'ja' | 'other'
+  language: 'en' | 'ja' | 'other',
+  productName: string,
+  isUb: boolean
 ): number | null {
   if (language !== 'en') return null;
   if (productType === 'collector_box') {
@@ -154,6 +173,12 @@ function getCuratedMsrpCents(
   }
   if (isBoosterBoxType(productType)) {
     return CURATED_BOOSTER_BOX_MSRP_CENTS[setCode] ?? null;
+  }
+  if (productType === 'gift_bundle') {
+    if (/\bchocobo bundle\b/i.test(productName)) return 10999;
+    if (/\bcommander'?s bundle\b/i.test(productName)) return 10999;
+    if (isUb || setCode === 'MH3' || setCode === 'CMM') return 8999;
+    return 7999;
   }
   return null;
 }
@@ -207,13 +232,32 @@ function extractBoxBoosterCount(sp: MtgjsonSealedProduct | undefined): number | 
   return packEntry?.count && packEntry.count > 0 ? packEntry.count : null;
 }
 
+function bundleContainsCollectorBooster(sp: MtgjsonSealedProduct): boolean {
+  if (/\bchocobo bundle\b/i.test(sp.name)) return false;
+  const sealedContents = sp.contents?.sealed;
+  if (!sealedContents || sealedContents.length === 0) return true;
+  return sealedContents.some(
+    (item) => item.count && item.count > 0 && /\bcollector\b/i.test(item.name ?? '')
+  );
+}
+
 function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedProduct[]): number | null {
   const sealedContents = sp.contents?.sealed;
-  if (!sealedContents || sealedContents.length === 0) return null;
+  if (!sealedContents || sealedContents.length === 0) {
+    if (sp.category === 'booster_case' && /\bmaster case\b/i.test(sp.name)) {
+      const boxInSet = allInSet.find(
+        (other) => other.category === 'booster_box' && other.subtype === 'collector'
+      );
+      return 24 * (extractBoxBoosterCount(boxInSet) ?? 12);
+    }
+    return null;
+  }
 
   if (
     sp.category === 'bundle' ||
-    /\b(gift|finish line|chocobo|nightmare|compleat|commander'?s|codex) bundle\b/i.test(sp.name)
+    /\b(gift|finish line|chocobo|nightmare|compleat|commander'?s|codex|arcanum|beam me up) bundle\b/i.test(
+      sp.name
+    )
   ) {
     const packSum = sealedContents.reduce((acc, item) => {
       if (item.count && item.count > 0 && isActualBoosterPackContent(item.name)) {
@@ -232,11 +276,25 @@ function inferPackCountHint(sp: MtgjsonSealedProduct, allInSet: MtgjsonSealedPro
   if (!first?.count || first.count <= 0) return null;
 
   if (sp.category === 'booster_case') {
-    // Cases usually contain N boxes (e.g., 6 boxes × 12 packs = 72, or 6 × 4 = 24 for CMM)
     const boxInSet = allInSet.find(
       (other) => other.category === 'booster_box' && other.subtype === 'collector'
     );
     const packsPerBox = extractBoxBoosterCount(boxInSet) ?? 12;
+    const isMasterCase = /\bmaster case\b/i.test(sp.name);
+    // Master Cases in MTGJSON often list `4x Inner Case` (`count: 4`, `name: '... Case'`) = 24 boxes
+    if (isMasterCase && (/\bcase\b/i.test(first.name ?? '') || first.count <= 6)) {
+      const innerCase = allInSet.find(
+        (other) =>
+          other.category === 'booster_case' &&
+          other.uuid !== sp.uuid &&
+          !/\bmaster case\b/i.test(other.name)
+      );
+      const boxesPerInner = innerCase?.contents?.sealed?.[0]?.count ?? 6;
+      const totalBoxes = /\bcase\b/i.test(first.name ?? '')
+        ? first.count * boxesPerInner
+        : 24;
+      return totalBoxes * packsPerBox;
+    }
     return first.count * packsPerBox;
   }
   return first.count;
@@ -438,12 +496,17 @@ async function fetchTcgcsvCatalogDataByGroup(
   };
 }
 
+interface PriceChartingSeedEntry {
+  id: string;
+  isJapanese: boolean;
+}
+
 async function fetchPriceChartingLookup(): Promise<{
-  byTcgId: Map<number, string>;
-  byNormalizedKey: Map<string, string>;
+  byTcgId: Map<number, PriceChartingSeedEntry>;
+  byNormalizedKey: Map<string, PriceChartingSeedEntry>;
 }> {
-  const byTcgId = new Map<number, string>();
-  const byNormalizedKey = new Map<string, string>();
+  const byTcgId = new Map<number, PriceChartingSeedEntry>();
+  const byNormalizedKey = new Map<string, PriceChartingSeedEntry>();
   const token = process.env.PRICECHARTING_API_TOKEN?.trim();
   if (!token) {
     console.warn('PRICECHARTING_API_TOKEN not set — skipping PriceCharting ID matching during seed.');
@@ -482,12 +545,14 @@ async function fetchPriceChartingLookup(): Promise<{
     const row = parsePriceChartingRow(headerIndex, parseCsvLine(line));
     if (!row) continue;
 
+    const isJapanese = /\b(japanese|jpn|jp)\b/i.test(`${row.consoleName} ${row.productName}`);
+    const entry: PriceChartingSeedEntry = { id: row.id, isJapanese };
     if (row.tcgId) {
-      byTcgId.set(row.tcgId, row.id);
+      byTcgId.set(row.tcgId, entry);
     }
     const combinedKey = normalizeMatchKey(`${row.consoleName} ${row.productName}`);
     if (combinedKey && !byNormalizedKey.has(combinedKey)) {
-      byNormalizedKey.set(combinedKey, row.id);
+      byNormalizedKey.set(combinedKey, entry);
     }
   }
 
@@ -552,6 +617,7 @@ async function main() {
     tcgplayerGroupId: number | null;
     mtgjsonUuid: string;
     trackerId: string | null;
+    hasCollectorPackSlot: boolean;
   }
 
   const candidates: CandidateProduct[] = [];
@@ -607,18 +673,23 @@ async function main() {
       }
       usedSlugs.add(slug);
 
-      // Link matching serialized trackers ONLY to eligible SKUs (English Collector / Gift Bundle for /77 Chocobo)
+      const hasCollectorPackSlot =
+        classified.productType === 'gift_bundle'
+          ? bundleContainsCollectorBooster(sp)
+          : !isBoosterBoxType(classified.productType);
+
+      // Link matching serialized trackers ONLY to SKUs containing Collector Boosters
       let trackerId: string | null = null;
       if (
         setCodeUpper === 'FIN' &&
         classified.language === 'en' &&
-        !isBoosterBoxType(classified.productType)
+        hasCollectorPackSlot
       ) {
         trackerId = trackerBySlug.get('golden-chocobo') ?? null;
       } else if (
         setCodeUpper === 'LTR' &&
         classified.edition === 'special_edition' &&
-        !isBoosterBoxType(classified.productType)
+        hasCollectorPackSlot
       ) {
         trackerId = trackerBySlug.get('the-one-ring-poster') ?? null;
       }
@@ -626,7 +697,11 @@ async function main() {
       const releaseDate =
         setCodeUpper === 'LTR' && classified.edition === 'special_edition'
           ? '2023-11-03'
-          : sp.releaseDate || set.releaseDate || null;
+          : setCodeUpper === 'LTR' &&
+              classified.edition === 'standard' &&
+              sp.releaseDate === '2023-02-22'
+            ? '2023-06-23'
+            : sp.releaseDate || set.releaseDate || null;
 
       candidates.push({
         slug,
@@ -642,13 +717,16 @@ async function main() {
           setCodeUpper,
           classified.edition,
           classified.productType,
-          classified.language
+          classified.language,
+          sp.name,
+          isSetUb
         ),
         isUniversesBeyond: isSetUb,
         tcgplayerProductId: tcgId,
         tcgplayerGroupId: set.tcgplayerGroupId ?? null,
         mtgjsonUuid: sp.uuid,
         trackerId,
+        hasCollectorPackSlot,
       });
     }
   }
@@ -734,6 +812,7 @@ async function main() {
         tcgplayerGroupId: groupId,
         mtgjsonUuid: jpUuid,
         trackerId: null,
+        hasCollectorPackSlot: !isBoosterBoxType(classified.productType),
       });
       jpAddedCount++;
     }
@@ -746,14 +825,36 @@ async function main() {
   let pcMatched = 0;
   const usedPcIds = new Set<string>();
 
+  // Clear any previously mis-linked non-English PriceCharting IDs before upserting so English SKUs can claim them
+  await db
+    .update(sealedProducts)
+    .set({ pricechartingId: null, latestEbayMarketCents: null, latestSalesVolume: null })
+    .where(eq(sealedProducts.language, 'ja'));
+  existingUuidByPcId.clear();
+  const refreshedPcOwners = await db
+    .select({
+      pricechartingId: sealedProducts.pricechartingId,
+      mtgjsonUuid: sealedProducts.mtgjsonUuid,
+    })
+    .from(sealedProducts);
+  for (const r of refreshedPcOwners) {
+    if (r.pricechartingId) existingUuidByPcId.set(r.pricechartingId, r.mtgjsonUuid);
+  }
+
   for (const c of candidates) {
+    const wantsJa = c.language === 'ja';
     let pcId: string | null = null;
     if (c.tcgplayerProductId && pcLookup.byTcgId.has(c.tcgplayerProductId)) {
-      pcId = pcLookup.byTcgId.get(c.tcgplayerProductId) ?? null;
-    } else if (c.language === 'en') {
+      const hit = pcLookup.byTcgId.get(c.tcgplayerProductId);
+      if (hit && hit.isJapanese === wantsJa) {
+        pcId = hit.id;
+      }
+    }
+    if (!pcId && (c.language === 'en' || c.language === 'ja')) {
       const key = normalizeMatchKey(c.name);
-      if (pcLookup.byNormalizedKey.has(key)) {
-        pcId = pcLookup.byNormalizedKey.get(key) ?? null;
+      const hit = pcLookup.byNormalizedKey.get(key);
+      if (hit && hit.isJapanese === wantsJa) {
+        pcId = hit.id;
       }
     }
     if (
@@ -770,19 +871,20 @@ async function main() {
 
     const setCodeUpper = c.setCode.toUpperCase();
     const imageUrl = c.tcgplayerProductId ? (imageByProductId.get(c.tcgplayerProductId) ?? null) : null;
-    // Play/Set/Draft boxes have 0% serialized odds; FIN /77 Golden Chocobo is English-exclusive
-    const isSerializedEligibleSku =
-      !isBoosterBoxType(c.productType) && !(setCodeUpper === 'FIN' && c.language !== 'en');
+    // Play/Set/Draft boxes and 0-Collector-pack bundles (Chocobo Bundle) have 0% serialized odds;
+    // serialized headliners in modern sets (FIN, INR, DFT, TDM, etc.) are English-pack-exclusive.
+    const isSerializedEligibleSku = c.hasCollectorPackSlot && c.language === 'en';
     const hasSerializedCards = isSerializedEligibleSku && serializedSetCodes.has(setCodeUpper);
     const serializedNote = hasSerializedCards
       ? getCuratedSerializedNote(setCodeUpper, c.edition)
       : null;
 
-    const topHitsJson = c.tcgplayerGroupId
-      ? isBoosterBoxType(c.productType)
-        ? (boosterTopHitsByGroupId.get(c.tcgplayerGroupId) ?? [])
-        : (collectorTopHitsByKey.get(`${c.tcgplayerGroupId}:${c.edition}`) ?? [])
-      : [];
+    const topHitsJson =
+      c.tcgplayerGroupId && c.language === 'en'
+        ? !c.hasCollectorPackSlot
+          ? (boosterTopHitsByGroupId.get(c.tcgplayerGroupId) ?? [])
+          : (collectorTopHitsByKey.get(`${c.tcgplayerGroupId}:${c.edition}`) ?? [])
+        : [];
 
     await db
       .insert(sealedProducts)
@@ -823,12 +925,13 @@ async function main() {
           isUniversesBeyond: c.isUniversesBeyond,
           hasSerializedCards,
           serializedNote,
-          ...(topHitsJson.length > 0 ? { topHitsJson } : {}),
+          topHitsJson,
           imageUrl,
           trackerId: c.trackerId,
           tcgplayerProductId: c.tcgplayerProductId,
           tcgplayerGroupId: c.tcgplayerGroupId,
-          ...(pcId ? { pricechartingId: pcId } : {}),
+          ...((pcLookup.byTcgId.size > 0 || c.language !== 'en') ? { pricechartingId: pcId } : {}),
+          isActive: true,
           updatedAt: new Date(),
         },
       });
@@ -836,7 +939,14 @@ async function main() {
     insertedOrUpdated++;
   }
 
-  // Deactivate any legacy pre-Oct-2019 rows so Collector-era cutoff is 100% consistent
+  // Deactivate any legacy pre-Oct-2019 rows AND any previously misclassified rows (e.g. 2-card promo packs)
+  const activeUuids = candidates.map((c) => c.mtgjsonUuid);
+  if (activeUuids.length > 0) {
+    await db
+      .update(sealedProducts)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(notInArray(sealedProducts.mtgjsonUuid, activeUuids));
+  }
   await db
     .update(sealedProducts)
     .set({ isActive: false, updatedAt: new Date() })

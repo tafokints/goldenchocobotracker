@@ -14,6 +14,7 @@ import {
   computeSealedDealSignals,
   formatCentsUsd,
   formatDealsDigestMarkdown,
+  SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
 import { getSealedBoxesIndexData, type SealedProductRecord } from '@/lib/sealed-store';
@@ -57,8 +58,10 @@ function buildBuyUrls(product: SealedProductRecord, placement: string) {
     product.productType === 'play_box' ||
     product.productType === 'set_box' ||
     product.productType === 'draft_box'
-      ? ' -empty -case'
-      : '';
+      ? ' -empty -case -pack'
+      : product.productType === 'gift_bundle'
+        ? ' -empty -case'
+        : '';
   const tcgUrl = product.tcgplayerProductId
     ? buildTcgplayerAffiliateProductUrl(product.tcgplayerProductId, { subId1: placement })
     : buildTcgplayerAffiliateSearchUrl(product.name, { subId1: placement });
@@ -166,7 +169,7 @@ export default async function BoxDealsRadarPage() {
                 className="h-1.5 w-1.5 rounded-full bg-emerald-400"
                 style={{ boxShadow: '0 0 8px rgba(16,185,129,0.85)' }}
               />
-              <span>Daily Deal &amp; Spread Scanner · Synced {latestSyncIso}</span>
+              <span>Daily Deal &amp; Spread Scanner · USD · Synced {latestSyncIso}</span>
             </div>
 
             <ShareMarketCiteButton
@@ -328,8 +331,13 @@ export default async function BoxDealsRadarPage() {
                             {product.setCode}
                           </Link>
                           <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-chocobo-muted">
-                            {SEALED_PRODUCT_TYPE_LABELS[product.productType]}
+                            {SEALED_PRODUCT_TYPE_LABELS[product.productType]} ({product.packsPerUnit}p)
                           </span>
+                          {product.isUniversesBeyond ? (
+                            <span className="rounded border border-orange-400/35 bg-orange-500/10 px-1.5 py-0.5 font-semibold text-orange-200">
+                              UB
+                            </span>
+                          ) : null}
                           <span
                             className={`rounded border px-1.5 py-0.5 font-mono font-semibold tabular-nums ${
                               belowMsrp
@@ -380,37 +388,70 @@ export default async function BoxDealsRadarPage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <TrackedAffiliateLink
-                          href={tcgUrl}
-                          merchant="tcgplayer"
-                          placement="deals-msrp"
-                          slug={product.slug}
-                          setCode={product.setCode}
-                          productType={product.productType}
-                          priceCents={product.latestTcgLowCents ?? product.latestTcgMarketCents}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold tabular-nums hover:opacity-95"
-                        >
-                          <span>
-                            TCG{' '}
-                            {formatCentsUsd(
-                              product.latestTcgLowCents ?? product.latestTcgMarketCents
-                            )}
-                          </span>
-                          <span aria-hidden="true">↗</span>
-                        </TrackedAffiliateLink>
-                        <TrackedAffiliateLink
-                          href={ebayUrl}
-                          merchant="ebay"
-                          placement="deals-msrp"
-                          slug={product.slug}
-                          setCode={product.setCode}
-                          productType={product.productType}
-                          priceCents={product.latestEbayMarketCents}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                        >
-                          <span>eBay</span>
-                          <span aria-hidden="true">↗</span>
-                        </TrackedAffiliateLink>
+                        {deal.buyVenue === 'ebay' ? (
+                          <>
+                            <TrackedAffiliateLink
+                              href={ebayUrl}
+                              merchant="ebay"
+                              placement="deals-msrp"
+                              slug={product.slug}
+                              setCode={product.setCode}
+                              productType={product.productType}
+                              priceCents={product.latestEbayMarketCents}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold tabular-nums hover:opacity-95"
+                            >
+                              <span>eBay {formatCentsUsd(deal.buyCents)}</span>
+                              <span aria-hidden="true">↗</span>
+                            </TrackedAffiliateLink>
+                            <TrackedAffiliateLink
+                              href={tcgUrl}
+                              merchant="tcgplayer"
+                              placement="deals-msrp"
+                              slug={product.slug}
+                              setCode={product.setCode}
+                              productType={product.productType}
+                              priceCents={product.latestTcgLowCents ?? product.latestTcgMarketCents}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-chocobo-gold/35 bg-chocobo-gold/10 px-2.5 py-1 text-xs font-semibold text-chocobo-gold hover:bg-chocobo-gold/20"
+                            >
+                              <span>TCG</span>
+                              <span aria-hidden="true">↗</span>
+                            </TrackedAffiliateLink>
+                          </>
+                        ) : (
+                          <>
+                            <TrackedAffiliateLink
+                              href={tcgUrl}
+                              merchant="tcgplayer"
+                              placement="deals-msrp"
+                              slug={product.slug}
+                              setCode={product.setCode}
+                              productType={product.productType}
+                              priceCents={product.latestTcgLowCents ?? product.latestTcgMarketCents}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold tabular-nums hover:opacity-95"
+                            >
+                              <span>
+                                TCG{' '}
+                                {formatCentsUsd(
+                                  product.latestTcgLowCents ?? product.latestTcgMarketCents
+                                )}
+                              </span>
+                              <span aria-hidden="true">↗</span>
+                            </TrackedAffiliateLink>
+                            <TrackedAffiliateLink
+                              href={ebayUrl}
+                              merchant="ebay"
+                              placement="deals-msrp"
+                              slug={product.slug}
+                              setCode={product.setCode}
+                              productType={product.productType}
+                              priceCents={product.latestEbayMarketCents}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                            >
+                              <span>eBay</span>
+                              <span aria-hidden="true">↗</span>
+                            </TrackedAffiliateLink>
+                          </>
+                        )}
                         <TrackedAffiliateLink
                           href={amazonUrl}
                           merchant="amazon"
@@ -472,8 +513,13 @@ export default async function BoxDealsRadarPage() {
                             {product.setCode}
                           </Link>
                           <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-chocobo-muted">
-                            {SEALED_PRODUCT_TYPE_LABELS[product.productType]}
+                            {SEALED_PRODUCT_TYPE_LABELS[product.productType]} ({product.packsPerUnit}p)
                           </span>
+                          {product.isUniversesBeyond ? (
+                            <span className="rounded border border-orange-400/35 bg-orange-500/10 px-1.5 py-0.5 font-semibold text-orange-200">
+                              UB
+                            </span>
+                          ) : null}
                         </div>
                         <span className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono font-semibold text-sky-200 tabular-nums">
                           -{item.discountPct.toFixed(1)}% ({formatCentsUsd(item.savingsCents)} off Mkt)
@@ -553,7 +599,7 @@ export default async function BoxDealsRadarPage() {
               </p>
             </div>
             <Link
-              href="/boxes?type=all&spread=1&sort=spread_desc"
+              href="/boxes?type=all&tag=spread&sort=spread_desc"
               className="font-mono text-xs text-chocobo-gold hover:underline"
             >
               Filter in Directory →
@@ -583,6 +629,11 @@ export default async function BoxDealsRadarPage() {
                         <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-chocobo-muted">
                           {SEALED_PRODUCT_TYPE_LABELS[product.productType]}
                         </span>
+                        {product.language !== 'en' ? (
+                          <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/85">
+                            {SEALED_LANGUAGE_LABELS[product.language]}
+                          </span>
+                        ) : null}
                       </div>
                       <span
                         className={`rounded border px-2 py-0.5 font-mono font-semibold tabular-nums ${
@@ -591,7 +642,7 @@ export default async function BoxDealsRadarPage() {
                             : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                         }`}
                       >
-                        {tcgCheaper ? 'TCG' : 'eBay'} -{spread.absPct.toFixed(1)}% (
+                        {tcgCheaper ? 'TCG' : 'eBay'} -{spread.discountPct.toFixed(1)}% (
                         {formatCentsUsd(spread.absCents)})
                       </span>
                     </div>

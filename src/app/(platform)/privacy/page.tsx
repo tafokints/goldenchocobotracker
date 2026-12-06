@@ -97,13 +97,21 @@ export default function PrivacyPage() {
 
         <section className="space-y-2 text-sm text-chocobo-light/90 leading-relaxed">
           <h2 className="font-display text-lg font-bold text-chocobo-gold">
-            2. Analytics &amp; Performance Telemetry
+            2. Analytics, Local Watchlists &amp; Performance Telemetry
           </h2>
           <p>
             We use privacy-focused <strong className="text-chocobo-light">Vercel Web Analytics</strong>{' '}
             and <strong className="text-chocobo-light">Vercel Speed Insights</strong> to measure
-            aggregate page traffic and Core Web Vitals (LCP, CLS, INP). We do not run third-party
-            advertising trackers, do not build cross-site ad profiles, and never sell user data.
+            aggregate page traffic, anonymous outbound partner click counts, and Core Web Vitals
+            (LCP, CLS, INP). Our zero-login{' '}
+            <Link href="/boxes?view=my-boxes" className="text-chocobo-gold hover:underline">
+              My Boxes
+            </Link>{' '}
+            portfolio saves starred SKUs, quantities, cost basis, and target alerts strictly in your
+            browser&rsquo;s <code className="text-chocobo-gold text-xs">localStorage</code> and never
+            transmits them to our servers unless you explicitly submit an optional buyout inquiry. We
+            do not run third-party advertising trackers, do not build cross-site ad profiles, and
+            never sell user data.
           </p>
         </section>
 

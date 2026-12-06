@@ -30,6 +30,7 @@ import {
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
+  resolveSetQueryAlias,
   scoreBoxQueryMatch,
   slugifySealedProduct,
   type SealedDealCandidate,
@@ -914,5 +915,138 @@ describe('sealed-pricing', () => {
     });
     expect(digest).toContain('Below / Near Launch MSRP');
     expect(digest).toContain('https://serializedtracker.com/boxes/deals');
+  });
+
+  it('enforces Round 2 swarm audit invariants (discountPct <100%, 2.15x SKU mismatch guard, 1Y +14d window, 45d index expiry, and search boundaries)', () => {
+    // 1. 2-card promo "Nightmare Bundle Booster" must never classify as a Gift Bundle
+    expect(
+      classifySealedProduct({
+        name: 'Duskmourn: House of Horror Nightmare Bundle Booster',
+        category: 'booster_pack',
+        subtype: 'special',
+        releaseDate: '2024-10-18',
+      })
+    ).toBeNull();
+
+    // 2. Cross-SKU mismatch (>2.15x ratio, e.g. $122.29 box vs $12.59 pack) is never actionable, and discountPct < 100%
+    const blbMismatch = computeVenueSpread({
+      tcgMarketCents: 1259,
+      ebayMarketCents: 12229,
+      salesVolume: 14,
+      productType: 'collector_pack',
+    });
+    expect(blbMismatch?.isActionable).toBe(false);
+    expect(blbMismatch?.discountPct).toBeLessThan(100);
+
+    const validSpread = computeVenueSpread({
+      tcgMarketCents: 60000,
+      ebayMarketCents: 45000,
+      salesVolume: 10,
+      productType: 'collector_box',
+    });
+    expect(validSpread?.isActionable).toBe(true);
+    expect(validSpread?.discountPct).toBe(25); // $150 / $600 = 25% below pricier venue (not 33.3%)
+
+    // 3. computeOneYearChangePct matches archive dates up to +14d after T-365d
+    const oneYear = computeOneYearChangePct([
+      { snapshotDate: '2025-12-08', marketCents: 20000 }, // +3d after T-365d (2025-12-05)
+      { snapshotDate: '2026-12-05', marketCents: 25000 },
+    ]);
+    expect(oneYear).toBe(25);
+
+    // 4. computeCollectorBoxIndexSeries expires constituents stale >45 days instead of carrying 453 days
+    const indexPts = computeCollectorBoxIndexSeries([
+      {
+        id: 'active-box',
+        releaseDate: '2024-01-01',
+        isUniversesBeyond: false,
+        hasSerializedCards: false,
+        snapshots: [
+          { snapshotDate: '2025-09-01', marketCents: 20000 },
+          { snapshotDate: '2026-12-01', marketCents: 21000 },
+          { snapshotDate: '2026-12-02', marketCents: 21000 },
+        ],
+      },
+      {
+        id: 'stale-gap-box',
+        releaseDate: '2024-01-01',
+        isUniversesBeyond: false,
+        hasSerializedCards: false,
+        snapshots: [
+          { snapshotDate: '2025-09-01', marketCents: 10000 },
+          // Missing on 2026-12-01 (456 days stale), reappears at $300 on 2026-12-02:
+          // must NOT cause a single-day +100% index jump on 2026-12-02!
+          { snapshotDate: '2026-12-02', marketCents: 30000 },
+        ],
+      },
+    ]);
+    const dec1 = indexPts.find((p) => p.date === '2026-12-01');
+    const dec2 = indexPts.find((p) => p.date === '2026-12-02');
+    expect(dec1?.allMedianCents).toBe(21000);
+    expect(dec2?.allIdx).toBe(dec1?.allIdx);
+
+    // 5. Search boundaries: `d&d` matches AFR, `ub` does NOT match Double Masters, `play` does NOT match Display
+    expect(
+      matchesBoxQuery(
+        {
+          name: 'Adventures in the Forgotten Realms Collector Booster Box',
+          setName: 'Adventures in the Forgotten Realms',
+          setCode: 'AFR',
+        },
+        'd&d'
+      )
+    ).toBe(true);
+    expect(
+      matchesBoxQuery(
+        {
+          name: 'Double Masters 2022 Collector Booster Display',
+          setName: 'Double Masters 2022',
+          setCode: '2X2',
+          productType: 'collector_box',
+          isUniversesBeyond: false,
+        },
+        'ub'
+      )
+    ).toBe(false);
+    expect(
+      matchesBoxQuery(
+        {
+          name: 'Kamigawa: Neon Dynasty Set Booster Display',
+          setName: 'Kamigawa: Neon Dynasty',
+          setCode: 'NEO',
+          productType: 'set_box',
+        },
+        'play'
+      )
+    ).toBe(false);
+    expect(resolveSetQueryAlias('ff')).toBe('fin');
+    expect(resolveSetQueryAlias('lotr')).toBe('ltr');
+
+    // 6. Pre-release SKUs excluded from venueArbitrage
+    const preorderSku: SealedDealCandidate = {
+      slug: 'future-cbb',
+      name: 'Future Set Collector Booster Box',
+      setCode: 'FUT',
+      setName: 'Future Set',
+      productType: 'collector_box',
+      language: 'en',
+      edition: 'standard',
+      packsPerUnit: 12,
+      releaseDate: '2027-04-09',
+      msrpCents: 29988,
+      isUniversesBeyond: false,
+      hasSerializedCards: false,
+      imageUrl: null,
+      tcgplayerProductId: 999999,
+      latestTcgMarketCents: 35000,
+      latestTcgLowCents: 34000,
+      latestEbayMarketCents: 29000,
+      latestSalesVolume: 12,
+      change30dPct: null,
+      change90dPct: null,
+      allTimeHighCents: null,
+      allTimeLowCents: null,
+    };
+    expect(computeSealedDealSignals([preorderSku], '2026-12-05').venueArbitrage).toHaveLength(0);
   });
 });

@@ -8,6 +8,7 @@ import {
   computeLiquidityInfo,
   computeNetSellerCents,
   formatCentsUsd,
+  getPrintStatus,
   isBoosterBoxType,
   type CollectorMathSummary,
 } from '@/lib/sealed-pricing';
@@ -58,13 +59,13 @@ export default function BoxHeroPriceSuite({
   ebayUrl,
   amazonUrl,
 }: BoxHeroPriceSuiteProps) {
-  const [priceMode, setPriceMode] = useState<'buyer' | 'seller_net'>('buyer');
+  const [priceMode, setPriceMode] = useState<'buyer' | 'seller_net' | 'lgs_trade'>('buyer');
   const isStarred = useIsBoxStarred(product.slug);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(PRICE_MODE_STORAGE_KEY);
-      if (saved === 'seller_net' || saved === 'buyer') {
+      if (saved === 'seller_net' || saved === 'buyer' || saved === 'lgs_trade') {
         setPriceMode(saved);
       }
     } catch {
@@ -72,7 +73,7 @@ export default function BoxHeroPriceSuite({
     }
   }, []);
 
-  const updatePriceMode = (next: 'buyer' | 'seller_net') => {
+  const updatePriceMode = (next: 'buyer' | 'seller_net' | 'lgs_trade') => {
     setPriceMode(next);
     try {
       window.localStorage.setItem(PRICE_MODE_STORAGE_KEY, next);
@@ -82,8 +83,14 @@ export default function BoxHeroPriceSuite({
   };
 
   const isSellerNet = priceMode === 'seller_net';
-  const applyMode = (cents: number | null | undefined) =>
-    isSellerNet ? computeNetSellerCents(cents) : (cents ?? null);
+  const isLgsTrade = priceMode === 'lgs_trade';
+  const isPreRelease = getPrintStatus(product.releaseDate) === 'pre_release';
+  const applyMode = (cents: number | null | undefined) => {
+    if (cents === null || cents === undefined || !Number.isFinite(cents) || cents <= 0) return null;
+    if (isSellerNet) return computeNetSellerCents(cents);
+    if (isLgsTrade) return Math.round(cents * 0.8);
+    return cents;
+  };
 
   const hasEbayMarket = product.latestEbayMarketCents !== null;
   const hasTcgVsEbaySpread =
@@ -139,10 +146,20 @@ export default function BoxHeroPriceSuite({
 
   const spreadPct = math.tcgVsEbaySpreadPct ?? 0;
   const rawSpreadCents = math.tcgVsEbaySpreadCents ?? 0;
+  const maxVenueForDiscount =
+    product.latestTcgMarketCents && product.latestEbayMarketCents
+      ? Math.max(product.latestTcgMarketCents, product.latestEbayMarketCents)
+      : 0;
+  const buyerDiscountPct =
+    maxVenueForDiscount > 0
+      ? Math.round((Math.abs(rawSpreadCents) / maxVenueForDiscount) * 1000) / 10
+      : Math.abs(spreadPct);
   const spreadCents =
     isSellerNet && rawSpreadCents !== 0
       ? Math.round(rawSpreadCents * 0.87)
-      : rawSpreadCents;
+      : isLgsTrade && rawSpreadCents !== 0
+        ? Math.round(rawSpreadCents * 0.8)
+        : rawSpreadCents;
   const spreadColor =
     spreadPct > 0
       ? 'text-sky-300'
@@ -151,9 +168,9 @@ export default function BoxHeroPriceSuite({
         : 'text-chocobo-muted';
   const spreadPrimaryText =
     spreadPct > 0
-      ? `eBay -${spreadPct.toFixed(1)}%`
+      ? `eBay -${buyerDiscountPct.toFixed(1)}%`
       : spreadPct < 0
-        ? `TCG ${spreadPct.toFixed(1)}%`
+        ? `TCG -${buyerDiscountPct.toFixed(1)}%`
         : 'Parity (0.0%)';
   const spreadSubText =
     Math.abs(spreadCents) >= 100
@@ -183,10 +200,10 @@ export default function BoxHeroPriceSuite({
         >
           <button
             type="button"
-            aria-pressed={!isSellerNet}
+            aria-pressed={priceMode === 'buyer'}
             onClick={() => updatePriceMode('buyer')}
-            className={`rounded-full px-3.5 py-1 font-semibold transition-all cursor-pointer ${
-              !isSellerNet
+            className={`rounded-full px-3 py-1 font-semibold transition-all cursor-pointer ${
+              priceMode === 'buyer'
                 ? 'neon-pill-cobalt'
                 : 'text-chocobo-muted hover:text-white'
             }`}
@@ -197,13 +214,25 @@ export default function BoxHeroPriceSuite({
             type="button"
             aria-pressed={isSellerNet}
             onClick={() => updatePriceMode('seller_net')}
-            className={`rounded-full px-3.5 py-1 font-semibold transition-all cursor-pointer ${
+            className={`rounded-full px-3 py-1 font-semibold transition-all cursor-pointer ${
               isSellerNet
                 ? 'neon-pill-ember'
                 : 'text-chocobo-muted hover:text-white'
             }`}
           >
             Seller Net (-13%)
+          </button>
+          <button
+            type="button"
+            aria-pressed={isLgsTrade}
+            onClick={() => updatePriceMode('lgs_trade')}
+            className={`rounded-full px-3 py-1 font-semibold transition-all cursor-pointer ${
+              isLgsTrade
+                ? 'neon-pill-ember'
+                : 'text-chocobo-muted hover:text-white'
+            }`}
+          >
+            80% Trade
           </button>
         </div>
 
@@ -239,7 +268,11 @@ export default function BoxHeroPriceSuite({
       >
         <div className="neon-recessed rounded-xl p-3.5">
           <div className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
-            {isSellerNet ? 'TCG Net (-13%)' : 'TCGplayer Market'}
+            {isSellerNet
+              ? 'TCG Net (-13%)'
+              : isLgsTrade
+                ? 'TCG 80% Trade'
+                : 'TCGplayer Market'}
           </div>
           <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
             {formatCentsUsd(displayTcgCents)}
@@ -271,7 +304,11 @@ export default function BoxHeroPriceSuite({
               title="Realized eBay sold comps tracked via PriceCharting (USD)"
               className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted"
             >
-              {isSellerNet ? 'eBay Net (-13%)' : 'eBay Sold Comps'}
+              {isSellerNet
+                ? 'eBay Net (-13%)'
+                : isLgsTrade
+                  ? 'eBay 80% Trade'
+                  : 'eBay Sold Comps'}
             </div>
             <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-emerald-300 tabular-nums">
               {formatCentsUsd(displayEbayCents)}
@@ -286,7 +323,7 @@ export default function BoxHeroPriceSuite({
 
         <div className="neon-recessed rounded-xl p-3.5">
           <div className="font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
-            {isSellerNet ? 'Net / Pack' : 'Implied / Pack'}
+            {isSellerNet ? 'Net / Pack' : isLgsTrade ? 'Trade / Pack' : 'Implied / Pack'}
           </div>
           <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
             {formatCentsUsd(displayPerPackCents)}
@@ -331,7 +368,7 @@ export default function BoxHeroPriceSuite({
           }`}
         >
           <div className="flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
-            <span>Range Position</span>
+            <span>{isPreRelease ? 'Presale Range' : 'Range Position'}</span>
             {msrpMultiple !== null ? (
               <span
                 className="text-chocobo-gold font-semibold tabular-nums"
@@ -486,7 +523,9 @@ export default function BoxHeroPriceSuite({
           ) : null}
         </div>
         <p className="text-[11px] text-chocobo-muted">
-          USD market estimates · Paid affiliate links (TCGplayer, eBay Partner Network, Amazon Associates) may earn a commission at no extra cost.
+          USD market estimates. As an Amazon Associate I earn from qualifying purchases; paid
+          affiliate links (TCGplayer, eBay Partner Network, Amazon) may earn a commission at no
+          extra cost.
         </p>
       </div>
     </div>

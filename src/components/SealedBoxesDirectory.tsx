@@ -20,6 +20,7 @@ import {
   getPrintStatus,
   isBoosterBoxType,
   matchesBoxQuery,
+  scoreBoxQueryMatch,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -105,7 +106,11 @@ function matchesTypeFilter(productType: SealedProductType, filter: DirectoryType
   return productType === filter;
 }
 
-function hasActionableSpread(p: SealedProductRecord): boolean {
+function hasActionableSpread(
+  p: SealedProductRecord,
+  todayIso = new Date().toISOString().slice(0, 10)
+): boolean {
+  if (p.releaseDate && p.releaseDate > todayIso) return false;
   const spread = computeVenueSpread({
     tcgMarketCents: p.latestTcgMarketCents,
     ebayMarketCents: p.latestEbayMarketCents,
@@ -167,8 +172,8 @@ function SpreadSubBadge({ product }: { product: SealedProductRecord }) {
       }`}
       title={
         tcgCheaper
-          ? `TCGplayer Market is ${formatCentsUsd(spread.absCents)} (${spread.absPct.toFixed(1)}%) below eBay Sold`
-          : `eBay Sold is ${formatCentsUsd(spread.absCents)} (${spread.absPct.toFixed(1)}%) below TCGplayer Market`
+          ? `TCGplayer Market is ${formatCentsUsd(spread.absCents)} (${spread.discountPct.toFixed(1)}%) below eBay Sold`
+          : `eBay Sold is ${formatCentsUsd(spread.absCents)} (${spread.discountPct.toFixed(1)}%) below TCGplayer Market`
       }
     >
       {tcgCheaper
@@ -205,7 +210,13 @@ export default function SealedBoxesDirectory({
 
       setTypeFilter(t && VALID_TYPE_FILTERS.has(t) ? t : 'collector_box');
       setLangFilter(l && VALID_LANG_FILTERS.has(l) ? l : 'en');
-      setTagFilter(tag && VALID_TAG_FILTERS.has(tag) ? tag : 'all');
+      const resolvedTag: TagFilter =
+        tag && VALID_TAG_FILTERS.has(tag)
+          ? tag
+          : params.get('spread') === '1'
+            ? 'spread'
+            : 'all';
+      setTagFilter(resolvedTag);
       setSortBy(s && VALID_SORTS.has(s) ? s : 'price_desc');
       setSearch(q ?? '');
       urlHydratedRef.current = true;
@@ -229,6 +240,7 @@ export default function SealedBoxesDirectory({
 
     if (tagFilter === 'all') params.delete('tag');
     else params.set('tag', tagFilter);
+    params.delete('spread');
 
     if (sortBy === 'price_desc') params.delete('sort');
     else params.set('sort', sortBy);
@@ -452,7 +464,7 @@ export default function SealedBoxesDirectory({
       if (tagFilter === 'oop' && getPrintStatus(p.releaseDate, todayIso) !== 'out_of_print') {
         return false;
       }
-      if (tagFilter === 'spread' && !hasActionableSpread(p)) return false;
+      if (tagFilter === 'spread' && !hasActionableSpread(p, todayIso)) return false;
       if (search && !matchesBoxQuery(p, search)) return false;
       return true;
     });
@@ -463,13 +475,19 @@ export default function SealedBoxesDirectory({
       const pr = primaryPrice(p);
       return pr && p.packsPerUnit > 0 ? Math.round(pr / p.packsPerUnit) : null;
     };
-    const absSpreadPct = (p: SealedProductRecord) =>
-      computeVenueSpread({
+    const absSpreadPct = (p: SealedProductRecord) => {
+      if (p.releaseDate && p.releaseDate > todayIso) return null;
+      const sp = computeVenueSpread({
         tcgMarketCents: p.latestTcgMarketCents,
         ebayMarketCents: p.latestEbayMarketCents,
         salesVolume: p.latestSalesVolume,
         productType: p.productType,
-      })?.absPct ?? null;
+      });
+      return sp?.isActionable ? sp.discountPct : null;
+    };
+    const cleanQuery = search.trim();
+    const queryTier = (p: SealedProductRecord) =>
+      cleanQuery ? (scoreBoxQueryMatch(p, cleanQuery) >= 750 ? 1 : 0) : 0;
     const typeTieRank = (t: SealedProductType): number => {
       if (t === 'collector_box') return 0;
       if (isBoosterBoxType(t)) return 1;
@@ -480,6 +498,10 @@ export default function SealedBoxesDirectory({
     };
 
     return [...list].sort((a, b) => {
+      if (cleanQuery && sortBy === 'price_desc') {
+        const tierDiff = queryTier(b) - queryTier(a);
+        if (tierDiff !== 0) return tierDiff;
+      }
       switch (sortBy) {
         case 'price_desc':
           return compareNullableNum(primaryPrice(a), primaryPrice(b), 'desc', a.name, b.name);
@@ -633,8 +655,10 @@ export default function SealedBoxesDirectory({
   const getRowBuyUrls = (p: SealedProductRecord) => {
     const suffix =
       p.productType === 'collector_box' || isBoosterBoxType(p.productType)
-        ? ' -empty -case'
-        : '';
+        ? ' -empty -case -pack'
+        : p.productType === 'gift_bundle'
+          ? ' -empty -case'
+          : '';
     const tcgHref = p.tcgplayerProductId
       ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId, { subId1: 'dir-row' })
       : buildTcgplayerAffiliateSearchUrl(p.name, { subId1: 'dir-row' });

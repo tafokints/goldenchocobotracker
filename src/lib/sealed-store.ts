@@ -149,7 +149,8 @@ function mapProductRow(
 }
 
 function mergeSnapshotsToChartPoints(
-  rows: Array<typeof sealedPriceSnapshots.$inferSelect>
+  rows: Array<typeof sealedPriceSnapshots.$inferSelect>,
+  releaseDate?: string | null
 ): SealedChartPoint[] {
   const byDate = new Map<string, SealedChartPoint>();
   for (const r of rows) {
@@ -169,7 +170,17 @@ function mergeSnapshotsToChartPoints(
     }
     byDate.set(r.snapshotDate, existing);
   }
-  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  if (releaseDate && /^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (releaseDate <= todayIso) {
+      const postRelease = sorted.filter((pt) => pt.date >= releaseDate);
+      if (postRelease.length > 0) {
+        return postRelease;
+      }
+    }
+  }
+  return sorted;
 }
 
 export async function listSealedProducts(): Promise<SealedProductRecord[]> {
@@ -437,7 +448,7 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
     change1yPct: computeOneYearChangePct(primarySnaps, { releaseDate: row.releaseDate }),
   };
   const siblings = siblingRows.filter((s) => s.isActive).map((s) => mapProductRow(s, trackerMap));
-  const chartPoints = mergeSnapshotsToChartPoints(snapRows);
+  const chartPoints = mergeSnapshotsToChartPoints(snapRows, row.releaseDate);
 
   const minDate = chartPoints.length > 0 ? chartPoints[0].date : undefined;
   const { milestones, trackerProgress } = product.trackerId
@@ -479,14 +490,24 @@ export async function getSealedProductBySlug(slug: string): Promise<SealedProduc
           .find((s): s is SealedProductRecord => Boolean(s))
       : undefined;
 
+  const caseEffectivePriceCents =
+    product.productType === 'collector_case' &&
+    product.latestTcgLowCents &&
+    product.latestTcgMarketCents &&
+    product.latestTcgLowCents > product.latestTcgMarketCents
+      ? product.latestTcgLowCents
+      : (product.latestTcgMarketCents ?? product.latestEbayMarketCents);
+
   const math = computeCollectorMath({
-    primaryPriceCents: product.latestTcgMarketCents ?? product.latestEbayMarketCents,
+    primaryPriceCents: caseEffectivePriceCents,
     tcgMarketCents: product.latestTcgMarketCents,
     ebayMarketCents: product.latestEbayMarketCents,
     packsPerUnit: product.packsPerUnit,
     siblingPackPriceCents: siblingPack?.latestTcgMarketCents ?? siblingPack?.latestEbayMarketCents,
     siblingBoxPriceCents:
-      caseSiblingBox?.latestTcgMarketCents ?? caseSiblingBox?.latestEbayMarketCents,
+      caseSiblingBox?.latestTcgLowCents ??
+      caseSiblingBox?.latestTcgMarketCents ??
+      caseSiblingBox?.latestEbayMarketCents,
     siblingBoxPacksPerUnit: caseSiblingBox?.packsPerUnit ?? null,
     pairedBoosterBox: pairedBooster
       ? {
@@ -548,7 +569,7 @@ export async function getSealedBoxSummaryForTracker(
 
   const trackerMap = new Map(trackerRows.map((t) => [t.id, { slug: t.slug, name: t.name }]));
   const product = mapProductRow(flagship, trackerMap);
-  const chartPoints = mergeSnapshotsToChartPoints(snapRows);
+  const chartPoints = mergeSnapshotsToChartPoints(snapRows, flagship.releaseDate);
 
   const matchingPacks = linked.filter(
     (p) =>
@@ -669,7 +690,7 @@ export async function getSealedProductsForComparison(slugs: string[]): Promise<{
   const seriesBySlug: Record<string, SealedChartPoint[]> = {};
   const products = matched.map((p) => {
     const rows = snapsByProd.get(p.id) ?? [];
-    seriesBySlug[p.slug] = mergeSnapshotsToChartPoints(rows);
+    seriesBySlug[p.slug] = mergeSnapshotsToChartPoints(rows, p.releaseDate);
     const tcgSnaps = rows
       .filter((s) => s.source === 'tcgplayer')
       .map((s) => ({ snapshotDate: s.snapshotDate, marketCents: s.marketCents }));
@@ -694,6 +715,9 @@ export interface QuickSearchBoxItem {
   productType: SealedProductType;
   language: SealedLanguage;
   edition: SealedEdition;
+  releaseDate: string | null;
+  isUniversesBeyond: boolean;
+  hasSerializedCards: boolean;
   serializedNote: string | null;
   primaryPriceCents: number | null;
   change30dPct: number | null;
@@ -741,6 +765,9 @@ const getCachedQuickSearchBoxes = unstable_cache(
       productType: p.productType,
       language: p.language,
       edition: p.edition,
+      releaseDate: p.releaseDate,
+      isUniversesBeyond: p.isUniversesBeyond,
+      hasSerializedCards: p.hasSerializedCards,
       serializedNote: p.serializedNote,
       primaryPriceCents: p.latestTcgMarketCents ?? p.latestEbayMarketCents,
       change30dPct: p.change30dPct,
@@ -862,7 +889,9 @@ export interface SealedSetSummary {
   trackerName: string | null;
   skuCount: number;
   collectorBox: SealedProductRecord | null;
+  specialEditionCollectorBox: SealedProductRecord | null;
   boosterBox: SealedProductRecord | null;
+  draftBox: SealedProductRecord | null;
   giftBundle: SealedProductRecord | null;
   collectorToBoosterRatio: number | null;
   heroImageUrl: string | null;
@@ -917,11 +946,22 @@ function summarizeSetProducts(
     sorted.find((p) => p.productType === 'collector_box') ??
     null;
 
+  const specialEditionCollectorBox =
+    sorted.find(
+      (p) =>
+        p.productType === 'collector_box' &&
+        p.language === 'en' &&
+        p.edition === 'special_edition'
+    ) ?? null;
+
   const boosterPriority: SealedProductType[] = ['play_box', 'set_box', 'draft_box'];
   const boosterBox =
     boosterPriority
       .map((t) => sorted.find((p) => p.productType === t && p.language === 'en'))
       .find((p): p is SealedProductRecord => Boolean(p)) ?? null;
+
+  const draftBox =
+    sorted.find((p) => p.productType === 'draft_box' && p.language === 'en') ?? null;
 
   const giftBundle =
     sorted.find((p) => p.productType === 'gift_bundle' && p.language === 'en') ?? null;
@@ -938,12 +978,12 @@ function summarizeSetProducts(
       : null;
 
   const flagship = collectorBox ?? boosterBox ?? giftBundle ?? sorted[0];
-  const releaseDates = sorted
-    .filter((p) => p.edition === 'standard' && p.releaseDate)
-    .map((p) => p.releaseDate!)
-    .sort((a, b) => a.localeCompare(b));
   const releaseDate =
-    releaseDates[0] ?? flagship?.releaseDate ?? sorted.find((p) => p.releaseDate)?.releaseDate ?? null;
+    collectorBox?.releaseDate ??
+    boosterBox?.releaseDate ??
+    flagship?.releaseDate ??
+    sorted.find((p) => p.releaseDate)?.releaseDate ??
+    null;
 
   const serializedCarrier = sorted.find((p) => p.hasSerializedCards);
   const trackerCarrier = sorted.find((p) => p.trackerSlug);
@@ -964,7 +1004,9 @@ function summarizeSetProducts(
     trackerName: trackerCarrier?.trackerName ?? null,
     skuCount: sorted.length,
     collectorBox,
+    specialEditionCollectorBox,
     boosterBox,
+    draftBox,
     giftBundle,
     collectorToBoosterRatio,
     heroImageUrl:
@@ -1056,7 +1098,10 @@ export async function getSealedSetByCode(rawCode: string): Promise<SealedSetDeta
   const flagshipProduct =
     summary.collectorBox ?? summary.boosterBox ?? summary.giftBundle ?? enriched[0] ?? null;
   const flagshipChartPoints = flagshipProduct
-    ? mergeSnapshotsToChartPoints(snapsByProd.get(flagshipProduct.id) ?? [])
+    ? mergeSnapshotsToChartPoints(
+        snapsByProd.get(flagshipProduct.id) ?? [],
+        flagshipProduct.releaseDate
+      )
     : [];
 
   // Deduplicate top hits across set SKUs (preferring Collector Box -> Booster Box)

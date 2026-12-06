@@ -22,6 +22,7 @@ export async function POST(request: Request) {
   revalidatePath('/boxes/deals');
   revalidatePath('/boxes/compare');
   revalidatePath('/boxes/[slug]', 'page');
+  revalidatePath('/boxes/sets');
   revalidatePath('/boxes/sets/[setCode]', 'page');
   revalidatePath('/partners');
   revalidatePath('/llms.txt');

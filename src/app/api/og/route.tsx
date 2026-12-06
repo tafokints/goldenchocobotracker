@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import sharp from 'sharp';
 import { ImageResponse } from 'next/og';
 import { NextRequest, NextResponse } from 'next/server';
 import { formatGradingDisplay, formatSubgradesCompact } from '@/lib/grading';
@@ -21,6 +22,7 @@ import {
 } from '@/lib/theme';
 import {
   formatCentsUsd,
+  getPrintStatus,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -155,16 +157,29 @@ function computeSupplyEstimate(primarySeries?: SeriesWithCards | null): {
 async function fetchRemoteOgImageSafe(url?: string | null): Promise<string | null> {
   if (!url || !url.startsWith('https://')) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2200);
+  const timer = setTimeout(() => controller.abort(), 2400);
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) return null;
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('image/png') && !ct.includes('image/jpeg') && !ct.includes('image/jpg')) {
+    const isWebp = ct.includes('image/webp') || /\.webp(\?|$)/i.test(url);
+    if (
+      !ct.includes('image/png') &&
+      !ct.includes('image/jpeg') &&
+      !ct.includes('image/jpg') &&
+      !isWebp
+    ) {
       return null;
     }
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.byteLength === 0 || buf.byteLength > 2_500_000) return null;
+    if (isWebp) {
+      const pngBuf = await sharp(buf)
+        .resize({ width: 320, height: 320, fit: 'inside', withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      return `data:image/png;base64,${pngBuf.toString('base64')}`;
+    }
     const mime = ct.includes('image/png') ? 'image/png' : 'image/jpeg';
     return `data:${mime};base64,${buf.toString('base64')}`;
   } catch {
@@ -185,7 +200,7 @@ export async function GET(request: NextRequest) {
   if (view === 'boxes') {
     const mode = searchParams.get('mode');
     const summary = await getHubBoxMoversSummary();
-    const totalSkus = summary?.totalSkus ?? 294;
+    const totalSkus = summary?.totalSkus ?? 293;
     const medianCbb = formatCentsUsd(summary?.medianCollectorCents ?? null);
     const medianBooster = formatCentsUsd(summary?.medianBoosterCents ?? null);
     const topGainer = summary?.topGainer;
@@ -382,6 +397,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Box not found' }, { status: 404 });
     }
     const { product, math } = detail;
+    const isPreRelease = getPrintStatus(product.releaseDate) === 'pre_release';
     const boxImgUri = await fetchRemoteOgImageSafe(product.imageUrl);
     const primaryCents = product.latestTcgMarketCents ?? product.latestEbayMarketCents;
     const c30 = product.change30dPct;
@@ -606,7 +622,9 @@ export async function GET(request: NextRequest) {
               <div style={{ display: 'flex', fontSize: 15, color: '#9BA3B0' }}>
                 {product.msrpCents
                   ? `Launch MSRP ${formatCentsUsd(product.msrpCents)}`
-                  : 'Post-release history'}
+                  : isPreRelease
+                    ? 'Presale history'
+                    : 'Post-release history'}
               </div>
             </div>
           </div>
@@ -616,7 +634,7 @@ export async function GET(request: NextRequest) {
             {rangePct !== null ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 16 }}>
                 <div style={{ display: 'flex', color: '#9BA3B0' }}>
-                  {`Post-Release Low ${formatCentsUsd(low)}`}
+                  {`${isPreRelease ? 'Presale Low' : 'Post-Release Low'} ${formatCentsUsd(low)}`}
                 </div>
                 <div
                   style={{
@@ -683,6 +701,7 @@ export async function GET(request: NextRequest) {
     const boosterLabel = detail.boosterBox
       ? SEALED_PRODUCT_TYPE_LABELS[detail.boosterBox.productType]
       : 'Booster Box';
+    const setImgUri = await fetchRemoteOgImageSafe(detail.heroImageUrl);
 
     return new ImageResponse(
       (
@@ -700,27 +719,60 @@ export async function GET(request: NextRequest) {
             border: '6px solid #FF5A1F',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 12,
-                fontSize: 18,
-                color: '#FF7849',
-                fontWeight: 700,
-                letterSpacing: 2,
+                justifyContent: 'center',
+                width: 120,
+                height: 120,
+                borderRadius: 18,
+                background: '#0B0D12',
+                border: '1px solid rgba(255,255,255,0.14)',
+                padding: 10,
+                flexShrink: 0,
               }}
             >
-              <div style={{ display: 'flex' }}>
-                {`MTG SET SEALED MATRIX · ${detail.setCode} · ${detail.skuCount} TRACKED SKUS`}
+              {setImgUri ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={setImgUri}
+                  alt=""
+                  width={100}
+                  height={100}
+                  style={{ width: 100, height: 100, objectFit: 'contain' }}
+                />
+              ) : (
+                <div style={{ display: 'flex', fontSize: 30, fontWeight: 800, color: '#FF5A1F' }}>
+                  {detail.setCode}
+                </div>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  fontSize: 18,
+                  color: '#FF7849',
+                  fontWeight: 700,
+                  letterSpacing: 2,
+                }}
+              >
+                <div style={{ display: 'flex' }}>
+                  {`MTG SET SEALED MATRIX · ${detail.setCode} · ${detail.skuCount} TRACKED SKUS`}
+                </div>
               </div>
-            </div>
-            <div style={{ display: 'flex', fontSize: 50, fontWeight: 800, color: '#FFFFFF' }}>
-              {`${detail.setName} Booster Box Prices`}
-            </div>
-            <div style={{ display: 'flex', fontSize: 21, color: '#9BA3B0' }}>
-              Collector Box vs. Play/Set/Draft Display · Gift Bundles · Cases · Top Chase Singles
+              <div style={{ display: 'flex', fontSize: 46, fontWeight: 800, color: '#FFFFFF' }}>
+                {`${detail.setName} Booster Box Prices`}
+              </div>
+              <div style={{ display: 'flex', fontSize: 20, color: '#9BA3B0' }}>
+                {detail.collectorBox
+                  ? 'Collector Box vs. Play/Set/Draft Display · Gift Bundles · Cases · Top Chase Singles'
+                  : 'Sealed Booster Display Matrix · TCGplayer Low Floors · eBay Sold · Chase Singles'}
+              </div>
             </div>
           </div>
 

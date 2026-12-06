@@ -80,8 +80,10 @@ export default async function BoxDetailPage({ params }: PageProps) {
     product.productType === 'play_box' ||
     product.productType === 'set_box' ||
     product.productType === 'draft_box'
-      ? ' -empty -case'
-      : '';
+      ? ' -empty -case -pack'
+      : product.productType === 'gift_bundle'
+        ? ' -empty -case'
+        : '';
   const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${product.name}${ebayQuerySuffix}`, {
     customId: `box-${product.slug.slice(0, 56)}`,
   });
@@ -122,8 +124,18 @@ export default async function BoxDetailPage({ params }: PageProps) {
   const topHits = (product.topHitsJson ?? []).slice(0, 5);
   const hitsSummary = computeTopHitsSummary(topHits, primaryCents);
 
-  const offerCount =
-    (product.latestTcgMarketCents ? 1 : 0) + (product.latestEbayMarketCents ? 1 : 0) + 1;
+  const allVenuePrices = [
+    product.latestTcgLowCents,
+    product.latestTcgMarketCents,
+    product.latestEbayMarketCents,
+  ].filter((v): v is number => typeof v === 'number' && v > 0);
+  const offerCount = Math.max(
+    1,
+    (product.latestTcgMarketCents ? 1 : 0) + (product.latestEbayMarketCents ? 1 : 0)
+  );
+  const setSinglesTcgUrl = buildTcgplayerAffiliateSearchUrl(product.setName, {
+    subId1: 'box-singles-escape',
+  });
 
   const redditCitation = formatBoxRedditCitation({
     name: product.name,
@@ -137,12 +149,19 @@ export default async function BoxDetailPage({ params }: PageProps) {
     canonicalUrl,
   });
 
+  const lowAskExceedsMkt =
+    product.latestTcgLowCents !== null &&
+    product.latestTcgMarketCents !== null &&
+    product.latestTcgLowCents > product.latestTcgMarketCents;
+
   const faqItems: Array<{ q: string; a: string }> = [
     {
       q: `What is the current market price of ${product.name}?`,
-      a: `${product.name} (${product.setCode}) currently tracks at ${formatCentsUsd(primaryCents)} market${
+      a: `${product.name} (${product.setCode}) currently tracks at ${formatCentsUsd(primaryCents)} USD market${
         product.latestTcgLowCents
-          ? `, with a lowest active TCGplayer listing floor of ${formatCentsUsd(product.latestTcgLowCents)}`
+          ? lowAskExceedsMkt
+            ? `, with a lowest active TCGplayer ask of ${formatCentsUsd(product.latestTcgLowCents)}`
+            : `, with a lowest active TCGplayer listing floor of ${formatCentsUsd(product.latestTcgLowCents)}`
           : ''
       }${
         product.latestEbayMarketCents
@@ -186,22 +205,14 @@ export default async function BoxDetailPage({ params }: PageProps) {
           '@type': 'Brand',
           name: 'Magic: The Gathering',
         },
-        ...(primaryCents
+        ...(allVenuePrices.length > 0
           ? {
               offers: {
                 '@type': 'AggregateOffer',
                 priceCurrency: 'USD',
                 offerCount,
-                lowPrice: (
-                  Math.min(product.latestTcgLowCents ?? primaryCents, primaryCents) / 100
-                ).toFixed(2),
-                highPrice: (
-                  Math.max(
-                    product.latestTcgMarketCents ?? primaryCents,
-                    product.latestEbayMarketCents ?? primaryCents,
-                    product.latestTcgLowCents ?? primaryCents
-                  ) / 100
-                ).toFixed(2),
+                lowPrice: (Math.min(...allVenuePrices) / 100).toFixed(2),
+                highPrice: (Math.max(...allVenuePrices) / 100).toFixed(2),
                 url: canonicalUrl,
               },
             }
@@ -478,6 +489,22 @@ export default async function BoxDetailPage({ params }: PageProps) {
               </span>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/25 px-3.5 py-2 text-xs">
+              <span className="text-chocobo-muted">
+                Prefer buying guaranteed singles instead of cracking packs?
+              </span>
+              <TrackedAffiliateLink
+                href={setSinglesTcgUrl}
+                merchant="tcgplayer"
+                placement="box-singles-escape"
+                slug={product.slug}
+                setCode={product.setCode}
+                className="font-semibold text-chocobo-gold hover:underline"
+              >
+                Shop All {product.setName} Singles on TCGplayer (Paid) ↗
+              </TrackedAffiliateLink>
+            </div>
+
             {/* Chase Sum vs. Box Cost Reality Bar */}
             {hitsSummary ? (
               <div className="neon-recessed grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl p-3.5 text-xs">
@@ -696,6 +723,7 @@ export default async function BoxDetailPage({ params }: PageProps) {
             <div className="shrink-0">
               <ConsignmentQuoteButton
                 trackerSlug="boxes"
+                seriesSlug={product.slug}
                 trackerName={product.name}
                 defaultCondition={
                   product.productType === 'collector_case'
@@ -703,7 +731,13 @@ export default async function BoxDetailPage({ params }: PageProps) {
                     : 'Factory Sealed Boxes (Clean Shrinkwrap)'
                 }
                 defaultValueBand={
-                  primaryCents >= 500_000 ? '$5,000 – $15,000' : '$1,500 – $5,000'
+                  primaryCents >= 5_000_000
+                    ? '$50,000 – $150,000'
+                    : primaryCents >= 1_500_000
+                      ? '$15,000 – $50,000'
+                      : primaryCents >= 500_000
+                        ? '$5,000 – $15,000'
+                        : '$1,500 – $5,000'
                 }
                 buttonLabel="Compare Private Buyout Quotes →"
                 buttonClassName="inline-flex min-h-[40px] items-center justify-center rounded-full border border-chocobo-gold/50 bg-black/40 px-4 py-2 text-xs font-semibold text-chocobo-gold hover:border-chocobo-gold hover:text-white transition-colors cursor-pointer"

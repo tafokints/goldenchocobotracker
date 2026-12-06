@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { formatCentsUsd, SEALED_PRODUCT_TYPE_LABELS } from '@/lib/sealed-pricing';
+import { formatCentsUsd, getPrintStatus, SEALED_PRODUCT_TYPE_LABELS } from '@/lib/sealed-pricing';
 import { listSealedSetsSummary } from '@/lib/sealed-store';
 import { getSiteUrl, SITE_BRAND_NAME } from '@/lib/site-config';
 
@@ -84,7 +84,7 @@ export default async function SealedSetsDirectoryPage() {
         <header className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-chocobo-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-chocobo-gold" />
-            <span>Expansion Sealed Matrix · {sets.length} Sets</span>
+            <span>Expansion Sealed Matrix · {sets.length} Sets · USD</span>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <h1 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
@@ -112,6 +112,7 @@ export default async function SealedSetsDirectoryPage() {
             const boosterPrice = set.boosterBox
               ? (set.boosterBox.latestTcgMarketCents ?? set.boosterBox.latestEbayMarketCents)
               : null;
+            const isPreRelease = getPrintStatus(set.releaseDate) === 'pre_release';
 
             return (
               <Link
@@ -142,6 +143,11 @@ export default async function SealedSetsDirectoryPage() {
                       <span className="font-mono text-chocobo-muted">
                         {set.skuCount} {set.skuCount === 1 ? 'SKU' : 'SKUs'}
                       </span>
+                      {isPreRelease ? (
+                        <span className="rounded border border-sky-400/35 bg-sky-400/15 px-1.5 py-0.5 font-semibold text-sky-200">
+                          Pre-Release
+                        </span>
+                      ) : null}
                       {set.isUniversesBeyond ? (
                         <span className="rounded border border-orange-400/35 bg-orange-500/10 px-1.5 py-0.5 font-semibold text-orange-200">
                           UB
@@ -158,7 +164,7 @@ export default async function SealedSetsDirectoryPage() {
                     </h2>
                     {set.releaseDate ? (
                       <div className="font-mono text-[11px] text-chocobo-muted">
-                        Released {set.releaseDate}
+                        {isPreRelease ? 'Releases' : 'Released'} {set.releaseDate}
                       </div>
                     ) : null}
                   </div>
@@ -178,7 +184,7 @@ export default async function SealedSetsDirectoryPage() {
                     <div className="font-bold text-white/90">{formatCentsUsd(boosterPrice)}</div>
                   </div>
                   <div>
-                    <div className="font-mono text-[10px] text-chocobo-muted">CBB Mult</div>
+                    <div className="font-mono text-[10px] text-chocobo-muted">Coll / Booster</div>
                     <div className="font-semibold text-chocobo-gold">
                       {set.collectorToBoosterRatio !== null
                         ? `${set.collectorToBoosterRatio.toFixed(1)}×`

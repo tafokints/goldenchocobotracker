@@ -6,6 +6,7 @@ import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import {
   formatCentsUsd,
   getOutOfScopeSearchHint,
+  getPrintStatus,
   matchesBoxQuery,
   scoreBoxQueryMatch,
   SEALED_LANGUAGE_LABELS,
@@ -256,6 +257,11 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
                             Holiday SE
                           </span>
                         ) : null}
+                        {getPrintStatus(item.releaseDate) === 'pre_release' ? (
+                          <span className="rounded border border-sky-400/35 bg-sky-400/15 px-1.5 py-0.5 text-[10px] text-sky-200">
+                            Pre-Release
+                          </span>
+                        ) : null}
                         {item.language !== 'en' ? (
                           <>
                             <span>·</span>
@@ -305,16 +311,31 @@ export default function HeaderBoxQuickSearch({ boxes }: HeaderBoxQuickSearchProp
               ) : null}
             </div>
 
-            <div className="flex items-center justify-between border-t border-chocobo-gold/15 bg-chocobo-dark/80 px-4 py-2 text-[11px] text-chocobo-light/50">
+            <div className="flex items-center justify-between gap-3 border-t border-chocobo-gold/15 bg-chocobo-dark/80 px-4 py-2 text-[11px] text-chocobo-light/50">
               <span className="hidden sm:inline">↑↓ Navigate · Enter to open · Esc to close</span>
               <span className="sm:hidden">USD market prices</span>
-              <button
-                type="button"
-                onClick={navigateToFullDirectory}
-                className="text-chocobo-gold hover:underline cursor-pointer"
-              >
-                Full Directory →
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {matches[activeIndex] ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const codeSlug = matches[activeIndex].setCode.toLowerCase();
+                      setOpen(false);
+                      router.push(`/boxes/sets/${codeSlug}`);
+                    }}
+                    className="text-chocobo-light/80 hover:text-chocobo-gold hover:underline cursor-pointer font-mono"
+                  >
+                    {matches[activeIndex].setCode} Set Hub →
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={navigateToFullDirectory}
+                  className="text-chocobo-gold hover:underline cursor-pointer"
+                >
+                  Full Directory →
+                </button>
+              </div>
             </div>
           </div>
         </div>

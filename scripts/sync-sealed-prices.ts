@@ -1,7 +1,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { getDb, sealedPriceSnapshots, sealedProducts, sealedSyncRuns } from '../src/db';
 import {
   computePriceMetrics,
@@ -212,12 +212,28 @@ async function main() {
         }
       }
 
-      // 2. Upsert today's PriceCharting snapshots
+      // 2. Upsert today's PriceCharting snapshots (enforcing language parity so JP SKUs never match EN rows)
       if (pcMaps) {
-        const pcRow =
-          (p.pricechartingId ? pcMaps.byPcId.get(p.pricechartingId) : undefined) ??
-          (p.tcgplayerProductId ? pcMaps.byTcgId.get(p.tcgplayerProductId) : undefined) ??
-          pcMaps.byNormKey.get(normalizeMatchKey(p.name));
+        const isRowLanguageMatch = (
+          row: ReturnType<typeof parsePriceChartingRow> | undefined
+        ) => {
+          if (!row) return false;
+          const rowIsJa = /\b(japanese|jpn|jp)\b/i.test(`${row.consoleName} ${row.productName}`);
+          if (p.language === 'ja') return rowIsJa;
+          if (p.language === 'en') return !rowIsJa;
+          return false;
+        };
+
+        const byIdCand = p.pricechartingId ? pcMaps.byPcId.get(p.pricechartingId) : undefined;
+        const byTcgCand = p.tcgplayerProductId ? pcMaps.byTcgId.get(p.tcgplayerProductId) : undefined;
+        const byKeyCand = pcMaps.byNormKey.get(normalizeMatchKey(p.name));
+        const pcRow = isRowLanguageMatch(byIdCand)
+          ? byIdCand
+          : isRowLanguageMatch(byTcgCand)
+            ? byTcgCand
+            : isRowLanguageMatch(byKeyCand)
+              ? byKeyCand
+              : undefined;
 
         if (pcRow && pcRow.marketCents) {
           await db
@@ -252,6 +268,20 @@ async function main() {
       }
     }
 
+    // Purge any stale 'pricecharting' snapshots on products whose pricechartingId is null and had no valid match today
+    for (const p of products) {
+      if (!p.pricechartingId && !pcLatestMap.has(p.id) && p.language !== 'en') {
+        await db
+          .delete(sealedPriceSnapshots)
+          .where(
+            and(
+              eq(sealedPriceSnapshots.productId, p.id),
+              eq(sealedPriceSnapshots.source, 'pricecharting')
+            )
+          );
+      }
+    }
+
     // 3. Recompute rollups for all active products from snapshots
     const allSnaps = await db.select().from(sealedPriceSnapshots);
     const tcgSnapsByProd = new Map<string, Array<{ snapshotDate: string; marketCents: number }>>();
@@ -265,8 +295,15 @@ async function main() {
     }
 
     for (const p of products) {
-      const tcgSnaps = tcgSnapsByProd.get(p.id) ?? [];
+      const rawTcgSnaps = tcgSnapsByProd.get(p.id) ?? [];
       const pcSnaps = pcSnapsByProd.get(p.id) ?? [];
+      // Scrub historical single-ask `midPrice` spikes on single packs (e.g. $2,000 vs $50 on VOW Hanger Pack)
+      const latestRaw =
+        rawTcgSnaps.length > 0 ? rawTcgSnaps[rawTcgSnaps.length - 1].marketCents : null;
+      const tcgSnaps =
+        p.productType === 'collector_pack' && latestRaw && latestRaw <= 20_000
+          ? rawTcgSnaps.filter((s) => s.marketCents <= latestRaw * 8)
+          : rawTcgSnaps;
       const primarySnaps = tcgSnaps.length > 0 ? tcgSnaps : pcSnaps;
       if (primarySnaps.length === 0) continue;
 

@@ -17,6 +17,7 @@ import {
   formatSiblingVariantLabel,
   getPrintStatus,
   isSerializedCardName,
+  resolveSetQueryAlias,
   SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
 } from '@/lib/sealed-pricing';
@@ -44,7 +45,10 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { setCode } = await params;
-  const detail = await getSealedSetByCode(setCode);
+  const aliasCode = resolveSetQueryAlias(setCode);
+  const detail =
+    (await getSealedSetByCode(setCode)) ??
+    (aliasCode ? await getSealedSetByCode(aliasCode) : null);
   if (!detail) {
     return { title: 'MTG Set Not Found' };
   }
@@ -63,7 +67,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       )
     : null;
 
-  const title = `${detail.setName} (${detail.setCode}) Booster Box Prices — Collector vs ${boosterLabel}`;
+  const title = detail.collectorBox
+    ? `${detail.setName} (${detail.setCode}) Booster Box Prices — Collector vs ${boosterLabel}`
+    : `${detail.setName} (${detail.setCode}) Booster Box Prices & Set Matrix`;
   const description = `Live ${detail.setName} (${detail.setCode}) sealed MTG prices: ${
     collectorPrice ? `Collector Box ${collectorPrice}, ` : ''
   }${boosterPrice ? `${boosterLabel} ${boosterPrice}, ` : ''}TCGplayer Low floors, eBay Sold comps, per-pack math, and top chase cards across ${detail.skuCount} tracked SKUs.`;
@@ -101,8 +107,10 @@ function buildSkuAffiliateUrls(p: SealedProductRecord, subId: string) {
     p.productType === 'play_box' ||
     p.productType === 'set_box' ||
     p.productType === 'draft_box'
-      ? ' -empty -case'
-      : '';
+      ? ' -empty -case -pack'
+      : p.productType === 'gift_bundle'
+        ? ' -empty -case'
+        : '';
   const tcgUrl = p.tcgplayerProductId
     ? buildTcgplayerAffiliateProductUrl(p.tcgplayerProductId, { subId1: subId })
     : buildTcgplayerAffiliateSearchUrl(p.name, { subId1: subId });
@@ -116,7 +124,16 @@ function buildSkuAffiliateUrls(p: SealedProductRecord, subId: string) {
 export default async function SetSealedHubPage({ params }: PageProps) {
   const { setCode } = await params;
   const detail = await getSealedSetByCode(setCode);
-  if (!detail) notFound();
+  if (!detail) {
+    const aliasCode = resolveSetQueryAlias(setCode);
+    if (aliasCode) {
+      const aliased = await getSealedSetByCode(aliasCode);
+      if (aliased) {
+        permanentRedirect(`/boxes/sets/${aliased.setSlug}`);
+      }
+    }
+    notFound();
+  }
 
   if (setCode !== detail.setSlug) {
     permanentRedirect(`/boxes/sets/${detail.setSlug}`);
@@ -154,14 +171,14 @@ export default async function SetSealedHubPage({ params }: PageProps) {
       : '/boxes/compare';
 
   const setMarkdownTable = [
-    `**${detail.setName} (${detail.setCode}) — Sealed Box & Pack Prices**`,
+    `**${detail.setName.replace(/\|/g, '\\|')} (${detail.setCode}) — Sealed Box & Pack Prices (USD)**`,
     '',
     '| SKU | Packs | TCG Market | TCG Low | eBay Sold | $/Pack |',
     '| :--- | ---: | ---: | ---: | ---: | ---: |',
     ...detail.products.map((p) => {
       const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
       const perPack = primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
-      return `| ${formatSiblingVariantLabel(p)} | ${p.packsPerUnit} | ${formatCentsUsd(p.latestTcgMarketCents)} | ${formatCentsUsd(p.latestTcgLowCents)} | ${formatCentsUsd(p.latestEbayMarketCents)} | ${formatCentsUsd(perPack)} |`;
+      return `| ${formatSiblingVariantLabel(p).replace(/\|/g, '\\|')} | ${p.packsPerUnit} | ${formatCentsUsd(p.latestTcgMarketCents)} | ${formatCentsUsd(p.latestTcgLowCents)} | ${formatCentsUsd(p.latestEbayMarketCents)} | ${formatCentsUsd(perPack)} |`;
     }),
     '',
     `Source & historical charts: ${canonicalUrl}`,
@@ -175,11 +192,19 @@ export default async function SetSealedHubPage({ params }: PageProps) {
         ? 'Recent Print Window'
         : 'Out-of-Print / Post-Rotation Era';
 
+  const seCollectorPrice = detail.specialEditionCollectorBox
+    ? (detail.specialEditionCollectorBox.latestTcgMarketCents ??
+      detail.specialEditionCollectorBox.latestEbayMarketCents)
+    : null;
+  const draftBoxPrice = detail.draftBox
+    ? (detail.draftBox.latestTcgMarketCents ?? detail.draftBox.latestEbayMarketCents)
+    : null;
+
   const faqItems: Array<{ q: string; a: string }> = [
-    {
-      q: `How much is a Magic: The Gathering ${detail.setName} Collector Booster Box?`,
-      a: detail.collectorBox
-        ? `The ${detail.collectorBox.name} currently tracks at ${formatCentsUsd(collectorPrice)} market (${
+    detail.collectorBox
+      ? {
+          q: `How much is a Magic: The Gathering ${detail.setName} Collector Booster Box?`,
+          a: `The ${detail.collectorBox.name} currently tracks at ${formatCentsUsd(collectorPrice)} USD market (${
             detail.collectorBox.latestTcgLowCents
               ? `TCGplayer Low floor ${formatCentsUsd(detail.collectorBox.latestTcgLowCents)}`
               : 'dual-source tracked'
@@ -191,9 +216,26 @@ export default async function SetSealedHubPage({ params }: PageProps) {
             collectorPrice && detail.collectorBox.packsPerUnit > 0
               ? Math.round(collectorPrice / detail.collectorBox.packsPerUnit)
               : null
-          )} per pack across ${detail.collectorBox.packsPerUnit} Collector Boosters.`
-        : `${detail.setName} currently tracks ${detail.skuCount} sealed SKUs on ${SITE_BRAND_NAME}; see the comparison table above for live market and floor pricing.`,
-    },
+          )} per pack across ${detail.collectorBox.packsPerUnit} Collector Boosters.${
+            detail.specialEditionCollectorBox && seCollectorPrice
+              ? ` The separate ${detail.specialEditionCollectorBox.name} trades at ${formatCentsUsd(seCollectorPrice)} market.`
+              : ''
+          }`,
+        }
+      : {
+          q: `How much is a Magic: The Gathering ${detail.setName} ${boosterLabel}?`,
+          a: detail.boosterBox && boosterPrice
+            ? `${detail.setName} (${detail.setCode}) was released without a Collector Booster Box; the flagship ${detail.boosterBox.name} currently tracks at ${formatCentsUsd(boosterPrice)} USD market (${
+                detail.boosterBox.latestTcgLowCents
+                  ? `TCGplayer Low floor ${formatCentsUsd(detail.boosterBox.latestTcgLowCents)}`
+                  : 'dual-source tracked'
+              }), or roughly ${formatCentsUsd(
+                detail.boosterBox.packsPerUnit > 0
+                  ? Math.round(boosterPrice / detail.boosterBox.packsPerUnit)
+                  : null
+              )} per pack across ${detail.boosterBox.packsPerUnit} boosters.`
+            : `${detail.setName} currently tracks ${detail.skuCount} sealed SKUs in USD on ${SITE_BRAND_NAME}; see the comparison matrix above for live market and floor pricing.`,
+        },
     ...(detail.collectorBox && detail.boosterBox && collectorPrice && boosterPrice
       ? [
           {
@@ -202,23 +244,38 @@ export default async function SetSealedHubPage({ params }: PageProps) {
               detail.collectorToBoosterRatio?.toFixed(1) ?? '—'
             }× the price of a ${detail.setName} ${boosterLabel} (${formatCentsUsd(boosterPrice)}, ${detail.boosterBox.packsPerUnit} packs). Collector Boosters concentrate exclusive foil treatments${
               detail.hasSerializedCards ? ' and serialized chase cards' : ''
-            }, whereas ${boosterLabel} displays provide lower cost per pack (${formatCentsUsd(
-              Math.round(boosterPrice / detail.boosterBox.packsPerUnit)
-            )}/pack) for draft and play.`,
+            }, whereas ${
+              detail.boosterBox.productType === 'set_box'
+                ? `Set Boxes (${formatCentsUsd(Math.round(boosterPrice / detail.boosterBox.packsPerUnit))}/pack) are tuned for casual pack cracking rather than Limited play${
+                    detail.draftBox && draftBoxPrice
+                      ? ` — choose the ${detail.setName} Draft Box (${formatCentsUsd(draftBoxPrice)}) for 8-player Booster Draft`
+                      : ''
+                  }.`
+                : `${boosterLabel} displays provide lower cost per pack (${formatCentsUsd(
+                    Math.round(boosterPrice / detail.boosterBox.packsPerUnit)
+                  )}/pack) for Limited draft and play.`
+            }`,
           },
         ]
       : []),
     {
       q: `Does ${detail.setName} (${detail.setCode}) contain serialized cards?`,
-      a: detail.hasSerializedCards
-        ? `Yes — ${detail.setName} features serialized Collector-exclusive chase cards${
-            detail.serializedNote ? ` (${detail.serializedNote})` : ''
-          }.${
-            detail.trackerProgress && detail.trackerName
-              ? ` ${SITE_BRAND_NAME} has verified ${detail.trackerProgress.foundCount} of ${detail.trackerProgress.totalCount} copies inside ${detail.trackerName}.`
-              : ''
-          }`
-        : `No — ${detail.setName} (${detail.setCode}) is not flagged with numbered serialized headliner cards in our catalog; value is driven by borderless, showcase, and foil chase singles.`,
+      a:
+        detail.setCode === 'LTR'
+          ? `Yes, split across two distinct Collector releases: June 2023 Standard Collector Boxes carried serialized Elven (/300), Dwarven (/700), and Human (/900) Sol Rings (plus the 1/1 One Ring, already pulled), while November 2023 Special Edition Holiday Collector Boxes exclusively carry serialized Silver-Foil Poster cards (/100)${
+              detail.trackerProgress && detail.trackerName
+                ? `, with ${detail.trackerProgress.foundCount} of ${detail.trackerProgress.totalCount} Poster One Rings verified inside ${detail.trackerName}`
+                : ''
+            }.`
+          : detail.hasSerializedCards
+            ? `Yes — English Collector Boosters in ${detail.setName} feature serialized chase cards${
+                detail.serializedNote ? ` (${detail.serializedNote})` : ''
+              }.${
+                detail.trackerProgress && detail.trackerName
+                  ? ` ${SITE_BRAND_NAME} has verified ${detail.trackerProgress.foundCount} of ${detail.trackerProgress.totalCount} copies inside ${detail.trackerName}.`
+                  : ''
+              }`
+            : `No — ${detail.setName} (${detail.setCode}) is not flagged with numbered serialized headliner cards in our catalog; value is driven by borderless, showcase, and foil chase singles.`,
     },
     ...(detail.topHits.length > 0
       ? [
@@ -355,9 +412,12 @@ export default async function SetSealedHubPage({ params }: PageProps) {
                       Serialized{detail.serializedNote ? ` · ${detail.serializedNote}` : ''}
                     </Link>
                   ) : null}
+                  <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-chocobo-muted">
+                    USD
+                  </span>
                   {detail.releaseDate ? (
                     <span className="text-chocobo-muted font-mono text-[11px]">
-                      Released {detail.releaseDate}
+                      {printStatus === 'pre_release' ? 'Releases' : 'Released'} {detail.releaseDate}
                     </span>
                   ) : null}
                 </div>
@@ -400,10 +460,12 @@ export default async function SetSealedHubPage({ params }: PageProps) {
               </div>
               <div className="mt-1 font-mono text-[11px] text-sky-300 tabular-nums">
                 {detail.collectorBox?.latestTcgLowCents
-                  ? `TCG Low ${formatCentsUsd(detail.collectorBox.latestTcgLowCents)}`
+                  ? `TCG Low ${formatCentsUsd(detail.collectorBox.latestTcgLowCents)}${
+                      seCollectorPrice ? ` · SE ${formatCentsUsd(seCollectorPrice)}` : ''
+                    }`
                   : detail.collectorBox
                     ? `${detail.collectorBox.packsPerUnit} packs`
-                    : 'Not tracked'}
+                    : 'Not issued for set'}
               </div>
             </div>
 
@@ -478,7 +540,7 @@ export default async function SetSealedHubPage({ params }: PageProps) {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-chocobo-muted">
@@ -497,7 +559,10 @@ export default async function SetSealedHubPage({ params }: PageProps) {
                   const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
                   const perPack =
                     primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
-                  const { tcgUrl, ebayUrl } = buildSkuAffiliateUrls(p, `set-${detail.setSlug}`);
+                  const { tcgUrl, ebayUrl, amazonUrl } = buildSkuAffiliateUrls(
+                    p,
+                    `set-${detail.setSlug}`
+                  );
                   const c30 = p.change30dPct;
 
                   return (
@@ -569,6 +634,18 @@ export default async function SetSealedHubPage({ params }: PageProps) {
                             <span>eBay</span>
                             <span aria-hidden="true">↗</span>
                           </TrackedAffiliateLink>
+                          <TrackedAffiliateLink
+                            href={amazonUrl}
+                            merchant="amazon"
+                            placement={`set-${detail.setSlug}`}
+                            slug={p.slug}
+                            setCode={p.setCode}
+                            productType={p.productType}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-chocobo-muted hover:text-white"
+                          >
+                            <span>Amz</span>
+                            <span aria-hidden="true">↗</span>
+                          </TrackedAffiliateLink>
                           <BoxWatchStarButton slug={p.slug} productName={p.name} compact />
                         </div>
                       </td>
@@ -577,6 +654,118 @@ export default async function SetSealedHubPage({ params }: PageProps) {
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Responsive SKU Stack (zero horizontal table scroll on phones) */}
+          <div className="md:hidden space-y-2.5">
+            {detail.products.map((p) => {
+              const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+              const perPack =
+                primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
+              const { tcgUrl, ebayUrl, amazonUrl } = buildSkuAffiliateUrls(
+                p,
+                `set-${detail.setSlug}-m`
+              );
+              const c30 = p.change30dPct;
+
+              return (
+                <article key={p.id} className="neon-recessed rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/boxes/${p.slug}`}
+                        className="text-sm font-semibold text-white hover:text-chocobo-gold transition-colors block"
+                      >
+                        {formatSiblingVariantLabel(p)}
+                      </Link>
+                      <div className="mt-0.5 text-[11px] text-chocobo-muted">
+                        {p.packsPerUnit} packs · {SEALED_LANGUAGE_LABELS[p.language]}
+                        {c30 !== null ? (
+                          <span
+                            className={`ml-1.5 font-mono font-semibold ${
+                              c30 > 0
+                                ? 'text-emerald-300'
+                                : c30 < 0
+                                  ? 'text-rose-300'
+                                  : 'text-chocobo-muted'
+                            }`}
+                          >
+                            ({c30 > 0 ? '+' : ''}
+                            {c30.toFixed(1)}% 30D)
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <BoxWatchStarButton slug={p.slug} productName={p.name} compact />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-2 text-xs tabular-nums">
+                    <div>
+                      <div className="font-mono text-[10px] text-chocobo-muted">TCG Market</div>
+                      <div className="font-bold text-white">
+                        {formatCentsUsd(p.latestTcgMarketCents)}
+                      </div>
+                      {p.latestTcgLowCents ? (
+                        <div className="font-mono text-[10px] text-sky-300">
+                          Low {formatCentsUsd(p.latestTcgLowCents)}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div>
+                      <div className="font-mono text-[10px] text-chocobo-muted">eBay Sold</div>
+                      <div className="font-semibold text-emerald-300">
+                        {formatCentsUsd(p.latestEbayMarketCents)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono text-[10px] text-chocobo-muted">$/Pack</div>
+                      <div className="font-semibold text-white/90">{formatCentsUsd(perPack)}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <TrackedAffiliateLink
+                      href={tcgUrl}
+                      merchant="tcgplayer"
+                      placement={`set-${detail.setSlug}-m`}
+                      slug={p.slug}
+                      setCode={p.setCode}
+                      productType={p.productType}
+                      priceCents={p.latestTcgLowCents ?? p.latestTcgMarketCents}
+                      className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-full neon-pill-ember px-3 py-1 text-xs font-semibold hover:opacity-95"
+                    >
+                      <span>TCGplayer</span>
+                      <span aria-hidden="true">↗</span>
+                    </TrackedAffiliateLink>
+                    <TrackedAffiliateLink
+                      href={ebayUrl}
+                      merchant="ebay"
+                      placement={`set-${detail.setSlug}-m`}
+                      slug={p.slug}
+                      setCode={p.setCode}
+                      productType={p.productType}
+                      priceCents={p.latestEbayMarketCents}
+                      className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      <span>eBay</span>
+                      <span aria-hidden="true">↗</span>
+                    </TrackedAffiliateLink>
+                    <TrackedAffiliateLink
+                      href={amazonUrl}
+                      merchant="amazon"
+                      placement={`set-${detail.setSlug}-m`}
+                      slug={p.slug}
+                      setCode={p.setCode}
+                      productType={p.productType}
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-xs font-semibold text-chocobo-muted hover:text-white"
+                    >
+                      <span>Amazon</span>
+                      <span aria-hidden="true">↗</span>
+                    </TrackedAffiliateLink>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
 
@@ -598,7 +787,10 @@ export default async function SetSealedHubPage({ params }: PageProps) {
               <p className="text-sm text-white/85">
                 Inspect every publicly surfaced serial number, PSA/BGS/CGC pop report, and realized
                 auction comp inside{' '}
-                <span className="font-semibold text-white">{detail.trackerName}</span>.
+                <span className="font-semibold text-white">{detail.trackerName}</span>
+                {detail.setCode === 'LTR'
+                  ? ' (exclusive to Special Edition Holiday Collector Boosters).'
+                  : '.'}
               </p>
             </div>
             <Link
@@ -636,14 +828,27 @@ export default async function SetSealedHubPage({ params }: PageProps) {
         {/* Top Chase Hits in Set */}
         {detail.topHits.length > 0 ? (
           <section className="neon-bento rounded-2xl p-5 sm:p-6 space-y-4">
-            <div>
-              <h2 className="text-xl font-bold text-white">
-                Top Chase Singles in {detail.setName}
-              </h2>
-              <p className="text-xs text-chocobo-muted">
-                Highest-value single cards driving {detail.setName} sealed box expected value (paid
-                affiliate links).
-              </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Top Chase Singles in {detail.setName}
+                </h2>
+                <p className="text-xs text-chocobo-muted">
+                  Highest-value single cards driving {detail.setName} sealed box expected value (paid
+                  affiliate links).
+                </p>
+              </div>
+              <TrackedAffiliateLink
+                href={buildTcgplayerAffiliateSearchUrl(detail.setName, {
+                  subId1: `set-singles-${detail.setSlug}`,
+                })}
+                merchant="tcgplayer"
+                placement={`set-singles-${detail.setSlug}`}
+                setCode={detail.setCode}
+                className="font-mono text-xs font-semibold text-chocobo-gold hover:underline shrink-0"
+              >
+                Shop All {detail.setName} Singles on TCGplayer ↗
+              </TrackedAffiliateLink>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { buildEbayAffiliateSearchUrl } from '@/lib/affiliate';
+import ShareMarketCiteButton from '@/components/ShareMarketCiteButton';
 import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import {
   buildTcgplayerAffiliateProductUrl,
@@ -21,9 +22,10 @@ import {
   computeAthDrawdownPct,
   computeMsrpMultiple,
   formatCentsUsd,
+  formatSiblingVariantLabel,
   getPrintStatus,
+  isBoosterBoxType,
   matchesBoxQuery,
-  SEALED_LANGUAGE_LABELS,
   SEALED_PRODUCT_TYPE_LABELS,
   type PrintStatus,
 } from '@/lib/sealed-pricing';
@@ -176,9 +178,9 @@ export default function BoxComparator({
     }
   };
 
-  const { chartData, spansMultipleYears } = useMemo(() => {
+  const { chartData, spansMultipleYears, commonBaselineIso } = useMemo(() => {
     if (initialProducts.length === 0) {
-      return { chartData: [], spansMultipleYears: false };
+      return { chartData: [], spansMultipleYears: false, commonBaselineIso: null };
     }
 
     // Build per-slug date -> priceCents maps
@@ -200,7 +202,7 @@ export default function BoxComparator({
 
     const allDates = Array.from(allDatesSet).sort((a, b) => a.localeCompare(b));
     if (allDates.length === 0) {
-      return { chartData: [], spansMultipleYears: false };
+      return { chartData: [], spansMultipleYears: false, commonBaselineIso: null };
     }
 
     // Apply timeframe filter
@@ -229,7 +231,21 @@ export default function BoxComparator({
         const commonStart = firstDates.sort((a, b) => a.localeCompare(b))[firstDates.length - 1];
         const commonDates = windowDates.filter((d) => d >= commonStart);
         if (commonDates.length >= 2) {
-          windowDates = commonDates;
+          const firstMs = Date.parse(`${commonDates[0]}T00:00:00Z`);
+          const lastMs = Date.parse(`${commonDates[commonDates.length - 1]}T00:00:00Z`);
+          const spanDays = (lastMs - firstMs) / 86_400_000;
+          if (spanDays >= 21 || range === 'ALL') {
+            windowDates = commonDates;
+          } else {
+            // Selected timeframe has <21d overlap; check if full archive has a wider common window
+            const earliestAcrossAll = initialProducts
+              .map((p) => allDates.find((d) => priceMaps.get(p.slug)?.has(d)))
+              .filter((d): d is string => Boolean(d))
+              .sort((a, b) => a.localeCompare(b));
+            const earliestCommon = earliestAcrossAll[earliestAcrossAll.length - 1];
+            const widerCommon = earliestCommon ? allDates.filter((d) => d >= earliestCommon) : [];
+            windowDates = widerCommon.length > commonDates.length ? widerCommon : commonDates;
+          }
         }
       }
     }
@@ -285,12 +301,36 @@ export default function BoxComparator({
   const productNameBySlug = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of initialProducts) {
-      const ed = p.edition === 'special_edition' ? ' (SE)' : '';
-      const lang = p.language !== 'en' ? ` · ${SEALED_LANGUAGE_LABELS[p.language]}` : '';
-      map.set(p.slug, `${p.setName}${ed} · ${SEALED_PRODUCT_TYPE_LABELS[p.productType]}${lang}`);
+      map.set(p.slug, `${p.setName} · ${formatSiblingVariantLabel(p)}`);
     }
     return map;
   }, [initialProducts]);
+
+  const shareUrl = useMemo(() => {
+    const qs = selectedSlugs.length > 0 ? `?boxes=${encodeURIComponent(selectedSlugs.join(','))}` : '';
+    return `https://www.magictrackers.com/boxes/compare${qs}`;
+  }, [selectedSlugs]);
+
+  const comparisonMarkdown = useMemo(() => {
+    const esc = (s: string) => s.replace(/\|/g, '\\|');
+    const fmtPct = (v: number | null) =>
+      v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+    const lines = [
+      '**MTG Sealed Box Comparison (USD)**',
+      '',
+      '| SKU | TCG Market | eBay Sold | $/Pack | 90D / 1Y |',
+      '| :--- | ---: | ---: | ---: | ---: |',
+    ];
+    for (const p of initialProducts) {
+      const primary = p.latestTcgMarketCents ?? p.latestEbayMarketCents;
+      const perPack = primary && p.packsPerUnit > 0 ? Math.round(primary / p.packsPerUnit) : null;
+      lines.push(
+        `| ${esc(p.name)} (${p.setCode}) | ${formatCentsUsd(p.latestTcgMarketCents)} | ${formatCentsUsd(p.latestEbayMarketCents)} | ${formatCentsUsd(perPack)} | ${fmtPct(p.change90dPct)} / ${fmtPct(p.change1yPct ?? null)} |`
+      );
+    }
+    lines.push('', `Interactive chart & comps: ${shareUrl}`);
+    return lines.join('\n');
+  }, [initialProducts, shareUrl]);
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -329,13 +369,23 @@ export default function BoxComparator({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors shrink-0 cursor-pointer"
-          >
-            {copied ? '✓ Share Link Copied' : 'Copy Share Link'}
-          </button>
+          {initialProducts.length > 0 ? (
+            <ShareMarketCiteButton
+              markdownText={comparisonMarkdown}
+              shareUrl={shareUrl}
+              placement="box-comparator"
+              label="Copy Reddit / Discord Table"
+              compact
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-white hover:border-chocobo-gold/50 hover:text-chocobo-gold transition-colors shrink-0 cursor-pointer"
+            >
+              {copied ? '✓ Share Link Copied' : 'Copy Share Link'}
+            </button>
+          )}
         </div>
 
         {selectedSlugs.length < MAX_BOXES && allEnBoxes.length > 0 && (
@@ -380,7 +430,7 @@ export default function BoxComparator({
             </h2>
             <p className="text-xs text-chocobo-muted">
               {mode === 'return'
-                ? 'Normalized % return from the common overlapping start date in the selected window.'
+                ? `Normalized % return from the common overlapping start date${commonBaselineIso ? ` (Common baseline: ${commonBaselineIso})` : ''}.`
                 : mode === 'per_pack'
                   ? 'Implied USD price per booster pack across boxes and packs.'
                   : 'Daily TCGplayer Market (or eBay Sold fallback) unit price in USD.'}
@@ -466,7 +516,9 @@ export default function BoxComparator({
                       ? `${val > 0 ? '+' : ''}${Math.round(val)}%`
                       : val >= 1000
                         ? `$${(val / 1000).toFixed(1)}k`
-                        : `$${Math.round(val)}`
+                        : mode === 'per_pack' && val > 0 && val < 25 && !Number.isInteger(val)
+                          ? `$${val.toFixed(1)}`
+                          : `$${Math.round(val)}`
                   }
                   domain={['auto', 'auto']}
                   width={58}
@@ -750,7 +802,13 @@ export default function BoxComparator({
                           subId1: 'compare',
                         })
                       : buildTcgplayerAffiliateSearchUrl(p.name, { subId1: 'compare' });
-                    const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${p.name}`, {
+                    const ebaySuffix =
+                      p.productType === 'collector_box' || isBoosterBoxType(p.productType)
+                        ? ' -empty -case -pack'
+                        : p.productType === 'gift_bundle'
+                          ? ' -empty -case'
+                          : '';
+                    const ebayUrl = buildEbayAffiliateSearchUrl(`MTG ${p.name}${ebaySuffix}`, {
                       customId: `cmp-${p.slug.slice(0, 56)}`,
                     });
                     return (
