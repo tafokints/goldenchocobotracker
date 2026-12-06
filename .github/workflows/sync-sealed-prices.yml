@@ -2,8 +2,12 @@ name: Sync Sealed Collector Box Prices
 
 on:
   schedule:
-    # Daily at 10:00 UTC (after TCGCSV & PriceCharting nightly updates)
-    - cron: '0 10 * * *'
+    # Daily morning sync at 10:00 UTC (Mon-Sat) after TCGCSV & PriceCharting nightly updates
+    - cron: '0 10 * * 1-6'
+    # Sunday 10:00 UTC: auto-discovers new MTG sets/SKUs + refreshes top chase singles before syncing
+    - cron: '0 10 * * 0'
+    # Afternoon catch-up sync at 22:00 UTC in case an upstream feed published late
+    - cron: '0 22 * * *'
   workflow_dispatch:
     inputs:
       refresh_catalog:
@@ -27,16 +31,17 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Refresh Collector SKU catalog (Sundays or manual)
+      - name: Refresh Collector SKU catalog & chase singles (Sundays or manual)
         if: github.event.inputs.refresh_catalog == 'true' || (github.event_name == 'schedule' && endsWith(github.event.schedule, '* 0'))
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PRICECHARTING_API_TOKEN: ${{ secrets.PRICECHARTING_API_TOKEN }}
         run: npm run boxes:seed
 
       - name: Sync daily TCGCSV & PriceCharting prices
