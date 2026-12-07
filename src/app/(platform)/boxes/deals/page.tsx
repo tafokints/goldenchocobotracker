@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import BoxWatchStarButton from '@/components/BoxWatchStarButton';
+import PriceAlertSignupButton from '@/components/PriceAlertSignupModal';
 import ShareMarketCiteButton from '@/components/ShareMarketCiteButton';
 import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import {
@@ -172,12 +173,20 @@ export default async function BoxDealsRadarPage() {
               <span>Daily Deal &amp; Spread Scanner · USD · Synced {latestSyncIso}</span>
             </div>
 
-            <ShareMarketCiteButton
-              markdownText={redditDigestMarkdown}
-              shareUrl={canonicalUrl}
-              placement="deals-hero"
-              label="Copy r/mtgfinance Deal Table"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <PriceAlertSignupButton
+                mode="deals_digest"
+                placement="deals-hero"
+                buttonLabel="Get Deal Alerts (Email / Discord)"
+                buttonClassName="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+              />
+              <ShareMarketCiteButton
+                markdownText={redditDigestMarkdown}
+                shareUrl={canonicalUrl}
+                placement="deals-hero"
+                label="Copy r/mtgfinance Deal Table"
+              />
+            </div>
           </div>
 
           <div className="space-y-2">

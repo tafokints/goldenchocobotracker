@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import PriceAlertSignupButton from '@/components/PriceAlertSignupModal';
 import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import { toggleStarredBox, useIsBoxStarred } from '@/lib/my-boxes-store';
 import {
@@ -512,6 +513,14 @@ export default function BoxHeroPriceSuite({
             <span>Compare</span>
             <span aria-hidden="true">→</span>
           </Link>
+          <PriceAlertSignupButton
+            mode="sku_target"
+            productSlug={product.slug}
+            productName={product.name}
+            currentPriceCents={tcgBuyAnchorCents ?? primaryGrossCents}
+            placement="box-hero"
+            buttonLabel="Set Price Alert"
+          />
           {isStarred ? (
             <Link
               href="/boxes?view=my-boxes"

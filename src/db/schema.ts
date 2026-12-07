@@ -429,3 +429,39 @@ export const sealedSyncRuns = pgTable(
   },
   (table) => [index('sealed_sync_runs_started_idx').on(table.startedAt)]
 );
+
+export type SealedAlertChannel = 'email' | 'discord_webhook';
+
+export type SealedAlertRuleType = 'sku_target' | 'deals_digest';
+
+export const sealedPriceAlerts = pgTable(
+  'sealed_price_alerts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    channel: text('channel').$type<SealedAlertChannel>().notNull(),
+    destination: text('destination').notNull(),
+    ruleType: text('rule_type').$type<SealedAlertRuleType>().notNull().default('sku_target'),
+    productSlug: text('product_slug'),
+    targetPriceCents: integer('target_price_cents'),
+    unsubscribeToken: text('unsubscribe_token').notNull().unique(),
+    isActive: boolean('is_active').notNull().default(true),
+    lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
+    lastNotifiedPriceCents: integer('last_notified_price_cents'),
+    submitterIpHash: text('submitter_ip_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('sealed_price_alerts_active_rule_idx').on(
+      table.isActive,
+      table.ruleType,
+      table.productSlug
+    ),
+    uniqueIndex('sealed_price_alerts_dest_rule_idx').on(
+      table.channel,
+      table.destination,
+      table.ruleType,
+      table.productSlug
+    ),
+  ]
+);

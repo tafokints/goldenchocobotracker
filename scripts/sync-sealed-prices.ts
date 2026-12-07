@@ -4,12 +4,15 @@ config();
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb, sealedPriceSnapshots, sealedProducts, sealedSyncRuns } from '../src/db';
 import {
+  buildPriceChartingCandidateKeys,
   computePriceMetrics,
+  isPlausiblePriceChartingComp,
   normalizeMatchKey,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
 } from '../src/lib/sealed-pricing';
+import { dispatchPriceAlertNotifications } from '../src/lib/price-alerts';
 
 const FETCH_HEADERS = {
   'User-Agent': 'SerializedTracker/1.0 (+https://serializedtracker.com)',
@@ -117,7 +120,18 @@ async function fetchPriceChartingRows() {
     byPcId.set(row.id, row);
     if (row.tcgId) byTcgId.set(row.tcgId, row);
     const key = normalizeMatchKey(`${row.consoleName} ${row.productName}`);
-    if (key && !byNormKey.has(key)) byNormKey.set(key, row);
+    if (key) {
+      const existing = byNormKey.get(key);
+      const nextClean = !/\b(case|minimal|sample|empty)\b/i.test(row.productName);
+      const existingClean = existing
+        ? !/\b(case|minimal|sample|empty)\b/i.test(existing.productName)
+        : false;
+      const shouldSet =
+        !existing ||
+        (nextClean && !existingClean) ||
+        (nextClean === existingClean && Boolean(row.marketCents && !existing.marketCents));
+      if (shouldSet) byNormKey.set(key, row);
+    }
   }
 
   return { byPcId, byTcgId, byNormKey };
@@ -224,16 +238,34 @@ async function main() {
           return false;
         };
 
+        const latestTcgCents = p.tcgplayerProductId
+          ? resolveSafeTcgMarketCents(tcgPrices.get(p.tcgplayerProductId)) ?? p.latestTcgMarketCents
+          : p.latestTcgMarketCents;
         const byIdCand = p.pricechartingId ? pcMaps.byPcId.get(p.pricechartingId) : undefined;
         const byTcgCand = p.tcgplayerProductId ? pcMaps.byTcgId.get(p.tcgplayerProductId) : undefined;
-        const byKeyCand = pcMaps.byNormKey.get(normalizeMatchKey(p.name));
+        let byKeyCand: ReturnType<typeof parsePriceChartingRow> | undefined;
+        for (const candKey of buildPriceChartingCandidateKeys(p)) {
+          const hit = pcMaps.byNormKey.get(candKey);
+          if (
+            hit &&
+            isRowLanguageMatch(hit) &&
+            isPlausiblePriceChartingComp({
+              pcProductName: hit.productName,
+              pcMarketCents: hit.marketCents,
+              tcgMarketCents: latestTcgCents,
+              productType: p.productType,
+              edition: p.edition,
+            })
+          ) {
+            byKeyCand = hit;
+            break;
+          }
+        }
         const pcRow = isRowLanguageMatch(byIdCand)
           ? byIdCand
           : isRowLanguageMatch(byTcgCand)
             ? byTcgCand
-            : isRowLanguageMatch(byKeyCand)
-              ? byKeyCand
-              : undefined;
+            : byKeyCand;
 
         if (pcRow && pcRow.marketCents) {
           await db
@@ -342,6 +374,20 @@ async function main() {
           updatedAt: new Date(),
         })
         .where(eq(sealedProducts.id, p.id));
+    }
+
+    // 3.5 Evaluate & dispatch Email / Discord price-drop & deal alerts (non-fatal)
+    try {
+      const alertSummary = await dispatchPriceAlertNotifications(db);
+      if (alertSummary.triggeredCount > 0 || alertSummary.sentGroups > 0) {
+        console.log(
+          `Price alerts: evaluated=${alertSummary.activeCount}, triggered=${alertSummary.triggeredCount}, sentGroups=${alertSummary.sentGroups}, skippedNoEmailKey=${alertSummary.skippedNoEmailKey}`
+        );
+      }
+    } catch (alertErr) {
+      const msg = alertErr instanceof Error ? alertErr.message : String(alertErr);
+      console.warn('Price alerts dispatch warning:', msg);
+      errors.push(`Alerts: ${msg}`);
     }
 
     // 4. Optional ISR cache revalidation webhook

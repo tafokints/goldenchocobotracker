@@ -28,6 +28,8 @@ export async function POST(request: Request) {
   revalidatePath('/llms.txt');
   revalidatePath('/golden-chocobo/stats');
   revalidatePath('/the-one-ring-poster/stats');
+  revalidatePath('/edgar-markov');
+  revalidatePath('/edgar-markov/stats');
   revalidatePath('/sitemap.xml');
 
   return NextResponse.json({

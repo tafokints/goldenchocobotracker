@@ -160,3 +160,67 @@ export async function checkConsignmentRateLimit(ipHash: string): Promise<RateLim
     resetAt: Math.min(hourly.reset, daily.reset),
   };
 }
+
+let alertHourlyLimiter: Ratelimit | null = null;
+let alertDailyLimiter: Ratelimit | null = null;
+
+function getAlertLimiters(): { hourly: Ratelimit; daily: Ratelimit } | null {
+  if (!hasRedisEnv()) return null;
+
+  if (!alertHourlyLimiter || !alertDailyLimiter) {
+    const redis = Redis.fromEnv();
+    alertHourlyLimiter = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(6, '1 h'),
+      prefix: 'ratelimit:price_alerts:1h',
+      analytics: false,
+    });
+    alertDailyLimiter = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(20, '24 h'),
+      prefix: 'ratelimit:price_alerts:24h',
+      analytics: false,
+    });
+  }
+
+  return { hourly: alertHourlyLimiter, daily: alertDailyLimiter };
+}
+
+/**
+ * Enforces sliding-window rate limits for price alert subscriptions (6/hour, 20/day per hashed IP).
+ */
+export async function checkPriceAlertRateLimit(ipHash: string): Promise<RateLimitResult> {
+  const limiters = getAlertLimiters();
+  if (!limiters) {
+    return { allowed: true, remaining: 6, resetAt: Date.now() + 3600_000 };
+  }
+
+  const [hourly, daily] = await Promise.all([
+    limiters.hourly.limit(ipHash),
+    limiters.daily.limit(ipHash),
+  ]);
+
+  if (!hourly.success) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAt: hourly.reset,
+      reason: 'Hourly alert subscription limit reached (max 6 per hour). Please try again shortly.',
+    };
+  }
+
+  if (!daily.success) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAt: daily.reset,
+      reason: 'Daily alert subscription limit reached (max 20 per 24 hours). Please try again tomorrow.',
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.min(hourly.remaining, daily.remaining),
+    resetAt: Math.min(hourly.reset, daily.reset),
+  };
+}

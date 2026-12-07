@@ -142,6 +142,13 @@ export default function PrivacyPage() {
               removal contacts below.
             </li>
             <li>
+              <strong className="text-chocobo-light">Opt-In Sealed Price Alerts:</strong>{' '}
+              Optional Email and Discord Webhook price-drop subscriptions store only your chosen
+              delivery destination, target USD threshold, and an irreversible salted IP hash for
+              rate-limiting. Every alert message includes a 1-click unsubscribe link that
+              immediately deactivates your subscription.
+            </li>
+            <li>
               <strong className="text-chocobo-light">EXIF &amp; GPS Stripping:</strong> Every
               uploaded card photo is decoded, resized, re-encoded to WebP, and stripped of all
               EXIF, camera, and GPS location metadata before storage.

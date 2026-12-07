@@ -5,7 +5,7 @@
     "found": true,
     "foundBy": "Ancestralmtg",
     "dateFound": "2025-06-20",
-    "link": "https://www.instagram.com/p/DLJPL2WviUe/",
+    "sourceUrl": "https://www.instagram.com/p/DLJPL2WviUe/",
     "image": "/images/chocobo-01.jpg",
     "price": 50000,
     "priceDate": "2025-07-25",
@@ -19,13 +19,18 @@
       "service": "CGC",
       "grade": 10,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 2,
     "name": "Golden Chocobo #02",
-    "found": false,
-    "priceHistory": []
+    "found": true,
+    "foundBy": "Pongifydn_ (need more proof)",
+    "dateFound": "2026-12-05",
+    "sourceUrl": "https://www.facebook.com/groups/magicarenamtg/posts/2227888757853780/",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 3,
@@ -33,9 +38,10 @@
     "found": true,
     "foundBy": "jlacomics",
     "dateFound": "2025-06-11",
-    "link": "https://www.instagram.com/p/DKvoFlZxZh_/?img_index=1&igsh=N3U1ajlmaGE0MmVu",
+    "sourceUrl": "https://www.instagram.com/p/DKvoFlZxZh_/?img_index=1&igsh=N3U1ajlmaGE0MmVu",
     "image": "/images/chocobo-03.jpg",
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 4,
@@ -43,19 +49,23 @@
     "found": true,
     "foundBy": "hin3033",
     "dateFound": "2025-06-15",
-    "link": "https://www.ebay.com/itm/406051967653?_skw=traveling+chocobo&epid=7080246137&itmmeta=01K0B9AN7J4KTEM8DFASWWDK1W&hash=item5e8a9552a5:g:61kAAeSwZExod~Wb&itmprp=enc%3AAQAKAAAA8FkggFvd1GGDu0w3yXCmi1fh3tp7Bdq47hOy0Mnrbxk9c8mzvws1cvyAJPt98tfV%2BE7yy03qm5e3tEBsLELqXkbezEkGPwJCW3FqRywvoGXs6vY%2BZUz7x1cxu9x1n%2FBjnKRSeu6F3PSJPxS19yrx7EFdlHJi0Coy70pFQI3H3Mwk5Wv8wp%2B8HfVXam5adAK0xq6FNmTi%2Bzguj7ZCeKZXvq%2F4J62anVl1qg07WSVgQjrqwvgxahifg1Lr87gMcnkOrq4jQhnivyyOF96Ba20GnaWtOllZVPteCjbLSjFH%2FOvIKd9Fvtv%2FySyJAN%2BtONg6lQ%3D%3D%7Ctkp%3ABk9SR_7TqumCZg&mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceUrl": "https://www.ebay.com/itm/406051967653?_skw=traveling+chocobo&epid=7080246137&itmmeta=01K0B9AN7J4KTEM8DFASWWDK1W&hash=item5e8a9552a5:g:61kAAeSwZExod~Wb&itmprp=enc%3AAQAKAAAA8FkggFvd1GGDu0w3yXCmi1fh3tp7Bdq47hOy0Mnrbxk9c8mzvws1cvyAJPt98tfV%2BE7yy03qm5e3tEBsLELqXkbezEkGPwJCW3FqRywvoGXs6vY%2BZUz7x1cxu9x1n%2FBjnKRSeu6F3PSJPxS19yrx7EFdlHJi0Coy70pFQI3H3Mwk5Wv8wp%2B8HfVXam5adAK0xq6FNmTi%2Bzguj7ZCeKZXvq%2F4J62anVl1qg07WSVgQjrqwvgxahifg1Lr87gMcnkOrq4jQhnivyyOF96Ba20GnaWtOllZVPteCjbLSjFH%2FOvIKd9Fvtv%2FySyJAN%2BtONg6lQ%3D%3D%7Ctkp%3ABk9SR_7TqumCZg&mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-04.jpg",
     "priceHistory": [],
     "grading": {
       "service": "CGC",
       "grade": 9.5,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 5,
     "name": "Golden Chocobo #05",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 6,
@@ -63,7 +73,9 @@
     "found": true,
     "foundBy": "KennyKickzz",
     "dateFound": "2025-07-18",
-    "link": "https://www.ebay.com/itm/365736417270",
+    "marketplaceUrl": "https://www.ebay.com/itm/365736417270",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-06.jpg",
     "price": 79000,
     "priceDate": "2025-07-21",
     "priceHistory": [
@@ -71,25 +83,29 @@
         "price": 79000,
         "date": "2025-07-21"
       }
-    ]
+    ],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 7,
     "name": "Golden Chocobo #07",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 8,
     "name": "Golden Chocobo #08",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 9,
     "name": "Golden Chocobo #09",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 10,
@@ -97,9 +113,10 @@
     "found": true,
     "foundBy": "hawkzii",
     "dateFound": "2025-06-07",
-    "link": "https://x.com/hawkzii/status/1931418856926392670",
+    "sourceUrl": "https://x.com/hawkzii/status/1931418856926392670",
     "image": "/images/chocobo-10.jpg",
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 11,
@@ -107,8 +124,10 @@
     "found": true,
     "foundBy": "Xopher314",
     "dateFound": "2025-06-06",
-    "link": "https://x.com/xopher314/status/1930984515138113547",
-    "priceHistory": []
+    "sourceUrl": "https://x.com/xopher314/status/1930984515138113547",
+    "image": "/images/chocobo-11.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 12,
@@ -116,14 +135,17 @@
     "found": true,
     "foundBy": "Grey Guardian Games",
     "dateFound": "2025-06-13",
-    "link": "https://www.instagram.com/p/DK1_MnaPPTx/",
-    "priceHistory": []
+    "sourceUrl": "https://www.instagram.com/p/DK1_MnaPPTx/",
+    "image": "/images/chocobo-12.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 13,
     "name": "Golden Chocobo #13",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 14,
@@ -131,8 +153,10 @@
     "found": true,
     "foundBy": "Gamers Guild",
     "dateFound": "2025-06-07",
-    "link": "https://www.facebook.com/photo?fbid=1254032296726540",
-    "priceHistory": []
+    "sourceUrl": "https://www.facebook.com/photo?fbid=1254032296726540",
+    "image": "/images/chocobo-14.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 15,
@@ -140,19 +164,23 @@
     "found": true,
     "foundBy": "Brendan Khuri",
     "dateFound": "2025-08-07",
-    "link": "https://www.ebay.com/itm/127246521344?amdata=enc%3AAQAKAAAAoFkggFvd1GGDu0w3yXCmi1dJUggjOXa29J0BuSugXQpLoq0Ryj6Yh%2FOM8OPwlBlnSm5eo5zvmLjF%2FgtEb2RJ4TVaY%2BUYvt9Um8jMeOIMtgx7WiZGD5s1acJQuBLspHndHLKcGofSs%2B2hKNuc0ETG%2FimJWjZrhhnrZj0yd6J5jAvHmSmMW0%2FW0hstXs%2Fjs%2FfGpJrWCry861g8p%2BPydKNJ7MQ%3D&mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceUrl": "https://www.ebay.com/itm/127246521344?amdata=enc%3AAQAKAAAAoFkggFvd1GGDu0w3yXCmi1dJUggjOXa29J0BuSugXQpLoq0Ryj6Yh%2FOM8OPwlBlnSm5eo5zvmLjF%2FgtEb2RJ4TVaY%2BUYvt9Um8jMeOIMtgx7WiZGD5s1acJQuBLspHndHLKcGofSs%2B2hKNuc0ETG%2FimJWjZrhhnrZj0yd6J5jAvHmSmMW0%2FW0hstXs%2Fjs%2FfGpJrWCry861g8p%2BPydKNJ7MQ%3D&mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-15.jpg",
     "priceHistory": [],
     "grading": {
       "service": "BGS",
       "grade": 9.5,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 16,
     "name": "Golden Chocobo #16",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 17,
@@ -160,7 +188,8 @@
     "found": true,
     "foundBy": "toamagic",
     "dateFound": "2025-06-20",
-    "link": "https://www.reddit.com/r/mtg/comments/1lgjzti/golden_chocobo_17_sold_in_vegas_to_toamagic_not/",
+    "sourceUrl": "https://www.reddit.com/r/mtg/comments/1lgjzti/golden_chocobo_17_sold_in_vegas_to_toamagic_not/",
+    "image": "/images/chocobo-17.jpg",
     "price": 55000,
     "priceDate": "2025-07-24",
     "priceHistory": [
@@ -168,7 +197,8 @@
         "price": 55000,
         "date": "2025-07-24"
       }
-    ]
+    ],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 18,
@@ -176,13 +206,15 @@
     "found": true,
     "foundBy": "benjamin.be.13",
     "dateFound": "2025-07-04",
-    "link": "https://www.instagram.com/p/DLtFMJFS7N-/",
+    "sourceUrl": "https://www.instagram.com/p/DLtFMJFS7N-/",
+    "image": "/images/chocobo-18.jpg",
     "priceHistory": [],
     "grading": {
       "service": "TAG",
       "grade": 9,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 19,
@@ -190,30 +222,42 @@
     "found": true,
     "foundBy": "Josh Snider",
     "dateFound": "2025-07-12",
-    "link": "https://www.ebay.com/itm/205695525382?mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceUrl": "https://www.ebay.com/itm/205695525382?mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-19.jpg",
     "priceHistory": [],
     "grading": {
       "service": "BGS",
       "grade": 9.5,
       "dateGraded": "2025-09-06"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 20,
     "name": "Golden Chocobo #20",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 21,
     "name": "Golden Chocobo #21",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 22,
     "name": "Golden Chocobo #22",
     "found": true,
+    "foundBy": "PSA",
+    "dateFound": "2025-08-09",
+    "marketplaceUrl": "https://ebay.us/QtCcqy",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-22.jpg",
+    "price": 65000,
+    "priceDate": "2025-10-23",
     "priceHistory": [
       {
         "price": 70000,
@@ -236,16 +280,12 @@
         "soldBy": "eBay"
       }
     ],
-    "foundBy": "PSA",
-    "dateFound": "2025-08-09",
-    "link": "https://ebay.us/QtCcqy",
     "grading": {
       "service": "PSA",
       "grade": 8,
       "dateGraded": "2025-08-09"
     },
-    "price": 65000,
-    "priceDate": "2025-10-23"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 23,
@@ -253,8 +293,9 @@
     "found": true,
     "foundBy": "Tyler Henry",
     "dateFound": "2025-06-15",
-    "link": "https://x.com/tylernhenry/status/1934618485335744735",
-    "priceHistory": []
+    "sourceUrl": "https://x.com/tylernhenry/status/1934618485335744735",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 24,
@@ -262,7 +303,9 @@
     "found": true,
     "foundBy": "jtb3582",
     "dateFound": "2025-07-19",
-    "link": "https://www.ebay.com/itm/146718814470",
+    "marketplaceUrl": "https://www.ebay.com/itm/146718814470",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-24.jpg",
     "price": 75000,
     "priceDate": "2025-07-21",
     "priceHistory": [
@@ -275,7 +318,8 @@
       "service": "PSA",
       "grade": 9,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 25,
@@ -283,14 +327,16 @@
     "found": true,
     "foundBy": "EducationFoot7084",
     "dateFound": "2025-06-16",
-    "link": "https://www.reddit.com/r/MagicCardPulls/comments/1lbk17k/ff_mtg_golden_chocobo_tracker_77/",
-    "priceHistory": []
+    "sourceUrl": "https://www.reddit.com/r/MagicCardPulls/comments/1lbk17k/ff_mtg_golden_chocobo_tracker_77/",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 26,
     "name": "Golden Chocobo #26",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 27,
@@ -298,7 +344,9 @@
     "found": true,
     "foundBy": "tonytorrez",
     "dateFound": "2025-06-27",
-    "link": "https://ebay.us/qef4HY",
+    "marketplaceUrl": "https://ebay.us/qef4HY",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-27.jpg",
     "price": 56999,
     "priceDate": "2025-07-17",
     "priceHistory": [
@@ -306,13 +354,15 @@
         "price": 56999,
         "date": "2025-07-17"
       }
-    ]
+    ],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 28,
     "name": "Golden Chocobo #28",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 29,
@@ -320,26 +370,31 @@
     "found": true,
     "foundBy": "Vladmir_labe_factum",
     "dateFound": "2025-08-04",
-    "link": "https://www.reddit.com/r/MagicCardPulls/comments/1mhch63/i_pulled_this_from_a_collector_bundle_booster/",
-    "priceHistory": []
+    "sourceUrl": "https://www.reddit.com/r/MagicCardPulls/comments/1mhch63/i_pulled_this_from_a_collector_bundle_booster/",
+    "image": "/images/chocobo-29.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 30,
     "name": "Golden Chocobo #30",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 31,
     "name": "Golden Chocobo #31",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 32,
     "name": "Golden Chocobo #32",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 33,
@@ -347,8 +402,10 @@
     "found": true,
     "foundBy": "TwinBlasters",
     "dateFound": "2025-06-09",
-    "link": "https://www.youtube.com/watch?v=_DyLpTJMLIc",
-    "priceHistory": []
+    "sourceUrl": "https://www.youtube.com/watch?v=_DyLpTJMLIc",
+    "image": "/images/chocobo-33.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 34,
@@ -356,22 +413,25 @@
     "found": true,
     "foundBy": "Andrew Murphy",
     "dateFound": "2025-08-02",
-    "link": "https://www.facebook.com/groups/657646125885289/posts/1278567040459858/",
+    "sourceUrl": "https://www.facebook.com/groups/657646125885289/posts/1278567040459858/",
+    "image": "/images/chocobo-34.jpg",
     "priceHistory": [],
     "grading": {
       "service": "BGS",
       "grade": 9.5,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 35,
     "name": "Golden Chocobo #35",
     "found": true,
-    "priceHistory": [],
     "foundBy": "ADRIAN ROSAS",
     "dateFound": "2025-09-20",
-    "link": ""
+    "image": "/images/chocobo-35.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 36,
@@ -379,7 +439,9 @@
     "found": true,
     "foundBy": "collectionary",
     "dateFound": "2025-06-10",
-    "link": "https://ebay.us/q1jmQF",
+    "marketplaceUrl": "https://ebay.us/q1jmQF",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-36.jpg",
     "price": 75000,
     "priceDate": "2025-07-17",
     "priceHistory": [
@@ -392,13 +454,15 @@
       "service": "BGS",
       "grade": 9.5,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 37,
     "name": "Golden Chocobo #37",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 38,
@@ -406,7 +470,10 @@
     "found": true,
     "foundBy": "Jason Tompkins",
     "dateFound": "2025-07-10",
-    "link": "https://www.facebook.com/groups/magicarenamtg/permalink/1762120754430585/",
+    "sourceUrl": "https://www.facebook.com/groups/magicarenamtg/permalink/1762120754430585/",
+    "image": "/images/chocobo-38.jpg",
+    "price": 67100,
+    "priceDate": "2025-09-13",
     "priceHistory": [
       {
         "price": 67100,
@@ -420,8 +487,7 @@
       "certNumber": "6070452001",
       "dateGraded": "2025-09-13"
     },
-    "price": 67100,
-    "priceDate": "2025-09-13"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 39,
@@ -429,8 +495,10 @@
     "found": true,
     "foundBy": "Thejewell25",
     "dateFound": "2025-07-15",
-    "link": "https://www.reddit.com/media?url=https%3A%2F%2Fpreview.redd.it%2Fff-mtg-golden-chocobo-tracker-v0-cbctph8hmkcf1.jpeg%3Fwidth%3D3000%26format%3Dpjpg%26auto%3Dwebp%26s%3Dbfa874c8cf7af4f74c27aa2ba3c10498eb803ce2",
-    "priceHistory": []
+    "sourceUrl": "https://www.reddit.com/media?url=https%3A%2F%2Fpreview.redd.it%2Fff-mtg-golden-chocobo-tracker-v0-cbctph8hmkcf1.jpeg%3Fwidth%3D3000%26format%3Dpjpg%26auto%3Dwebp%26s%3Dbfa874c8cf7af4f74c27aa2ba3c10498eb803ce2",
+    "image": "/images/chocobo-39.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 40,
@@ -438,8 +506,10 @@
     "found": true,
     "foundBy": "gapman (whatnot)",
     "dateFound": "2025-06-06",
-    "link": "https://imgur.com/a/ONYlafS",
-    "priceHistory": []
+    "sourceUrl": "https://imgur.com/a/ONYlafS",
+    "image": "/images/chocobo-40.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 41,
@@ -447,16 +517,17 @@
     "found": true,
     "foundBy": "Collector's Lounge",
     "dateFound": "2025-06-05",
-    "link": "https://i.ebayimg.com/images/g/SMMAAeSw8cpoQmOA/s-l500.jpg",
+    "sourceUrl": "https://i.ebayimg.com/images/g/SMMAAeSw8cpoQmOA/s-l500.jpg",
+    "image": "/images/chocobo-41.jpg",
     "price": 40000,
     "priceDate": "2025-06-21",
-    "image": "/images/chocobo-41.jpg",
     "priceHistory": [
       {
         "price": 40000,
         "date": "2025-06-21"
       }
-    ]
+    ],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 42,
@@ -464,8 +535,10 @@
     "found": true,
     "foundBy": "Vorthos",
     "dateFound": "2025-07-04",
-    "link": "https://www.facebook.com/groups/657646125885289/permalink/1256041522712410",
-    "priceHistory": []
+    "sourceUrl": "https://www.facebook.com/groups/657646125885289/permalink/1256041522712410",
+    "image": "/images/chocobo-42.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 43,
@@ -473,14 +546,18 @@
     "found": true,
     "foundBy": "areiaitch",
     "dateFound": "2025-06-17",
-    "link": "https://www.ebay.com/itm/267324858338?mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
-    "priceHistory": []
+    "marketplaceUrl": "https://www.ebay.com/itm/267324858338?mkcid=1&mkrid=711-53200-19255-0&siteid=0&campid=5339113954&customid=&toolid=10001&mkevt=1",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-43.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 44,
     "name": "Golden Chocobo #44",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 45,
@@ -488,7 +565,10 @@
     "found": true,
     "foundBy": "tpezair",
     "dateFound": "2025-06-16",
-    "link": "https://www.reddit.com/r/MagicCardPulls/comments/1ld7bie/4577_golden_chocobo/",
+    "sourceUrl": "https://www.reddit.com/r/MagicCardPulls/comments/1ld7bie/4577_golden_chocobo/",
+    "image": "/images/chocobo-45.jpg",
+    "price": 83080,
+    "priceDate": "2026-02-16",
     "priceHistory": [
       {
         "price": 83080,
@@ -501,19 +581,26 @@
       "grade": 9,
       "dateGraded": "2026-02-16"
     },
-    "price": 83080,
-    "priceDate": "2026-02-16"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 46,
     "name": "Golden Chocobo #46",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 47,
     "name": "Golden Chocobo #47",
     "found": true,
+    "foundBy": "PSA",
+    "dateFound": "2025-08-11",
+    "marketplaceUrl": "https://www.ebay.com/itm/306444415697?_skw=golden+chocobo",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-47.jpg",
+    "price": 1400000,
+    "priceDate": "2026-11-15",
     "priceHistory": [
       {
         "price": 1400000,
@@ -521,17 +608,14 @@
         "soldBy": "Pristine Collectibles (Adam Cai) — Private Sale via Collectr"
       }
     ],
-    "foundBy": "PSA",
-    "dateFound": "2025-08-11",
-    "link": "https://www.ebay.com/itm/306444415697?_skw=golden+chocobo",
     "grading": {
       "service": "PSA",
       "grade": 10,
+      "gradeLabel": "MBA Gold Diamond",
       "certNumber": "123870076",
       "dateGraded": "2026-11-15"
     },
-    "price": 1400000,
-    "priceDate": "2026-11-15"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 48,
@@ -539,14 +623,17 @@
     "found": true,
     "foundBy": "uno_mtg",
     "dateFound": "2025-07-07",
-    "link": "https://www.instagram.com/reel/DL0sJOdIWzE/?igsh=bXpycnJ1cHgxYW13",
-    "priceHistory": []
+    "sourceUrl": "https://www.instagram.com/reel/DL0sJOdIWzE/?igsh=bXpycnJ1cHgxYW13",
+    "image": "/images/chocobo-48.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 49,
     "name": "Golden Chocobo #49",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 50,
@@ -554,14 +641,17 @@
     "found": true,
     "foundBy": "cardsnhobbywa",
     "dateFound": "2025-07-21",
-    "link": "https://www.instagram.com/p/DMYLFBFJikw/",
-    "priceHistory": []
+    "sourceUrl": "https://www.instagram.com/p/DMYLFBFJikw/",
+    "image": "/images/chocobo-50.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 51,
     "name": "Golden Chocobo #51",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 52,
@@ -569,8 +659,9 @@
     "found": true,
     "foundBy": "Anlishuo",
     "dateFound": "2025-06-22",
-    "link": "https://www.reddit.com/r/mtgfinance/comments/1lifhfc/5277_golden_chocobo_pulled_in_china/",
-    "priceHistory": []
+    "sourceUrl": "https://www.reddit.com/r/mtgfinance/comments/1lifhfc/5277_golden_chocobo_pulled_in_china/",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 53,
@@ -578,21 +669,24 @@
     "found": true,
     "foundBy": "Nathan Lucas",
     "dateFound": "2025-06-20",
-    "link": "https://www.reddit.com/media?url=https%3A%2F%2Fpreview.redd.it%2Fff-mtg-golden-chocobo-tracker-v0-er8nz9gc558f1.jpeg%3Fwidth%3D1170%26format%3Dpjpg%26auto%3Dwebp%26s%3Dda9a2671bedf8e02989b876b47bd5fa41f9504d4",
+    "sourceUrl": "https://www.reddit.com/media?url=https%3A%2F%2Fpreview.redd.it%2Fff-mtg-golden-chocobo-tracker-v0-er8nz9gc558f1.jpeg%3Fwidth%3D1170%26format%3Dpjpg%26auto%3Dwebp%26s%3Dda9a2671bedf8e02989b876b47bd5fa41f9504d4",
+    "image": "/images/chocobo-53.jpg",
+    "price": 78000,
+    "priceDate": "2025-08-07",
     "priceHistory": [
       {
         "price": 78000,
         "date": "2025-08-07"
       }
     ],
-    "price": 78000,
-    "priceDate": "2025-08-07"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 54,
     "name": "Golden Chocobo #54",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 55,
@@ -600,8 +694,10 @@
     "found": true,
     "foundBy": "bacaihau",
     "dateFound": "2025-06-06",
-    "link": "https://x.com/SadPoor/status/1931688237547888643",
-    "priceHistory": []
+    "sourceUrl": "https://x.com/SadPoor/status/1931688237547888643",
+    "image": "/images/chocobo-55.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 56,
@@ -609,40 +705,47 @@
     "found": true,
     "foundBy": "XCapnCanadaX",
     "dateFound": "2025-06-13",
-    "link": "https://www.instagram.com/p/DK3U-poS0lC/?igsh=MWt3bXYzbTBzajU1Mw==",
-    "priceHistory": []
+    "sourceUrl": "https://www.instagram.com/p/DK3U-poS0lC/?igsh=MWt3bXYzbTBzajU1Mw==",
+    "image": "/images/chocobo-56.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 57,
     "name": "Golden Chocobo #57",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 58,
     "name": "Golden Chocobo #58",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 59,
     "name": "Golden Chocobo #59",
     "found": true,
-    "priceHistory": [],
     "foundBy": "Steve Walbroehl",
     "dateFound": "2025-12-20",
-    "link": "https://www.facebook.com/groups/657646125885289/posts/1391995222450372/",
+    "sourceUrl": "https://www.facebook.com/groups/657646125885289/posts/1391995222450372/",
+    "image": "/images/chocobo-59.jpg",
+    "priceHistory": [],
     "grading": {
       "service": "CGC",
       "grade": 9.5,
       "dateGraded": "2025-12-20"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 60,
     "name": "Golden Chocobo #60",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 61,
@@ -650,8 +753,10 @@
     "found": true,
     "foundBy": "Layton Gaming",
     "dateFound": "2025-06-06",
-    "link": "https://www.instagram.com/p/DKlEguds490/?igsh=OGs2bjk5M3FibWd0",
-    "priceHistory": []
+    "sourceUrl": "https://www.instagram.com/p/DKlEguds490/?igsh=OGs2bjk5M3FibWd0",
+    "image": "/images/chocobo-61.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 62,
@@ -659,8 +764,10 @@
     "found": true,
     "foundBy": "fish_post (need more proof)",
     "dateFound": "2025-06-17",
-    "link": "https://www.reddit.com/r/mtgfinance/comments/1le1hz9/comment/mydaqtf/?utm_source=share&utm_medium=web3x&utm_name=web3xcss&utm_term=1&utm_content=share_button",
-    "priceHistory": []
+    "sourceUrl": "https://www.reddit.com/r/mtgfinance/comments/1le1hz9/comment/mydaqtf/?utm_source=share&utm_medium=web3x&utm_name=web3xcss&utm_term=1&utm_content=share_button",
+    "image": "/images/chocobo-62.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 63,
@@ -668,7 +775,8 @@
     "found": true,
     "foundBy": "Orb Sports Cards & Collectibles",
     "dateFound": "2025-07-21",
-    "link": "https://www.facebook.com/reel/1139328838029565",
+    "sourceUrl": "https://www.facebook.com/reel/1139328838029565",
+    "image": "/images/chocobo-63.jpg",
     "price": 50000,
     "priceDate": "2025-07-24",
     "priceHistory": [
@@ -681,31 +789,37 @@
       "service": "CGC",
       "grade": 10,
       "dateGraded": "2025-08-07"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 64,
     "name": "Golden Chocobo #64",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 65,
     "name": "Golden Chocobo #65",
     "found": true,
-    "priceHistory": [],
     "foundBy": "theccgplace",
     "dateFound": "2025-08-23",
-    "link": "https://www.instagram.com/reel/DNugjhnWAVo/?igsh=YWhhbzJjb3k1cTls"
+    "sourceUrl": "https://www.instagram.com/reel/DNugjhnWAVo/?igsh=YWhhbzJjb3k1cTls",
+    "image": "/images/chocobo-65.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 66,
     "name": "Golden Chocobo #66",
     "found": true,
-    "priceHistory": [],
     "foundBy": "Secret Door Games",
     "dateFound": "2025-07-09",
-    "link": "https://www.facebook.com/photo?fbid=1281894023946449&set=a.506992628103263"
+    "sourceUrl": "https://www.facebook.com/photo?fbid=1281894023946449&set=a.506992628103263",
+    "image": "/images/chocobo-66.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 67,
@@ -713,14 +827,18 @@
     "found": true,
     "foundBy": "Dick and Janes",
     "dateFound": "2025-06-13",
-    "link": "https://www.ebay.com/itm/277204582097",
-    "priceHistory": []
+    "marketplaceUrl": "https://www.ebay.com/itm/277204582097",
+    "marketplaceLabel": "eBay",
+    "image": "/images/chocobo-67.jpg",
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 68,
     "name": "Golden Chocobo #68",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 69,
@@ -728,7 +846,8 @@
     "found": true,
     "foundBy": "Joe Lowdon",
     "dateFound": "2025-06-19",
-    "link": "https://www.facebook.com/groups/657646125885289/permalink/1244798303836732/?mibextid=wwXIfr&rdid=TKFdhrDF6T0SMEFa&share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2Fp%2F15gsr2G2m3%2F%3Fmibextid%3DwwXIfr#",
+    "sourceUrl": "https://www.facebook.com/groups/657646125885289/permalink/1244798303836732/?mibextid=wwXIfr&rdid=TKFdhrDF6T0SMEFa&share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2Fp%2F15gsr2G2m3%2F%3Fmibextid%3DwwXIfr#",
+    "image": "/images/chocobo-69.jpg",
     "price": 46844,
     "priceDate": "2025-07-17",
     "priceHistory": [
@@ -736,72 +855,92 @@
         "price": 46844,
         "date": "2025-07-17"
       }
-    ]
+    ],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 70,
     "name": "Golden Chocobo #70",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 71,
     "name": "Golden Chocobo #71",
     "found": true,
-    "priceHistory": [],
     "foundBy": "goldinco",
     "dateFound": "2026-11-17",
-    "link": "https://www.instagram.com/p/Df2NjaJIDVX/",
+    "sourceUrl": "https://www.instagram.com/p/Df2NjaJIDVX/",
+    "image": "/images/chocobo-71.jpg",
+    "price": 378200,
+    "priceDate": "2026-11-29",
+    "priceHistory": [
+      {
+        "price": 378200,
+        "date": "2026-11-29",
+        "soldBy": "Goldin Auctions"
+      }
+    ],
     "grading": {
       "service": "PSA",
       "grade": 8,
+      "certNumber": "181731486",
       "dateGraded": "2026-11-17"
-    }
+    },
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 72,
     "name": "Golden Chocobo #72",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 73,
     "name": "Golden Chocobo #73",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 74,
     "name": "Golden Chocobo #74",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 75,
     "name": "Golden Chocobo #75",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 76,
     "name": "Golden Chocobo #76",
     "found": true,
+    "foundBy": "PandaTCG",
+    "dateFound": "2026-06-28",
+    "sourceUrl": "https://x.com/dearcindyphan/status/2071624724841382390",
+    "image": "/images/chocobo-76.jpg",
+    "price": 150000,
+    "priceDate": "2026-08-10",
     "priceHistory": [
       {
         "price": 150000,
         "date": "2026-08-10"
       }
     ],
-    "foundBy": "PandaTCG",
-    "dateFound": "2026-06-28",
-    "link": "https://x.com/dearcindyphan/status/2071624724841382390",
-    "price": 150000,
-    "priceDate": "2026-08-10"
+    "seriesSlug": "golden-chocobo"
   },
   {
     "id": 77,
     "name": "Golden Chocobo #77",
     "found": false,
-    "priceHistory": []
+    "priceHistory": [],
+    "seriesSlug": "golden-chocobo"
   }
 ]

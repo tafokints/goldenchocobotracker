@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isValidTrackerSlug } from '@/lib/routing';
 import {
   buildAmazonSealedSearchUrl,
+  buildPriceChartingCandidateKeys,
   buildTcgplayerAffiliateProductUrl,
   buildTcgplayerAffiliateSearchUrl,
   classifySealedProduct,
@@ -25,8 +26,10 @@ import {
   getOutOfScopeSearchHint,
   getPrintStatus,
   isBoosterBoxType,
+  isPlausiblePriceChartingComp,
   isSerializedCardName,
   matchesBoxQuery,
+  normalizeMatchKey,
   parseCsvLine,
   parsePriceChartingRow,
   parsePriceToCents,
@@ -1048,5 +1051,62 @@ describe('sealed-pricing', () => {
       allTimeLowCents: null,
     };
     expect(computeSealedDealSignals([preorderSku], '2026-12-05').venueArbitrage).toHaveLength(0);
+
+    // 7. PriceCharting candidate matching & cross-SKU ratio guard
+    expect(
+      normalizeMatchKey('The Lord of the Rings: Tales of Middle-earth Collector Booster Box')
+    ).toBe(
+      normalizeMatchKey('Magic Lord of the Rings: Tales of Middle-Earth Collector Booster Box')
+    );
+
+    const ltrSeKeys = buildPriceChartingCandidateKeys({
+      name: 'The Lord of the Rings: Tales of Middle-earth Special Edition Collector Booster Box',
+      setName: 'The Lord of the Rings: Tales of Middle-earth',
+      productType: 'collector_box',
+      edition: 'special_edition',
+    });
+    expect(ltrSeKeys).toContain(
+      normalizeMatchKey(
+        'Magic Lord of the Rings: Tales of Middle-Earth Collector Booster Box [Special Edition]'
+      )
+    );
+
+    const eldDraftKeys = buildPriceChartingCandidateKeys({
+      name: 'Throne of Eldraine Draft Booster Box',
+      setName: 'Throne of Eldraine',
+      productType: 'draft_box',
+      edition: 'standard',
+    });
+    expect(eldDraftKeys).toContain('throne of eldraine booster box');
+
+    expect(
+      isPlausiblePriceChartingComp({
+        pcProductName: 'Booster Box',
+        pcMarketCents: 24000,
+        tcgMarketCents: 25500,
+        productType: 'draft_box',
+        edition: 'standard',
+      })
+    ).toBe(true);
+    // Reject loose pack ($18) trying to bind to a $255 box
+    expect(
+      isPlausiblePriceChartingComp({
+        pcProductName: 'Booster Box',
+        pcMarketCents: 1800,
+        tcgMarketCents: 25500,
+        productType: 'draft_box',
+        edition: 'standard',
+      })
+    ).toBe(false);
+    // Reject Collector Booster Box trying to bind to a Draft Box
+    expect(
+      isPlausiblePriceChartingComp({
+        pcProductName: 'Collector Booster Box',
+        pcMarketCents: 26000,
+        tcgMarketCents: 25500,
+        productType: 'draft_box',
+        edition: 'standard',
+      })
+    ).toBe(false);
   });
 });

@@ -686,6 +686,26 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         page.getByRole('heading', { name: /MTG Booster Box Deals & Live Arbitrage Radar/i })
       ).toBeVisible();
       await expect(page.locator('[aria-label="Affiliate disclosure"]').first()).toBeVisible();
+      await page.getByRole('button', { name: /Get Deal Alerts/i }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      // Verify Tracker #3 (/edgar-markov #001-#500) & INR Collector Box cross-link
+      const edgarRes = await page.goto('/edgar-markov', { waitUntil: 'load' });
+      expect(edgarRes?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { name: /Edgar Markov/i }).first()
+      ).toBeVisible();
+      await expect(page.getByText(/#009/).first()).toBeVisible();
+
+      const inrBoxRes = await page.goto('/boxes/innistrad-remastered-collector-booster-box', {
+        waitUntil: 'load',
+      });
+      expect(inrBoxRes?.status()).toBe(200);
+      await expect(
+        page.locator('a[href="/edgar-markov"]').first()
+      ).toBeVisible();
 
       const setsRes = await page.goto('/boxes/sets', { waitUntil: 'load' });
       expect(setsRes?.status()).toBe(200);
@@ -722,6 +742,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         '/api/og?view=boxes&mode=deals',
         '/api/og?view=box&slug=final-fantasy-collector-booster-box',
         '/api/og?view=set&code=FIN',
+        '/api/og?tracker=edgar-markov',
       ]) {
         const ogRes = await request.get(sealedOg);
         expect(ogRes.status(), `Expected 200 for ${sealedOg}`).toBe(200);
@@ -735,6 +756,7 @@ test.describe('Enterprise launch readiness smoke suite', () => {
         '/boxes/deals',
         '/boxes/sets/fin',
         '/partners',
+        '/edgar-markov',
         '/boxes/final-fantasy-collector-booster-box',
       ]) {
         await page.goto(route, { waitUntil: 'load' });

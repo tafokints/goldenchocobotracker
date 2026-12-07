@@ -38,13 +38,110 @@ export function slugifySealedProduct(input: string): string {
 export function normalizeMatchKey(input: string): string {
   return input
     .toLowerCase()
+    .replace(/&/g, ' and ')
     .replace(/^magic[:\s]+/i, '')
-    .replace(/['’:,.-]/g, ' ')
+    .replace(/^the\s+/i, '')
+    .replace(/['’:,.\-()[\]/]+/g, ' ')
     .replace(/\b(the gathering|mtg|display|boosters)\b/g, (m) =>
       m === 'display' ? 'box' : m === 'boosters' ? 'booster' : ''
     )
     .replace(/\s+/g, ' ')
+    .replace(/^the\s+/i, '')
     .trim();
+}
+
+/**
+ * Generates ordered PriceCharting normalized lookup keys for a sealed SKU so systematic
+ * PriceCharting naming differences (dropped leading "The", trailing "[Special Edition]",
+ * or Draft Booster Boxes titled simply "Booster Box") resolve cleanly.
+ */
+export function buildPriceChartingCandidateKeys(product: {
+  name: string;
+  setName: string;
+  productType: SealedProductType;
+  edition: SealedEdition;
+}): string[] {
+  const keys: string[] = [];
+  const pushKey = (raw: string) => {
+    const norm = normalizeMatchKey(raw);
+    if (norm && !keys.includes(norm)) keys.push(norm);
+  };
+
+  pushKey(product.name);
+
+  // PriceCharting formats Holiday/SE boxes as `{Set} Collector Booster Box [Special Edition]`
+  if (product.edition === 'special_edition') {
+    const withoutInlineSe = product.name.replace(/\b(special edition|holiday)\b/gi, ' ');
+    pushKey(`${withoutInlineSe} special edition`);
+    if (product.productType === 'collector_box') {
+      pushKey(`${product.setName} collector booster box special edition`);
+    } else if (product.productType === 'collector_pack') {
+      pushKey(`${product.setName} collector booster pack special edition`);
+    }
+  }
+
+  // Canonical `{SetName} {Type}` fallback when MTGJSON includes subtitle prefixes
+  if (
+    product.edition === 'standard' &&
+    !/\b(minimal packaging|hanger|sleeved|omega|case|master case)\b/i.test(product.name)
+  ) {
+    if (product.productType === 'collector_box') {
+      pushKey(`${product.setName} collector booster box`);
+    } else if (product.productType === 'play_box') {
+      pushKey(`${product.setName} play booster box`);
+    } else if (product.productType === 'set_box') {
+      pushKey(`${product.setName} set booster box`);
+    } else if (product.productType === 'draft_box') {
+      pushKey(`${product.setName} draft booster box`);
+      // PriceCharting frequently titles 2019-2023 Draft Booster Boxes simply `Booster Box`
+      pushKey(`${product.setName} booster box`);
+    } else if (product.productType === 'collector_pack') {
+      pushKey(`${product.setName} collector booster pack`);
+    }
+  }
+
+  return keys;
+}
+
+/**
+ * Guards fallback PriceCharting name matches against cross-SKU contamination (e.g., preventing
+ * a loose booster pack, prerelease kit, or 6-box case from binding to a standard display box).
+ */
+export function isPlausiblePriceChartingComp(input: {
+  pcProductName: string;
+  pcMarketCents: number | null;
+  tcgMarketCents?: number | null;
+  productType: SealedProductType;
+  edition?: SealedEdition;
+}): boolean {
+  const lower = input.pcProductName.toLowerCase();
+  const wantsSpecial = input.edition === 'special_edition';
+  const rowHasSpecial = /\b(special edition|holiday)\b/i.test(lower);
+  if (wantsSpecial !== rowHasSpecial) return false;
+
+  if (input.productType !== 'collector_case' && /\bcase\b/i.test(lower)) return false;
+  if (input.productType !== 'omega_box' && /\bomega\b/i.test(lower)) return false;
+  if (
+    (input.productType === 'collector_box' || isBoosterBoxType(input.productType)) &&
+    /\b(pack|bundle|prerelease|deck|starter|jumpstart|theme|sample|empty)\b/i.test(lower)
+  ) {
+    return false;
+  }
+  if (input.productType === 'draft_box' && /\b(collector|set|play)\b/i.test(lower)) {
+    return false;
+  }
+
+  if (
+    input.pcMarketCents &&
+    input.pcMarketCents > 0 &&
+    input.tcgMarketCents &&
+    input.tcgMarketCents > 0
+  ) {
+    const ratio = input.pcMarketCents / input.tcgMarketCents;
+    if (ratio < 0.45 || ratio > 2.15) return false;
+  }
+
+  return true;
 }
 
 export function classifySealedProduct(input: {

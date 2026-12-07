@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import BoxSparkline from '@/components/BoxSparkline';
 import ConsignmentQuoteButton from '@/components/ConsignmentQuoteModal';
+import PriceAlertSignupButton from '@/components/PriceAlertSignupModal';
 import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 import {
   buildEbayAffiliateSearchUrl,
@@ -205,6 +206,18 @@ export default function MyBoxesPanel({
 
   const positiveGain = (totals.unrealizedGainCents ?? 0) > 0;
   const negativeGain = (totals.unrealizedGainCents ?? 0) < 0;
+
+  const batchAlertTargets = useMemo(
+    () =>
+      activeEntries
+        .filter((e): e is MyBoxEntry & { targetBuyCents: number } => Boolean(e.targetBuyCents && e.targetBuyCents > 0))
+        .map((e) => ({
+          slug: e.slug,
+          name: productBySlug.get(e.slug)?.name ?? e.slug,
+          targetPriceCents: e.targetBuyCents,
+        })),
+    [activeEntries, productBySlug]
+  );
 
   const portfolioNotesSummary = useMemo(() => {
     const owned = activeEntries.filter((e) => e.qty > 0);
@@ -423,6 +436,18 @@ export default function MyBoxesPanel({
             >
               {copiedShare ? '✓ Share Link Copied' : 'Share Bag Link'}
             </button>
+
+            <PriceAlertSignupButton
+              mode={batchAlertTargets.length > 0 ? 'batch_targets' : 'deals_digest'}
+              batchItems={batchAlertTargets}
+              placement="my-boxes-bar"
+              buttonLabel={
+                batchAlertTargets.length > 0
+                  ? `Push ${batchAlertTargets.length} ${batchAlertTargets.length === 1 ? 'Alert' : 'Alerts'}`
+                  : 'Get Deal Alerts'
+              }
+              buttonClassName="rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+            />
 
             {!isViewingShared ? (
               <>

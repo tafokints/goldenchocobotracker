@@ -14,6 +14,7 @@
     "db:push": "drizzle-kit push",
     "db:migrate-redis": "tsx scripts/migrate-redis-to-postgres.ts",
     "db:sync-research": "tsx scripts/sync-research-updates.ts",
+    "tracker:seed-edgar": "tsx scripts/seed-edgar-markov-tracker.ts",
     "boxes:seed": "tsx scripts/seed-sealed-catalog.ts",
     "boxes:backfill": "tsx scripts/backfill-sealed-history.ts",
     "boxes:sync": "tsx scripts/sync-sealed-prices.ts"

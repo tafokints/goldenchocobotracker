@@ -11,9 +11,11 @@ import {
   type SealedTopHit,
 } from '../src/db';
 import {
+  buildPriceChartingCandidateKeys,
   classifySealedProduct,
   COLLECTOR_ERA_MIN_RELEASE_DATE,
   isBoosterBoxType,
+  isPlausiblePriceChartingComp,
   isSerializedCardName,
   normalizeMatchKey,
   parseCsvLine,
@@ -498,7 +500,21 @@ async function fetchTcgcsvCatalogDataByGroup(
 
 interface PriceChartingSeedEntry {
   id: string;
+  productName: string;
+  marketCents: number | null;
   isJapanese: boolean;
+}
+
+function isPreferredNormKeyCandidate(
+  next: PriceChartingSeedEntry,
+  existing: PriceChartingSeedEntry | undefined
+): boolean {
+  if (!existing) return true;
+  const nextClean = !/\b(case|minimal|sample|empty)\b/i.test(next.productName);
+  const existingClean = !/\b(case|minimal|sample|empty)\b/i.test(existing.productName);
+  if (nextClean && !existingClean) return true;
+  if (!nextClean && existingClean) return false;
+  return Boolean(next.marketCents && !existing.marketCents);
 }
 
 async function fetchPriceChartingLookup(): Promise<{
@@ -546,12 +562,20 @@ async function fetchPriceChartingLookup(): Promise<{
     if (!row) continue;
 
     const isJapanese = /\b(japanese|jpn|jp)\b/i.test(`${row.consoleName} ${row.productName}`);
-    const entry: PriceChartingSeedEntry = { id: row.id, isJapanese };
+    const entry: PriceChartingSeedEntry = {
+      id: row.id,
+      productName: row.productName,
+      marketCents: row.marketCents,
+      isJapanese,
+    };
     if (row.tcgId) {
       byTcgId.set(row.tcgId, entry);
     }
     const combinedKey = normalizeMatchKey(`${row.consoleName} ${row.productName}`);
-    if (combinedKey && !byNormalizedKey.has(combinedKey)) {
+    if (
+      combinedKey &&
+      isPreferredNormKeyCandidate(entry, byNormalizedKey.get(combinedKey))
+    ) {
       byNormalizedKey.set(combinedKey, entry);
     }
   }
@@ -692,6 +716,12 @@ async function main() {
         hasCollectorPackSlot
       ) {
         trackerId = trackerBySlug.get('the-one-ring-poster') ?? null;
+      } else if (
+        setCodeUpper === 'INR' &&
+        classified.language === 'en' &&
+        hasCollectorPackSlot
+      ) {
+        trackerId = trackerBySlug.get('edgar-markov') ?? null;
       }
 
       const releaseDate =
@@ -851,10 +881,22 @@ async function main() {
       }
     }
     if (!pcId && (c.language === 'en' || c.language === 'ja')) {
-      const key = normalizeMatchKey(c.name);
-      const hit = pcLookup.byNormalizedKey.get(key);
-      if (hit && hit.isJapanese === wantsJa) {
-        pcId = hit.id;
+      const candidateKeys = buildPriceChartingCandidateKeys(c);
+      for (const key of candidateKeys) {
+        const hit = pcLookup.byNormalizedKey.get(key);
+        if (
+          hit &&
+          hit.isJapanese === wantsJa &&
+          isPlausiblePriceChartingComp({
+            pcProductName: hit.productName,
+            pcMarketCents: hit.marketCents,
+            productType: c.productType,
+            edition: c.edition,
+          })
+        ) {
+          pcId = hit.id;
+          break;
+        }
       }
     }
     if (

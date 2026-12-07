@@ -307,8 +307,11 @@ export default function BoxComparator({
   }, [initialProducts]);
 
   const shareUrl = useMemo(() => {
+    const base = (
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://serializedtracker.com'
+    ).replace(/\/+$/, '');
     const qs = selectedSlugs.length > 0 ? `?boxes=${encodeURIComponent(selectedSlugs.join(','))}` : '';
-    return `https://www.magictrackers.com/boxes/compare${qs}`;
+    return `${base}/boxes/compare${qs}`;
   }, [selectedSlugs]);
 
   const comparisonMarkdown = useMemo(() => {

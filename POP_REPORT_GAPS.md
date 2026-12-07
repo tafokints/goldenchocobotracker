@@ -72,17 +72,20 @@
 
 ---
 
-## 5. Pending Sales / Auction Follow-Ups
+## 5. Pending Sales / Unattributed Comps & Follow-Ups
 
-- [ ] **#71/77 (`PSA 8`)** — Featured in Goldin's 2026 Fall TCG Elite Auction (Lot #67, active bidding at \$85,400 w/ buyer's premium). Closes **2026-11-30** — add final realized sale price after close.
+- [x] **#71/77 (`PSA 8`)** — Closed in Goldin's 2026 Fall TCG Elite Auction (Lot #67) on **2026-11-29** for **\$378,200** (including buyer's premium).
+- [ ] **Unattributed CGC 9.5 comp (\$76,860)** — Listed on Card Ladder (`\$63,000 × 1.22` Goldin buyer's premium); identify which serial number (`#04`, `#59`, or one of the 4 untracked CGC 9.5s) this belongs to.
+- [ ] **Unattributed PSA 8 comp (\$41,100)** — Listed on Card Ladder; identify serial number and sale date.
+- [ ] Confirm `#63/77` as **CGC Pristine 10** once the tracker schema distinguishes Pristine 10 vs. Gem Mint 10.
 - [x] Clean up duplicate `(price, date)` `priceHistory` entries created by the Admin Dashboard's Update Price tab on `#22`, `#38`, `#45`, and `#47` (removed 4 duplicates via `scripts/dedupe-price-events.ts` and prevented duplicates on future writes).
 
 ---
 
-## 6. Reference Lists (as of 2026-11-22)
+## 6. Reference Lists (as of 2026-12-05)
 
-### Found but Currently Ungraded (`31` cards — prime candidates for missing slabs)
-`#03`, `#06`, `#10`, `#11`, `#12`, `#14`, `#17`, `#23`, `#25`, `#27`, `#29`, `#33`, `#35`, `#39`, `#40`, `#41`, `#42`, `#43`, `#48`, `#50`, `#52`, `#53`, `#55`, `#56`, `#61`, `#62`, `#65`, `#66`, `#67`, `#69`, `#76`
+### Found but Currently Ungraded (`32` cards — prime candidates for missing slabs)
+`#02` *(need more proof)*, `#03`, `#06`, `#10`, `#11`, `#12`, `#14`, `#17`, `#23`, `#25`, `#27`, `#29`, `#33`, `#35`, `#39`, `#40`, `#41`, `#42`, `#43`, `#48`, `#50`, `#52`, `#53`, `#55`, `#56`, `#61`, `#62` *(need more proof)*, `#65`, `#66`, `#67`, `#69`, `#76`
 
-### Currently Unfound (`31` cards)
-`#02`, `#05`, `#07`, `#08`, `#09`, `#13`, `#16`, `#20`, `#21`, `#26`, `#28`, `#30`, `#31`, `#32`, `#37`, `#44`, `#46`, `#49`, `#51`, `#54`, `#57`, `#58`, `#60`, `#64`, `#68`, `#70`, `#72`, `#73`, `#74`, `#75`, `#77`
+### Currently Unfound (`30` cards)
+`#05`, `#07`, `#08`, `#09`, `#13`, `#16`, `#20`, `#21`, `#26`, `#28`, `#30`, `#31`, `#32`, `#37`, `#44`, `#46`, `#49`, `#51`, `#54`, `#57`, `#58`, `#60`, `#64`, `#68`, `#70`, `#72`, `#73`, `#74`, `#75`, `#77`

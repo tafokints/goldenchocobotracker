@@ -1,4 +1,6 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
+config({ path: '.env.local' });
+config();
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasDatabaseEnv } from '../src/db';
@@ -92,12 +94,18 @@ export const RESEARCH_UPDATES: ResearchCardUpdate[] = [
   },
   {
     serialNumber: 71,
-    summary: 'Add PSA 8 grading (featured in Goldin 2026 Fall TCG Elite Auction, closing 2026-11-30).',
+    summary:
+      'Add PSA 8 grading and Goldin 2026 Fall TCG Elite Auction sale ($378,200 w/ BP on 2026-11-29).',
     grading: {
       service: 'PSA',
       grade: 8,
       dateGraded: '2026-11-17',
     },
+    priceHistoryEntries: [
+      { price: 378200, date: '2026-11-29', soldBy: 'Goldin Auctions' },
+    ],
+    latestPrice: 378200,
+    latestPriceDate: '2026-11-29',
   },
 ];
 
